@@ -1,0 +1,17 @@
+% pgfplots oracle fixture (hand-written): the predefined scaling styles in a
+% group plot (`footnotesize` in the group options, `tiny` and `small` per cell),
+% with marks and a legend (behaviour AD8).
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1, horizontal sep=1.6cm}, footnotesize, xlabel=Step]
+\nextgroupplot[ylabel=Loss, title=Shared]
+\addplot+[mark=*] coordinates {(0,2.6) (1,1.4) (2,0.9) (3,0.7)};
+\addlegendentry{train}
+\addplot+[mark=square*] coordinates {(0,2.7) (1,1.8) (2,1.5) (3,1.4)};
+\addlegendentry{test}
+\nextgroupplot[tiny, title=Tiny]
+\addplot+[mark=*] coordinates {(0,1) (2,3)};
+\addlegendentry{a}
+\nextgroupplot[small, width=4.5cm]
+\addplot coordinates {(0,3) (3,1)};
+\end{groupplot}
+\end{tikzpicture}

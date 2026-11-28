@@ -16,13 +16,13 @@ import type { Diagnostic } from "../diagnostics/types.js";
 import { parseOptionListRaw } from "../options/parse.js";
 import type { OptionListAst } from "../options/types.js";
 import type { NodeGeometryProbe, SemanticContextFrame } from "../semantic/context.js";
-import type { PlotMarkPrimitive } from "../semantic/path/plot-marks.js";
+import type { PlotMarkPrimitive, PlotMarkSegment } from "../semantic/path/plot-marks.js";
 import type { ResolvedStyle, SceneElement } from "../semantic/types.js";
 import { normalizeColor } from "../semantic/style/colors.js";
 import { plotHandlerCommands } from "./plot-handlers.js";
 import { cloneStyleRegistry, expandPgfplotsOptions, type PgfplotsKeyUse, type PgfplotsStyleRegistry } from "./keys.js";
 import type { Box, LabelGeometry, LabelRequest, Point } from "./layout.js";
-import { collectLegendEntries, layoutMatrix, legendGrid, legendImageBox, legendPairs, LEGEND_IMAGE_BUILDERS, type LegendImageGeometry, type MatrixCell } from "./legend.js";
+import { collectLegendEntries, layoutMatrix, legendGrid, legendImageBox, legendPairs, LEGEND_IMAGE_BUILDERS, type LegendImageGeometry, type LegendImagePiece, type MatrixCell } from "./legend.js";
 import { legendEntryText, readLength, readPgfNumber, splitTopLevelList, stripBraces, LEGEND_POSITIONS, type AxisModel, type LegendEntryText, type PlotModel } from "./model.js";
 
 export type LocalCommand = { kind: "M" | "L"; to: Point } | { kind: "C"; c1: Point; c2: Point; to: Point } | { kind: "Z" };
@@ -224,8 +224,13 @@ export function emitLegend(host: LegendHost): LegendResult | null {
         return { kind: "image", source, geometry: { pieces: [] }, pathStyle: host.pathStyle(source.plot, style.image), marks: null, box: null };
       }
       const pathStyle = host.pathStyle(source.plot, style.image);
-      const marks = source.plot.mark === null ? null : host.marks(source.plot, pathStyle);
-      const geometry = builder({ onlyMarks: source.plot.onlyMarks, hasMarks: marks !== null });
+      // A `scale` in the image's style (`every legend image post`, set by the `tiny` style) scales the
+      // image, its marks included (E29 `e29-tiny`: a `*` mark of radius 1.6pt at scale 0.8).
+      const scale = (host.model.styles.get("every legend image post") ?? []).flatMap((list) => list.entries).reduce((f, entry) => (entry.kind === "kv" && entry.key.trim() === "scale" && Number.isFinite(Number(entry.valueRaw.trim())) ? f * Number(entry.valueRaw.trim()) : f), 1);
+      const plainMarks = source.plot.mark === null ? null : host.marks(source.plot, pathStyle);
+      const marks = plainMarks && scale !== 1 ? { ...plainMarks, primitives: plainMarks.primitives.map((primitive) => ({ ...primitive, segments: primitive.segments.map((segment) => scaleMarkSegment(segment, scale)) })) } : plainMarks;
+      const built = builder({ onlyMarks: source.plot.onlyMarks, hasMarks: marks !== null });
+      const geometry = scale === 1 ? built : { pieces: built.pieces.map((piece) => scaleLegendPiece(piece, scale)) };
       const stroked = !!pathStyle.stroke && pathStyle.stroke !== "none";
       const extent = marks ? primitivesBox(marks.primitives) : null;
       return { kind: "image", source, geometry, pathStyle, marks, box: legendImageBox(geometry, stroked, pathStyle.lineWidth, extent) };
@@ -335,3 +340,20 @@ function imageElements(host: LegendHost, source: LegendImageSource, geometry: Le
 }
 
 export { splitTopLevelList };
+
+function scaleLegendPiece(piece: LegendImagePiece, f: number): LegendImagePiece {
+  const at = (p: { x: number; y: number }) => ({ x: p.x * f, y: p.y * f });
+  switch (piece.kind) {
+    case "line": return { kind: "line", points: piece.points.map(at) };
+    case "rectangle": return { kind: "rectangle", from: at(piece.from), to: at(piece.to) };
+    case "marks": return { kind: "marks", at: piece.at.map(at) };
+  }
+}
+
+function scaleMarkSegment(segment: PlotMarkSegment, f: number): PlotMarkSegment {
+  switch (segment.op) {
+    case "M": case "L": return { op: segment.op, x: segment.x * f, y: segment.y * f };
+    case "C": return { op: "C", x1: segment.x1 * f, y1: segment.y1 * f, x2: segment.x2 * f, y2: segment.y2 * f, x: segment.x * f, y: segment.y * f };
+    case "Z": return segment;
+  }
+}

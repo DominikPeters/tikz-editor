@@ -1968,18 +1968,184 @@ dropping all clips when the chain changes.
 
 ---
 
+## AD. Group plots (2026-11-28)
+
+Library groupplots (manual `pgfplots.libs.groupplots.tex`): `\begin{groupplot}[group
+style={…}, <options>] \nextgroupplot[<cell options>] … \end{groupplot}`. Experiment E28:
+`e28-sets.ts` holds the exploration sets `a` (24 cases: placement, sizes, separations,
+switches, cell counts, cell options), `b` (22: option order, first cell, em units, too
+many cells, the switches one by one, `every plot`, `empty plot`), `c` (21: interaction
+with `every axis`, `\pgfplotsset`, scopes, picture scale, two groups, a plain axis next to
+a group, cycle list, legends, limits, titles), `d` (5), `e` (5: empty labels on a plain
+axis), `f` (1) and the fresh validation set `v` (9 cases, new sizes, grids, separations and
+combinations, written after AD1–AD6 were fixed). `e28-group-explore.mts <set>` prints the
+cell boxes read through the documented node names after each group (`\xanchor{group
+c1r1}{…}`; `DIGEST=<id>` prints a Tier 2 digest); `E28_SET=<set> check-cases.mts
+./e28-cases.ts` renders each case with the editor and compares it with LuaLaTeX. Sets a–f
+are compared on Tier 2 and the picture box only (they read anchors themselves); set v and
+the fixtures are probed per cell by the harness (below). Caution for anyone repeating
+this: PGF node names are global, so a node a case does not define (`group c2r2` of a
+group with three cells) is read from an earlier page of the batch; existence checks use
+`\ifcsname pgf@sh@ns@<name>\endcsname` and unique names (set f).
+
+**Result.** Sets a–d: every case passes Tier 2 except `a-wide-ticks` (it also fails as a
+plain axis, `e-wide-single`: the ticks of a 1e5–9e5 axis on 69pt; not a group rule),
+`b-em-sizecmd` (a `{\Large …}` around the picture: the editor does not know the
+surrounding font, AD2), `c-xmode-group` (log noise 0.034pt, Q1) and `c-cell-name` (a stale
+node, AD3). Fresh set v: 5/9 first time; the four failures were two editor bugs found by
+it (AD7) and two harness limits; after AD7, 7/9 pass both tiers (max layout 0.0082pt,
+paths 0.0062pt, glyphs 0.0069pt); `v-glued` fails only the harness' glyph assignment of
+overlapping labels at a shared edge, `v-scope-scale` only Tier 1 under a picture scale
+(Z1 harness limit; Tier 2 passes). The 15 fixtures `group-*`, written after the rules,
+pass both tiers at the design tolerances (KNOWN entries: the same two harness limits).
+
+**AD1 — Options of a cell.** Each cell is an `axis` whose options are, in this order:
+the group options, `group/every plot` (a style, initially empty), the placement (AD2) and
+the description switches (AD4), then the cell's own options. So the group options act as
+axis options, not as settings: `xmode=log` in them makes every cell logarithmic
+(`c-xmode-group`, unlike a bare `\pgfplotsset{xmode=log}`, Q1) and they beat `every
+axis/.append style` and `\pgfplotsset` (`c-every-axis-vs-group`, `c-set-vs-group`); `every
+plot` beats the group options (`b-every-plot-vs-opts`: `width=4cm` in the options loses to
+`every plot/.style={width=5cm}`; the manual calls it "equivalent to the options"); the
+cell's own options beat everything (`b-first-at`, `a-cell-at`, `a-cell-anchor`,
+`a-shift-cell`). `name=` and `at=` in the group options reach no cell (`b-group-at`: the
+first cell stays at the origin; `c-group-name-key`: no node `foo`); `anchor=` there
+reaches the first cell only (`b-group-anchor-center`, `a-at-anchor`: the others are placed
+by AD2). `group style={k=v,…}` sets `/pgfplots/group/k` (manual). CONFIRMED (manual) /
+OBSERVED (E28).
+
+**AD2 — Placement.** Cells fill rows first: cell k (from 0) is column k mod C + 1, row
+⌊k/C⌋ + 1, with C columns (`group size=C by R`, or `columns`/`rows`, initially 1 by 1).
+- The first cell: `at={(0,0)}` (its anchor from the options, initially `south west`: its
+  box's lower left corner at the picture origin, A5).
+- Row 1, column c > 1: `anchor=west` at the left neighbour's box `east` + (`horizontal
+  sep`, 0).
+- Row r > 1: `anchor=north` at the box `south` of the cell above − (0, `vertical sep`).
+
+The anchors are the **axis box** anchors, not the outer ones: tick labels, axis labels,
+titles and legends never change the spacing (`a-labels`, `a-wide-ticks`, `a-labels-edge`,
+`c-legend-cell`), so cells of different sizes align by their box centres along a row and
+along a column (`a-diff-height`, `a-diff-width-row2`, `b-wrap-3x2`); `scale only axis`
+changes nothing in the rule (`a-soa`). A cell's own `at`/`anchor` replace the placement's,
+its `xshift`/`yshift` apply on top of it, and the next cell is placed from the shifted box
+(`a-shift-cell`, `a-cell-at`, `a-cell-anchor`, fixture group-placement-options). This is
+the manual's own description of the library ("the same example created as done without
+the library": `at={($(plot1.east)+(1cm,0)$)},anchor=west` and
+`at={($(plot1.south)-(0,1cm)$)},anchor=north`). `horizontal sep` and `vertical sep` are
+initially **1cm** (28.45274pt; `a-default`: box gap 28.453pt) and are read as TeX
+dimensions: `em` is that of the TeX font current at the group: `\begin{tikzpicture}[font=
+\Large]` and `/tikz/font=\Large` leave 2em = 20pt (`b-em-picfont`, `b-em-tikzfont`), while
+`{\Large …}` around the picture gives 28.8pt (`b-em-sizecmd`; the editor reads em as 10pt
+there). A scope around the group shifts every cell (`c-scope`, fixture group-in-scope); a
+picture scale scales the whole group, separations included (`c-pic-scale`, Z1, fixture
+group-picture-scale). VERIFIED (set v and fixtures; max layout error 0.0082pt).
+
+**AD3 — Names.** Cell (c, r) is the node `<group name> c<c>r<r>` (`group name`, initially
+`group`) with all axis anchors (A7), defined once the cell is drawn; TikZ after the group
+can use them (fixture group-named-refs). A cell the grid holds but the document does not
+create is not defined (`c-fewer-exists`). `current axis` after the group is its last cell
+(`a-default`, `c-two-groups`). A `name=` in a cell's own options **replaces** the cell's
+group name: the next cell is placed by that name, so TeX stops ("No shape named `gqa
+c1r1` is known", `f-cell-name-fresh`); the editor registers the own name only and reports
+an error. OBSERVED.
+
+**AD4 — Description switches.** `xlabels at`, `xticklabels at` (`all`, `edge bottom`,
+`edge top`), `ylabels at`, `yticklabels at` (`all`, `edge left`, `edge right`), initially
+`all`; `x descriptions at`/`y descriptions at` set both of their direction. They act
+through keys placed after the group options and before the cell's (AD1), by grid position
+(an incomplete last row does not make the row above it an edge: `d-incomplete-edge`):
+- a cell off the edge gets `xlabel={}` (no label: an empty `xlabel`, `ylabel` or `title`
+  draws nothing, `e-xlabel-empty`, `e-title-empty`, on a plain axis too) or
+  `xticklabels={}` (empty label nodes, still 2 × inner sep high: the outer box is 6.866pt
+  below the box, `a-ticklabels-edge`, `e-xticklabels-empty`);
+- for `edge top`/`edge right` the edge cells also get `xticklabel pos=right`/`yticklabel
+  pos=right`, which move the tick labels and the axis label to that side (T3, R5;
+  `b-xlabels-top`, `b-xticklabels-top`, `b-ylabels-right`, `d-ylabel-right-only-labels`:
+  even over a `yticklabel pos=left` in the group options);
+- `edge bottom`/`edge left` give the edge cells nothing (`c-xlabels-bottom-pos`: with
+  `xticklabel pos=right` in the options the bottom cell keeps its labels on top).
+
+A cell's own `ylabel`/`yticklabels` win (`b-cell-ylabel-edge`, `b-cell-ticklabels-edge`,
+fixture group-switch-overrides). The spacing does not change (AD2). VERIFIED (set v:
+`v-glued`, `v-edges-other`; fixtures group-glued-edges, group-edge-top-right).
+
+**AD5 — Number of cells.** Fewer `\nextgroupplot` than the grid holds: only those cells
+exist (`a-fewer`). More: TeX warns ("You are adding more plots than you specified"),
+ignores the extra `\nextgroupplot` with its options (`c-excess-opts`: no title, no width),
+and the plots after it are plots of the last cell, the cycle list continuing (`b-more`
+digest: the extra plot is red, cycle entry 1). The editor does the same and warns.
+`\foreach` around `\nextgroupplot` stops TeX ("Missing \endcsname inserted",
+`c-foreach-cells`, `d-foreach-plain`); `\pgfplotsinvokeforeach{…}{\nextgroupplot …}`
+works in TeX (`d-invokeforeach`) and is not drawn by the editor (diagnosed). OBSERVED
+(fixture group-too-many).
+
+**AD6 — The group body.** Before the first `\nextgroupplot`, `\pgfplotsset` holds for
+every cell (`c-pgfplotsset-before-first`) and TikZ is drawn in the picture, before the
+cells (`c-tikz-before-first`); a `\pgfplotsset` in a cell holds for that cell only
+(`c-pgfplotsset-in-cell`; within the cell AB applies). `group/empty plot` (a style,
+initially `hide axis`, redefinable by `group style={empty plot/.style={…}}`) given to a
+cell hides it; it keeps its box, anchors and name (`a-empty`, `b-empty-redefined`). A
+`\nextgroupplot` without plots is an empty axis (H3, `a-noplots`). Otherwise every cell is
+an independent axis: limits from its own data unless given in the group options
+(`c-limits`), its own cycle list, restarting at entry 0 (`c-cycle`), its own legend and
+title (`c-legend-cell`, `c-title-cell`); paint order is cell after cell, each complete
+(C1). A legend placed outside a cell (`legend style={at={(1.05,1)}}`) grows only that
+cell's outer box. CONFIRMED (fixtures group-shared-settings, group-empty-cells,
+group-legends, group-log-bars, group-every-plot).
+
+**AD7 — Found on the way (plain axes too).** (a) An axis that draws nothing at all
+(`hide axis` without plots, so an empty-plot cell) has as bounding box the **point** of
+its `origin` anchor, data (0,0) clamped into the box (`b-empty-noplot`: (5.735, 3.363) on
+[−0.1, 1.1]²; `d-empty-hidden-limits`: the box corner for limits [2, 5]); the picture box
+includes that point. The editor used the box. (b) A rectangle node's `mid` anchor is the
+baseline + .5ex also when its text is empty (pgfmoduleshapes.code.tex, `\anchor{mid}`):
+the editor put empty tick labels' `mid` on the baseline (`v-glued`, 2.155pt). Both fixed.
+Harness: an empty TeX text box (zero size) is a point and holds no glyph (its degenerate
+quad contained every point); a picture-level node outside any axis is a nesting-0 text box;
+subpaths with an identical twin (the shared edge ticks of glued cells) are left out of the
+paint-order check, whose matching between twins is arbitrary.
+
+**AD8 — The scaling styles** (`normalsize`, `small`, `footnotesize`, `tiny`; manual
+scaling.tex, "Scaling Descriptions: Predefined Styles", which prints their initial
+settings; the corpus' group plots use `footnotesize` in the group options). Experiment
+E29 (`e29-cases.ts`, `E29_SET=a` discovery 7 cases, `b` fresh 5): with the printed
+definitions taken as they are, two findings: (a) `height=` (empty) unsets the height, so
+the A2 aspect rule applies; (b) the `every mark/.append style={mark size=8}` of
+`footnotesize` (6 for `tiny`) changes no mark size, and the marks lose the cycle list's
+fill (filled in the line colour), as `every mark` given in axis options does (AC3,
+c-every-mark-axis-scale): the editor now applies that rule to any `every mark` style
+defined in the axis options instead of warning; (c) the `every legend image post/.append
+style={scale=0.8}` of `tiny` scales the legend image, its marks included (a `*` of radius
+1.6pt). Result: discovery 7/7 both tiers (max layout 0.0046pt, paths 0.0047pt, glyphs
+0.0045pt); fresh set b first run 4/5 (the `tiny` legend, fixed as (c)), then 5/5 in Tier
+2, `b-tiny-width` with a `\ticknum` offset (D4 numbering) in Tier 1 only. Fixture
+group-scaling-styles.
+
+Implementation notes. Grammar: `GroupPlotStatement` (`BeginGroupPlot`, items, then
+`GroupPlotCell*`, `EndGroupPlot`); `GroupPlotCell` = `NextGroupPlotCmd`, options and axis
+items (pgfplots-tokens.ts; `\nextgroupplot` is a token only directly in a group, so in a
+scope or a loop it is an unknown statement, diagnosed). AST: `GroupPlotStatement`
+(`group:N`) holds its preamble and its cells, which are `AxisStatement`s (`axis:N`,
+`groupCell`, the `\nextgroupplot` as `beginSpan`, no `endSpan`), so plot ids stay
+`axis:N:plot:M` and the axis machinery applies to a cell unchanged. Evaluation:
+`pgfplots/group-plot.ts` builds each cell's option list (AD1), passes the placement point to
+the axis evaluator (`AxisPlacement`, in place of `at`), registers the cell names and emits
+a group edit carrier (`pgfplotsGroup`: cell ids, bounds). Harness: cells are probed like
+axes (ids a1, a2, … shared with axes in document order; probes at the start and the end of
+each cell body; anchors read from the cell names after the group), only in documents that
+hold a group, so no other cache key changed.
 ## AE. Fill between (2026-11-28)
 
 Sources: the manual (`pgfplots.libs.fillbetween.tex`, the area-plot part of
 `pgfplots.reference.2dplots.tex`, `pgfplots.reference.layers.tex`) and
-experiment E28: `e28-cases.ts` holds the discovery sets `a` (39 cases:
+experiment E30: `e30-cases.ts` holds the discovery sets `a` (39 cases:
 inputs, styles, paint order, legend, names), `s` (23: `split`, `soft clip`,
 `on layer`), `o` (30: paint order with marks, labels, legend, `axis on top`,
 `set layers`; styles), `d` (13: split pairing, style order) and `l`
 (`lua backend` probe), and the fresh validation sets `b` (31), `f` (7) and
-`g` (6). `e28-fillbetween.mts` prints a digest per case (`E28_SET=…`),
-`e28-dump.mts` the fill paths at full precision, `check-cases.mts
-./e28-cases.js` compares the editor (the module's `PREAMBLE` loads the
+`g` (6). `e30-fillbetween.mts` prints a digest per case (`E30_SET=…`),
+`e30-dump.mts` the fill paths at full precision, `check-cases.mts
+./e30-cases.js` compares the editor (the module's `PREAMBLE` loads the
 library on the TeX side). PGF's `intersections` library
 (pgflibraryintersections.code.tex, LPPL) was read for AE4; no pgfplots or
 fillbetween source was opened.
@@ -2067,6 +2233,11 @@ diagnosed, not reproduced: an `xshift` given to the axis moves the drawing
 but not `current axis`'s anchors nor the picture's box (b `xshift-fill`;
 without layers both move, b `xshift-nofill`), and in a picture with several
 axes the fills of one are painted before the other's plots (o `two-axes`).
+The same holds for the cells of a `groupplot` (AD; fixture
+fill-between-group-cell): TeX paints the ticks, then the axis lines, then
+the fills of all cells (each layer picture-wide, cells in order), then cell
+by cell its tick labels, plots and descriptions; the editor paints each cell
+in the single-axis order (the regions themselves match) and diagnoses it.
 The legend image of a fill between plot is its `area legend` (filled and
 stroked in the plot's colour, a `legend`, o `legend-cycle`). VERIFIED (b
 `aot-rich`, `setlayers-fill`, `setlayers-aot-fill`, `legend-entries`,

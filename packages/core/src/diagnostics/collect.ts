@@ -159,8 +159,8 @@ function isImplicitMacroCall(statement: SyntaxNode, source: string): boolean {
 
 /** An axis without its `\end{…}`, or ended by another axis environment's. */
 function collectAxisDelimiterDiagnostics(node: SyntaxNode, source: string, diagnostics: Diagnostic[]): void {
-  const begin = node.getChild("BeginAxis");
-  const end = node.getChild("EndAxis");
+  const begin = node.getChild("BeginAxis") ?? node.getChild("BeginGroupPlot");
+  const end = node.getChild("EndAxis") ?? node.getChild("EndGroupPlot");
   const nameOf = (delimiter: SyntaxNode | null): string => (delimiter ? /\{([^{}]*)\}/u.exec(source.slice(delimiter.from, delimiter.to))?.[1] ?? "" : "");
   const name = nameOf(begin);
   if (!end) {
@@ -231,7 +231,7 @@ export function collectStructuralDiagnostics(envNode: SyntaxNode, source: string
       });
     }
 
-    if (node.type.name === "AxisStatement") {
+    if (node.type.name === "AxisStatement" || node.type.name === "GroupPlotStatement") {
       collectAxisDelimiterDiagnostics(node, source, diagnostics);
     }
 
@@ -276,7 +276,7 @@ export function collectStructuralDiagnostics(envNode: SyntaxNode, source: string
       const preview = formatSourcePreview(source.slice(node.from, node.to));
       // Inside an axis, a brace pair is a TeX group (its plots still belong to
       // the axis, experiment E16) and other stray text draws nothing.
-      if (hasAncestor(node, "AxisStatement")) {
+      if (hasAncestor(node, "AxisStatement") || hasAncestor(node, "GroupPlotStatement")) {
         if (preview === "{" || preview === "}") return;
         diagnostics.push({
           severity: "warning",

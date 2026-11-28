@@ -1,15 +1,15 @@
 /**
- * E28 helper: prints the fill paths of chosen cases at full precision, in
- * data units (from the cache; run e28-fillbetween.mts first).
- *   E28_SET=s node --import tsx e28-dump.mts <id-prefix> [pt]
+ * E30 helper: prints the fill paths of chosen cases at full precision, in
+ * data units (from the cache; run e30-fillbetween.mts first).
+ *   E30_SET=s node --import tsx e30-dump.mts <id-prefix> [pt]
  */
 import { runExperiment } from "./lib.js";
 import { dataOf } from "./digest.js";
-import { CASES, NAME, PREAMBLE } from "./e28-cases.js";
+import { CASES, NAME, EXTRA_PREAMBLE } from "./e30-cases.js";
 
 const prefix = process.argv[2] ?? "";
 const inPt = process.argv[3] === "pt";
-const res = runExperiment(NAME, CASES.filter((c) => c.id.startsWith(prefix)), { probes: ["limits", "map", "axisAnchors", "descriptions"], extraPreamble: PREAMBLE, quiet: true });
+const res = runExperiment(NAME, CASES.filter((c) => c.id.startsWith(prefix)), { probes: ["limits", "map", "axisAnchors", "descriptions"], extraPreamble: EXTRA_PREAMBLE, quiet: true });
 for (const r of res) {
   const toData = inPt ? null : dataOf(r.axis);
   console.log(`== ${r.id}`);

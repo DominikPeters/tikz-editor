@@ -259,6 +259,41 @@ a b
 \end{tikzpicture}`)
   },
   {
+    // Behaviour AD: the export adds the groupplots library the document does not load.
+    name: "group plot without the groupplots library",
+    source: doc("\\pgfplotsset{compat=1.18}", String.raw`\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=5cm, height=4cm]
+\nextgroupplot[title=A]
+\addplot coordinates {(0,0) (1,1) (2,0.5)};
+\nextgroupplot[ylabel=$y$]
+\addplot {x^2};
+\end{groupplot}
+\draw[->] (group c1r1.east) -- (group c2r1.west);
+\end{tikzpicture}`),
+    comparePageSize: false
+  },
+  {
+    name: "group plot with the library loaded",
+    source: doc("\\usepgfplotslibrary{groupplots}\n\\pgfplotsset{compat=1.18}", String.raw`\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 2, x descriptions at=edge bottom}, width=4cm, height=3.5cm, xlabel=$t$]
+\nextgroupplot \addplot coordinates {(0,1) (1,2)};
+\nextgroupplot \addplot coordinates {(0,2) (1,1)};
+\nextgroupplot[group/empty plot]
+\nextgroupplot \addplot coordinates {(0,0) (1,0.5)};
+\end{groupplot}
+\end{tikzpicture}`),
+    comparePageSize: true
+  },
+  {
+    name: "group plot with the TikZ library name",
+    source: doc("\\usetikzlibrary{pgfplots.groupplots}\n\\pgfplotsset{compat=1.18}", String.raw`\begin{tikzpicture}
+\begin{groupplot}[group style={columns=2}, width=4cm, height=3cm]
+\nextgroupplot \addplot coordinates {(0,1) (1,2)};
+\nextgroupplot \addplot coordinates {(0,2) (1,1)};
+\end{groupplot}
+\end{tikzpicture}`)
+  },
+  {
     name: "bare picture on the background layer",
     source: String.raw`\begin{tikzpicture}
 \node[draw] (a) {A};
@@ -400,6 +435,53 @@ describe("pgfplots in Beamer decks: standalone export of a slide picture", () =>
     expect(artifact.text).toMatch(/\\setlength\{\\textwidth\}\{153\.644\d*pt\}\n\\begin\{document\}/u);
     expect(artifact.text).not.toContain("\\setlength{\\textheight}");
   });
+});
+
+// A group plot on a slide, cells `0.45\textwidth` wide (the common idiom; behaviour Y): the deck
+// compiles, and the picture exported alone carries the library and the frame's text width.
+const GROUP_DECK = String.raw`\documentclass{beamer}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{frame}{Results}
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.2cm}, width=0.45\textwidth, height=4cm]
+\nextgroupplot[title=Train]
+\addplot coordinates {(0,1) (1,0.5) (2,0.3)};
+\nextgroupplot[title=Test]
+\addplot coordinates {(0,1.1) (1,0.7) (2,0.6)};
+\end{groupplot}
+\end{tikzpicture}
+\end{frame}
+\end{document}
+`;
+
+describe("pgfplots group plot on a Beamer slide: standalone export", () => {
+  it("adds the library and the frame lengths", async () => {
+    const rendered = await renderBeamerFrame(GROUP_DECK);
+    const documentLengths = rendered.layout.embeddedTikz[0]?.documentLengths;
+    const artifact = createStandaloneLatexExportArtifact({ source: GROUP_DECK, activeFigureId: "frame:0:tikzpicture:0", ...(documentLengths ? { documentLengths } : {}) });
+    expect(artifact.complete).toBe(true);
+    expect(artifact.text).toContain("\\usepgfplotslibrary{groupplots}");
+    expect(artifact.text).toContain("\\nextgroupplot[title=Test]");
+  });
+});
+
+describe.skipIf(!runTex)("pgfplots group plot on a Beamer slide: compiles with LuaLaTeX", () => {
+  it("the deck (with the library added) and the exported picture compile", async () => {
+    const deck = compile(GROUP_DECK.replace("\\pgfplotsset{compat=1.18}", "\\usepgfplotslibrary{groupplots}\n\\pgfplotsset{compat=1.18}"));
+    expect(deck.status, deck.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
+    const rendered = await renderBeamerFrame(GROUP_DECK);
+    const picture = rendered.layout.embeddedTikz[0];
+    const documentLengths = picture?.documentLengths;
+    const artifact = createStandaloneLatexExportArtifact({ source: GROUP_DECK, activeFigureId: "frame:0:tikzpicture:0", ...(documentLengths ? { documentLengths } : {}) });
+    const compiled = compile(artifact.text);
+    expect(compiled.status, compiled.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
+    const [width, height] = compiled.size ?? [0, 0];
+    // As for the axis decks above: the standalone class sets the tick labels in 10pt roman, not beamer's 10.95pt sans.
+    expect(Math.abs(width * 72.27 / 72 - (picture?.bounds.width ?? 0))).toBeLessThan(5);
+    expect(Math.abs(height * 72.27 / 72 - (picture?.bounds.height ?? 0))).toBeLessThan(5);
+  }, 180_000);
 });
 
 describe.skipIf(!runTex)("pgfplots in Beamer decks: compiles with LuaLaTeX", () => {

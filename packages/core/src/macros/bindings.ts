@@ -121,7 +121,7 @@ export function collectMacroBindings(
       collectMacroCommandDefinition(statement, bindings);
     } else if (statement.kind === "MacroAlias") {
       collectMacroAlias(statement, bindings);
-    } else if (statement.kind === "Scope" || statement.kind === "Axis") {
+    } else if (statement.kind === "Scope" || statement.kind === "Axis" || statement.kind === "GroupPlot") {
       const scoped = collectMacroBindings(nestedStatements(statement) ?? []);
       for (const [name, binding] of scoped) {
         bindings.set(name, binding);

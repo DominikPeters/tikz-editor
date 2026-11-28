@@ -19,13 +19,13 @@ TikzEnvironment {
   BeginTikz Comment* (OptionList pictureItem* | bodyStart pictureItem*)? EndTikz
 }
 
-bodyStart { Statement | StrayToken | UnknownEnvironmentStatement | AxisStatement | PgfEnvironmentStatement }
+bodyStart { Statement | StrayToken | UnknownEnvironmentStatement | AxisStatement | GroupPlotStatement | PgfEnvironmentStatement }
 
 // An item of a picture's body (a tikzpicture, scope, \tikz or overlay body).
 // Only here is an unknown environment a statement: around a picture, in a
 // document's preamble or body, `\begin{document}` or `\begin{figure}` would
 // otherwise swallow the pictures and definitions inside it.
-pictureItem { BodyItem | UnknownEnvironmentStatement | AxisStatement | PgfEnvironmentStatement }
+pictureItem { BodyItem | UnknownEnvironmentStatement | AxisStatement | GroupPlotStatement | PgfEnvironmentStatement }
 
 BodyItem {
   Comment |
@@ -106,6 +106,17 @@ AxisStatement {
 }
 
 axisBodyStart { bodyStart | axisCommand }
+
+// `\begin{groupplot}[options] … \end{groupplot}` (library groupplots): each
+// `\nextgroupplot[options]` starts a cell, an axis whose body runs to the next
+// one. What stands before the first cell belongs to the group (behaviour AD).
+GroupPlotStatement {
+  BeginGroupPlot Comment* (OptionList axisItem* | axisBodyStart axisItem*)? GroupPlotCell* EndGroupPlot
+}
+
+GroupPlotCell {
+  NextGroupPlotCmd Comment* (OptionList axisItem* | axisBodyStart axisItem*)?
+}
 
 axisItem { pictureItem | axisCommand }
 
@@ -1090,6 +1101,9 @@ TableKw { @specialize<Identifier, "table"> }
 @external tokens pgfplotsTokens from "./pgfplots-tokens.js" {
   BeginAxis,
   EndAxis,
+  BeginGroupPlot,
+  EndGroupPlot,
+  NextGroupPlotCmd,
   AddPlotCmd,
   AddPlot3Cmd,
   AddLegendEntryCmd,

@@ -1,0 +1,11 @@
+% pgfplots oracle fixture (hand-written): a log cell and a bar cell side by
+% side (the cells' tick labels differ in size; placement is by the boxes).
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=2cm}, width=5cm, height=4cm]
+\nextgroupplot[ymode=log, ymin=1, ymax=10000]
+\addplot coordinates {(1,3) (2,40) (3,600) (4,7000)};
+\nextgroupplot[ybar, ymin=0, xtick=data]
+\addplot coordinates {(1,12) (2,18) (3,9)};
+\addplot coordinates {(1,8) (2,15) (3,11)};
+\end{groupplot}
+\end{tikzpicture}

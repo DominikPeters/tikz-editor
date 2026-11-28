@@ -247,9 +247,9 @@ export function resolveNodeLayout(
     textNaturalWidth = 0;
     textNaturalHeight = 0;
     baseLineY = 0;
-    // `mid` of a box whose \dp is set is the baseline raised by .5ex of the ambient font
-    // (pgfmoduleshapes.code.tex), not the node font's plain metrics.
-    midLineY = textDepthOverride == null ? 0 : 0.5 * 0.430554 * (style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE);
+    // `mid` is the baseline raised by .5ex of the ambient font (pgfmoduleshapes.code.tex,
+    // rectangle `\anchor{mid}`), also for an empty box (pgfplots' empty tick labels, E28 `v-glued`).
+    midLineY = 0.5 * 0.430554 * (style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE);
   } else if (normalizedText.length === 0) {
     // An empty text box whose \ht/\dp are set (`text height`/`text depth`,
     // e.g. the pgfplots legend matrix): `mid` is the baseline raised by .5ex

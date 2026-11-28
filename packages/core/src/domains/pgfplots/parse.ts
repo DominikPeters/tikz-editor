@@ -8,6 +8,7 @@ import {
   axisScopeEndId,
   axisStatementId,
   foreachStatementId,
+  groupPlotStatementId,
   legendStatementId,
   pgfplotsExtraId,
   pgfplotsLibraryStatementId,
@@ -23,6 +24,8 @@ import type {
   AxisEnvironmentName,
   AxisStatement,
   ForeachStatement,
+  GroupPlotCellInfo,
+  GroupPlotStatement,
   LegendStatement,
   PgfplotsExtraStatement,
   PgfplotsLibraryStatement,
@@ -50,31 +53,92 @@ export type AxisMappingState = { nextStatementIndex: number };
  * An `AxisStatement` node. `mapBodyItem` maps one ordinary child of the body
  * (a statement, a comment, an overlay group) as a picture body would.
  */
+type MapBodyItem = (child: SyntaxNode, mapAxisMember: (member: SyntaxNode) => AxisBodyItem[]) => AxisBodyItem[];
+
 export function mapAxisStatement(
   node: SyntaxNode,
   source: string,
   state: AxisMappingState,
   // `mapAxisMember` maps an item of an overlay body inside the axis as an axis item.
-  mapBodyItem: (child: SyntaxNode, mapAxisMember: (member: SyntaxNode) => AxisBodyItem[]) => AxisBodyItem[]
+  mapBodyItem: MapBodyItem,
+  groupCell?: GroupPlotCellInfo
 ): AxisStatement {
   const statementIndex = allocate(state);
   const id = axisStatementId(statementIndex);
-  const beginNode = findFirstChildByName(node, "BeginAxis");
-  const endNode = findFirstChildByName(node, "EndAxis");
+  const beginNode = findFirstChildByName(node, groupCell ? "NextGroupPlotCmd" : "BeginAxis");
+  const endNode = groupCell ? null : findFirstChildByName(node, "EndAxis");
   const optionsNode = findFirstChildByName(node, "OptionList");
   const beginSpan = beginNode ? toSpan(beginNode) : { from: node.from, to: node.from };
-  const environment = readAxisEnvironmentName(beginNode ? source.slice(beginNode.from, beginNode.to) : "") ?? "axis";
+  const environment = groupCell ? "axis" : readAxisEnvironmentName(beginNode ? source.slice(beginNode.from, beginNode.to) : "") ?? "axis";
   const endEnvironment = endNode ? readAxisEnvironmentName(source.slice(endNode.from, endNode.to)) : null;
   const bodyFrom = optionsNode?.to ?? beginSpan.to;
-  const counters = { plot: 0, legendEntry: 0, legendImage: 0, legend: 0, extra: 0, scope: 0 };
+  const body = mapAxisBody(node, source, state, id, mapBodyItem);
 
+  return {
+    kind: "Axis",
+    id,
+    span: toSpan(node),
+    environment,
+    beginSpan,
+    ...(endNode ? { endSpan: toSpan(endNode) } : {}),
+    ...(endEnvironment && endEnvironment !== environment ? { endEnvironment } : {}),
+    terminated: groupCell ? true : endNode !== null,
+    ...(optionsNode
+      ? {
+          optionsSpan: toSpan(optionsNode),
+          options: parseOptionListRaw(source.slice(optionsNode.from, optionsNode.to), optionsNode.from)
+        }
+      : {}),
+    bodySpan: { from: bodyFrom, to: endNode?.from ?? node.to },
+    body,
+    ...(groupCell ? { groupCell } : {})
+  };
+}
+
+/**
+ * A `GroupPlotStatement` node (behaviour AD): the group, its preamble (the
+ * items before the first `\nextgroupplot`) and one axis per cell.
+ */
+export function mapGroupPlotStatement(node: SyntaxNode, source: string, state: AxisMappingState, mapBodyItem: MapBodyItem): GroupPlotStatement {
+  const id = groupPlotStatementId(allocate(state));
+  const beginNode = findFirstChildByName(node, "BeginGroupPlot");
+  const endNode = findFirstChildByName(node, "EndGroupPlot");
+  const optionsNode = findFirstChildByName(node, "OptionList");
+  const beginSpan = beginNode ? toSpan(beginNode) : { from: node.from, to: node.from };
+  const preamble = mapAxisBody(node, source, state, id, mapBodyItem, (child) => child.type.name !== "GroupPlotCell");
+  const cells: AxisStatement[] = [];
+  forEachChild(node, (child) => {
+    if (child.type.name === "GroupPlotCell") cells.push(mapAxisStatement(child, source, state, mapBodyItem, { groupId: id, index: cells.length }));
+  });
+  return {
+    kind: "GroupPlot",
+    id,
+    span: toSpan(node),
+    beginSpan,
+    ...(endNode ? { endSpan: toSpan(endNode) } : {}),
+    terminated: endNode !== null,
+    ...(optionsNode
+      ? { optionsSpan: toSpan(optionsNode), options: parseOptionListRaw(source.slice(optionsNode.from, optionsNode.to), optionsNode.from) }
+      : {}),
+    bodySpan: { from: optionsNode?.to ?? beginSpan.to, to: endNode?.from ?? node.to },
+    preamble,
+    cells
+  };
+}
+
+function mapAxisBody(node: SyntaxNode, source: string, state: AxisMappingState, id: string, mapBodyItem: MapBodyItem, include: (child: SyntaxNode) => boolean = () => true): AxisBodyItem[] {
+  const counters = { plot: 0, legendEntry: 0, legendImage: 0, legend: 0, extra: 0, scope: 0 };
   const body: AxisBodyItem[] = [];
   const visit = (child: SyntaxNode): void => {
     switch (child.type.name) {
       case "BeginAxis":
       case "EndAxis":
+      case "BeginGroupPlot":
+      case "EndGroupPlot":
+      case "NextGroupPlotCmd":
       case "OptionList":
       case "Comment":
+        return;
       case "BeginAxisFontEnv":
       case "EndAxisFontEnv":
         return;
@@ -135,26 +199,10 @@ export function mapAxisStatement(
     visit(member);
     return body.splice(start);
   };
-  forEachChild(node, visit);
-
-  return {
-    kind: "Axis",
-    id,
-    span: toSpan(node),
-    environment,
-    beginSpan,
-    ...(endNode ? { endSpan: toSpan(endNode) } : {}),
-    ...(endEnvironment && endEnvironment !== environment ? { endEnvironment } : {}),
-    terminated: endNode !== null,
-    ...(optionsNode
-      ? {
-          optionsSpan: toSpan(optionsNode),
-          options: parseOptionListRaw(source.slice(optionsNode.from, optionsNode.to), optionsNode.from)
-        }
-      : {}),
-    bodySpan: { from: bodyFrom, to: endNode?.from ?? node.to },
-    body
-  };
+  forEachChild(node, (child) => {
+    if (include(child)) visit(child);
+  });
+  return body;
 }
 
 function readAxisEnvironmentName(delimiter: string): AxisEnvironmentName | null {

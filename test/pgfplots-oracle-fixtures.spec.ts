@@ -88,7 +88,15 @@ const SKIP: Record<string, Partial<Record<"probes" | "map" | "tickPlacement" | "
   "cycle-list-named": { singleAxis: "two axes" },
   "soa-at-anchor": { singleAxis: "a mark outside the axis grows the picture" },
   "axis-on-top": { clip: "clip=false", singleAxis: "unclipped content" },
-  "embedded-tikz": { singleAxis: "unclipped node" }
+  "embedded-tikz": { singleAxis: "unclipped node" },
+  // Group plots (behaviour AD): several cells; the generic checks look at the first.
+  ...Object.fromEntries(["group-basic", "group-every-plot", "group-in-scope", "group-legends", "group-named-refs", "group-placement-options", "group-shared-settings",
+    "group-switch-overrides", "group-too-many", "group-two-groups", "group-scaling-styles"].map((name) => [name, { singleAxis: "a group plot: several cells" }])),
+  "group-edge-top-right": { singleAxis: "a group plot: several cells", tickPlacement: "groupplots' switches: the first cell's labels are on its top edge, its y tick labels empty (AD4)" },
+  "group-glued-edges": { singleAxis: "a group plot: several cells", tickPlacement: "groupplots' switches: the first cell's x tick labels are empty (AD4)" },
+  "group-log-bars": { singleAxis: "a group plot: several cells", tickPlacement: "log labels print b^k (behaviour Q4)" },
+  "group-empty-cells": { singleAxis: "a group plot: several cells", probes: "the first cell is `group/empty plot`: no \\addplot, so no limits or map probe (H3), and hidden (no ticks)", map: "no limits probe", tickPlacement: "no ticks", clip: "hide axis: no box" },
+  "group-picture-scale": { singleAxis: CANVAS, probes: CANVAS, map: CANVAS, tickPlacement: CANVAS, clip: CANVAS, mutation: "the mutations locate geometry through Tier 1 (rect, ticks), which is in the untransformed frame here" }
 };
 
 /** Normalise TeX's math minus for numeric comparison of label strings. */

@@ -1,5 +1,5 @@
 import type { Statement } from "@tikz-editor/core/ast/types";
-import { axisBodyStatements } from "@tikz-editor/core/ast/walk";
+import { axisBodyStatements, groupPlotStatements } from "@tikz-editor/core/ast/walk";
 import { pt, svgBounds, worldBounds } from "@tikz-editor/core/coords/index";
 import type { SceneElement } from "@tikz-editor/core/semantic/types";
 import type { SvgBounds, SvgPoint, WorldBounds } from "../coords/types";
@@ -114,6 +114,18 @@ export function buildScopeOverlayIndex(
         if (axisBounds) {
           boundsByScopeId.set(statement.id, axisBounds);
           mergedBounds = mergedBounds ? mergeBounds(mergedBounds, axisBounds) : axisBounds;
+        }
+        continue;
+      }
+
+      // A group plot is a container of its cells (axes): one click selects the group, the next a cell.
+      if (statement.kind === "GroupPlot") {
+        const children = groupPlotStatements(statement);
+        const childBounds = visit(children, statement.id, [...ancestors, statement.id]);
+        scopesById.set(statement.id, { scopeId: statement.id, parentScopeId, childStatementIds: children.map((entry) => entry.id), bounds: childBounds });
+        if (childBounds) {
+          boundsByScopeId.set(statement.id, childBounds);
+          mergedBounds = mergedBounds ? mergeBounds(mergedBounds, childBounds) : childBounds;
         }
         continue;
       }

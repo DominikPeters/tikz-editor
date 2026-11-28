@@ -1,7 +1,7 @@
 import { defBinding } from "../macros/bindings.js";
 import { requireDefined } from "../utils/invariants.js";
 import { requireArrayValue } from "../utils/collections.js";
-import { axisBodyStatements, nestedStatements } from "../ast/walk.js";
+import { axisBodyStatements, groupPlotStatements, nestedStatements } from "../ast/walk.js";
 import { finishWork, runCooperatively, type CooperativeWorkOptions } from "./cooperative-work.js";
 import { PGF_LAYER_LINE_WIDTH, declareLayer, effectiveLayerList, enterLayer, finalizeLayers, layerEntryStyle, leaveLayer, setLayerList } from "./layers.js";
 import { parsePgfPoint, parsePgfTransformationCode, viewBoxTransform } from "./pgf-canvas.js";
@@ -98,6 +98,7 @@ import { parseLength } from "./coords/parse-length.js";
 import { evaluatePathStatement } from "./path/evaluate.js";
 import { recordPgfplotsTableRead } from "../pgfplots/table-io.js";
 import { evaluateAxisStatement, PGFPLOTS_SETTINGS_BINDING, readPgfplotsSettings, rememberAxisEvaluations } from "../pgfplots/evaluate-axis.js";
+import { evaluateGroupPlotStatement } from "../pgfplots/group-plot.js";
 import type { PlacementSegment } from "./path/types.js";
 import { tangentAtPlacementSegment, resolvePathAttachedNodeSloped } from "./path/path-attached.js";
 import { applyNameIntersectionsDirective, collectPathIntersectionDirectives, registerNamedPath } from "./path/intersections.js";
@@ -917,6 +918,10 @@ function classifyStatementSuffixSkipKind(
   if (statement.kind === "Axis") {
     return isScopeBodySuffixSkipSafe(axisBodyStatements(statement)) ? "safe" : "unsafe";
   }
+  // A group plot is one fragment too; its cells name nodes (`group c1r1`) like axes do.
+  if (statement.kind === "GroupPlot") {
+    return isScopeBodySuffixSkipSafe(groupPlotStatements(statement).flatMap((nested) => (nested.kind === "Axis" ? axisBodyStatements(nested) : [nested]))) ? "safe" : "unsafe";
+  }
   return "unsafe";
 }
 
@@ -1078,7 +1083,7 @@ export function resolvePathBoundary(
 function statementOverlayVisibility(context: SemanticContext, statement: Statement): OverlayStatementVisibility {
   if (statement.kind === "Scope") return "visible";
   // pgfplots draws the whole axis at `\end{axis}`: a `\pause` or `\onslide` in its body covers all of it.
-  if (statement.kind === "Axis") {
+  if (statement.kind === "Axis" || statement.kind === "GroupPlot") {
     const start = context.overlayVisibilityOf?.(statement) ?? "visible";
     return start === "removed" ? start : context.overlayVisibilityOf?.(statement, "end") ?? "visible";
   }
@@ -1636,6 +1641,17 @@ function evaluateStatement(
     });
   }
 
+  if (statement.kind === "GroupPlot") {
+    for (const cell of statement.cells) markPgfplotsAxisFeatures(cell, featureUsage);
+    return evaluateGroupPlotStatement(statement, context, {
+      evaluateStatement: (nested) => evaluateStatement(nested, context, diagnostics, featureUsage, statementMacroAttribution),
+      enterScope: (scope) => { evaluateStatement(scope, context, [], featureUsage, statementMacroAttribution, true); },
+      diagnostics,
+      markFeature: (id, status) => { markFeature(featureUsage, id, status); },
+      featureUsage
+    });
+  }
+
   if (statement.kind === "PgfplotsTableRead") {
     markFeature(featureUsage, "pgfplots_addplot_table", "supported");
     recordPgfplotsTableRead(context, statement, readPgfplotsSettings(context));
@@ -1687,6 +1703,12 @@ function evaluateStatement(
   // Length registers: pgfplots axis options read them (pgfplots/document-lengths.ts); nothing to draw.
   if (/^\\(?:newlength|setlength|addtolength)(?![A-Za-z@])/u.test(statement.raw)) {
     markFeature(featureUsage, "unknown_statement", "supported");
+    return [];
+  }
+
+  // AD: a cell starts only directly in a `groupplot` body (TeX: `\foreach` around it stops, E28 `d-foreach-plain`).
+  if (/^\\nextgroupplot(?![A-Za-z@])/u.test(statement.raw)) {
+    diagnostics.push({ severity: "warning", code: "pgfplots-nextgroupplot-not-in-group", message: "`\\nextgroupplot` works only directly inside `groupplot`.", span: statement.span });
     return [];
   }
 

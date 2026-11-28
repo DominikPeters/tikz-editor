@@ -18,7 +18,7 @@ import { readBalancedBlock } from "../semantic/style/option-utils.js";
 import { resolveMatrixCellEditTarget, resolveMatrixMode } from "../semantic/nodes/matrix.js";
 import { incrementProfilingCounter } from "../profiling.js";
 import { findPathStatementById } from "./statement-find.js";
-import { axisBodyStatements, nestedStatements, walkPathItems } from "../ast/walk.js";
+import { axisBodyStatements, groupPlotStatements, nestedStatements, walkPathItems } from "../ast/walk.js";
 import { parseAxisDescriptionId } from "../pgfplots/edit-ids.js";
 import { ForeachSnippetParseCache } from "../foreach/snippet-parse-cache.js";
 
@@ -80,7 +80,9 @@ export type PropertyTargetKind =
   /** A pgfplots axis (`axis:N`), or one of its descriptions (`axis:N:xlabel`, …), whose keys live in the axis options. */
   | "pgfplots-axis"
   /** An `\addplot` of an axis (`axis:N:plot:M`). */
-  | "pgfplots-plot";
+  | "pgfplots-plot"
+  /** A pgfplots group plot (`group:N`), whose keys live in the `groupplot` options (behaviour AD). */
+  | "pgfplots-group";
 
 export const TIKZPICTURE_GLOBAL_TARGET_ID = "__tikzpicture__";
 export const STYLE_SOURCE_TARGET_PREFIX = "__style_source__:";
@@ -735,6 +737,26 @@ function findTargetInStatements(statements: Statement[], source: string, element
         return axisTarget;
       }
       const nested = findTargetInStatements(axisBodyStatements(statement), source, elementId);
+      if (nested) {
+        return nested;
+      }
+    }
+
+    // A group plot: its own options, then its cells (axes) and the statements before them.
+    if (statement.kind === "GroupPlot") {
+      if (statement.id === elementId) {
+        return {
+          id: statement.id,
+          kind: "pgfplots-group",
+          span: statement.span,
+          ...(statement.options === undefined ? {} : { options: statement.options }),
+          ...(statement.optionsSpan === undefined ? {} : { optionsSpan: statement.optionsSpan }),
+          optionsFormat: "bracketed",
+          insertOffset: statement.beginSpan.to,
+          ownerSourceId: statement.id
+        };
+      }
+      const nested = findTargetInStatements(groupPlotStatements(statement), source, elementId);
       if (nested) {
         return nested;
       }

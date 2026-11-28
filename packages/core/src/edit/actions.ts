@@ -101,7 +101,8 @@ import { isAxisId, parseAxisDescriptionId, parseAxisPlotId } from "../pgfplots/e
 import { applyInsertAxisPlotAction, applyResetPlotStyleAction, applySetAxisElementAction, type AxisElementKind } from "./pgfplots/chart-elements.js";
 import { applyChangeChartTypeAction } from "./pgfplots/chart-type.js";
 import { applyEditPlotDataAction, type PlotDataChange } from "./pgfplots/plot-data.js";
-import { applyDeletePlotPointAction, applyInsertPlotPointAction, applyMoveAxisAction, applyMoveLegendAction, applyReorderPlotsAction, applyResizeAxisAction } from "./pgfplots/axis-actions.js";
+import { applyDeletePlotPointAction, applyInsertPlotPointAction, applyMoveAxisAction, applyMoveGroupAction, applyMoveLegendAction, applyReorderPlotsAction, applyResizeAxisAction } from "./pgfplots/axis-actions.js";
+import { applyGroupPlotSetProperty, isGroupPlotId } from "./pgfplots/group-inspector.js";
 import { applyPgfplotsSetProperty } from "./pgfplots/inspector.js";
 import { ensurePgfplotsSetup, PGFPLOTS_TEMPLATES, type PgfplotsTemplateKind } from "./pgfplots/templates.js";
 import { evaluateTikzFigure } from "../semantic/evaluate.js";
@@ -451,6 +452,7 @@ export function applyEditAction(
         return applyTransposeMatrixAction(source, action, parseOptions);
       case "resizeElement":
         if (isAxisId(action.elementId.trim())) return applyResizeAxisAction(geometry?.source ?? source, { ...action, elementId: action.elementId.trim() }, parseOptions, geometry);
+        if (isGroupPlotId(action.elementId.trim())) return { kind: "unsupported", reason: "A group plot is resized by its cells." };
         return applyResizeElementAction(source, action, evaluateOptions, parseOptions, geometry);
     }
   });
@@ -975,8 +977,10 @@ function applyMoveElements(
   // pgfplots: an axis moves by `at`, its legend by `legend style`/`legend pos`; everything else by its handles.
   const axisIds = elementIds.filter((id) => isAxisId(id.trim()));
   const legendIds = elementIds.filter((id) => parseAxisDescriptionId(id.trim())?.part === "legend");
-  const otherIds = elementIds.filter((id) => !axisIds.includes(id) && !legendIds.includes(id));
-  if (axisIds.length === 0 && legendIds.length === 0) {
+  // A group plot moves by its first cell's `at` (behaviour AD).
+  const groupIds = elementIds.filter((id) => isGroupPlotId(id.trim()));
+  const otherIds = elementIds.filter((id) => !axisIds.includes(id) && !legendIds.includes(id) && !groupIds.includes(id));
+  if (axisIds.length === 0 && legendIds.length === 0 && groupIds.length === 0) {
     return applyMoveElementsAction(source, editHandles, elementIds, delta, formatPrecision, parseOptions, baseline, geometry);
   }
   if (baseline) {
@@ -1001,6 +1005,7 @@ function applyMoveElements(
   };
   if (otherIds.length > 0) apply((from) => applyMoveElementsAction(from, editHandles, otherIds, delta, formatPrecision, parseOptions, baseline ? { ...baseline, source: from } : undefined, geometry));
   for (const id of axisIds) apply((from) => applyMoveAxisAction(from, id.trim(), delta, formatPrecision, parseOptions, geometry));
+  for (const id of groupIds) apply((from) => applyMoveGroupAction(from, id.trim(), delta, formatPrecision, parseOptions, geometry));
   for (const id of legendIds) {
     const axisId = parseAxisDescriptionId(id.trim())?.axisId;
     if (axisId && !axisIds.includes(axisId)) apply((from) => applyMoveLegendAction(from, axisId, delta, parseOptions, geometry));
@@ -1255,6 +1260,8 @@ function applySetProperty(
 ): EditActionResult {
   // pgfplots targets take minimal option edits, without render-equivalence cleanup.
   if (!action.commentMode) {
+    const group = applyGroupPlotSetProperty(source, action, parseOptions);
+    if (group) return group;
     const pgfplots = applyPgfplotsSetProperty(source, action, parseOptions);
     if (pgfplots) return pgfplots;
   }

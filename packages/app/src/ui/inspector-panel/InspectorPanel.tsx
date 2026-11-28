@@ -94,7 +94,8 @@ const ELEMENT_KIND_TITLES: Record<InspectorDescriptor["elementKind"], string> = 
   text: "Node",
   scope: "Scope",
   axis: "Axis",
-  plot: "Plot"
+  plot: "Plot",
+  group: "Group plot"
 };
 
 type ScalarInspectorProperty =

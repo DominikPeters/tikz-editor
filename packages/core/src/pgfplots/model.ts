@@ -142,6 +142,8 @@ export type AxisModel = {
   minorTickLength: number;
   title?: { text: string; span: Span };
   titleShift: number;
+  /** An `every mark` style is defined in the axis options (behaviour AC3: it reaches no mark, and the marks lose the cycle's fill). */
+  axisEveryMark?: boolean;
   clip: boolean;
   axisOnTop: boolean;
   /** `set layers` (manual layers.tex): layered graphics with the standard layer list (behaviour AE3). */
@@ -517,8 +519,9 @@ function defineAxisKey(names: string | string[], handler: KeyHandler): void {
   for (const name of Array.isArray(names) ? names : [names]) AXIS_KEYS[name] = handler;
 }
 
-defineAxisKey("width", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.width = n; return true; });
-defineAxisKey("height", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.height = n; return true; });
+// An empty value unsets the size (the documented scaling styles write `height=`, manual scaling.tex).
+defineAxisKey("width", (ctx, v) => { if (v !== null && stripBraces(v) === "") { delete ctx.model.width; return true; } const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.width = n; return true; });
+defineAxisKey("height", (ctx, v) => { if (v !== null && stripBraces(v) === "") { delete ctx.model.height; return true; } const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.height = n; return true; });
 defineAxisKey("scale only axis", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.scaleOnlyAxis = b; return true; });
 // Manual scaling.tex: `axis equal` is `unit vector ratio=1 1 1, unit rescale
 // keep size=true`; `axis equal image` the same with `false`; the starred
@@ -569,7 +572,9 @@ defineAxisKey("set layers", (ctx, v) => {
   if (value === "" || value === "default" || value === "standard" || value === "axis on top") { ctx.model.setLayers = true; return true; }
   return false;
 });
-defineAxisKey("title", (ctx, v, use) => { ctx.model.title = { text: stripBraces(v ?? ""), span: use.origin.span }; return true; });
+// An empty title or axis label draws nothing (E28 `e-title-empty`, `e-xlabel-empty`: the outer box is that of no label);
+// the groupplots switches (`xlabels at=edge bottom`) rely on it.
+defineAxisKey("title", (ctx, v, use) => { const text = stripBraces(v ?? ""); if (text === "") delete ctx.model.title; else ctx.model.title = { text, span: use.origin.span }; return true; });
 defineAxisKey("every axis title shift", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.titleShift = n; return true; });
 defineAxisKey("tickwidth", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.majorTickLength = n; return true; });
 defineAxisKey("subtickwidth", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.minorTickLength = n; return true; });
@@ -664,7 +669,7 @@ for (const letter of ["x", "y"] as const) {
   defineAxisKey(`minor ${letter} tick num`, (ctx, v) => { const n = v === null ? null : readPgfNumber(v); if (n === null || n < 0) return false; dir(ctx).minorTickNum = Math.round(n); return true; });
   defineAxisKey(`${letter}majorgrids`, (ctx, v) => { const b = readBoolean(v); if (b === null) return false; dir(ctx).majorGrids = b; return true; });
   defineAxisKey(`${letter}minorgrids`, (ctx, v) => { const b = readBoolean(v); if (b === null) return false; dir(ctx).minorGrids = b; return true; });
-  defineAxisKey(`${letter}label`, (ctx, v, use) => { dir(ctx).label = { text: stripBraces(v ?? ""), span: use.origin.span }; return true; });
+  defineAxisKey(`${letter}label`, (ctx, v, use) => { const text = stripBraces(v ?? ""); if (text === "") delete dir(ctx).label; else dir(ctx).label = { text, span: use.origin.span }; return true; });
   defineAxisKey(`${letter}label shift`, (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; dir(ctx).labelShift = n; return true; });
   defineAxisKey(`${letter}tick align`, forAxes(letter, (d, v) => setTickAlign(d, v)));
   defineAxisKey(`${letter}tick pos`, forAxes(letter, (d, v) => setTickPos(d, letter, v)));
@@ -983,6 +988,8 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
       model.tableKeys.push(keyUseToEntry(use));
       return;
     }
+    // Library groupplots: the group's own keys (`group style`, `group/…`) are read by the group (group-plot.ts).
+    if (use.key.startsWith("group/")) return;
     if (use.key.startsWith("error bars/")) {
       model.plotDefaults.push(use);
       return;
@@ -1027,7 +1034,8 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
       : input.axis.environment === "semilogyaxis" ? "every semilogy axis" : "every loglog axis";
   const startStyles = [...(styles.get("every axis") ?? []), ...(styles.get(environmentStyle) ?? [])];
   expandPgfplotsOptions(startStyles, cloneStyleRegistry(styles), sink, { onProblem: problems });
-  expandPgfplotsOptions(input.axis.options ? [input.axis.options] : [], styles, sink, { onProblem: problems });
+  // AC3/E29: an `every mark` style defined in the axis options (directly, or by `footnotesize`) is recorded.
+  expandPgfplotsOptions(input.axis.options ? [input.axis.options] : [], styles, sink, { onProblem: problems, onStyleDefinition: (name) => { if (name === "every mark") model.axisEveryMark = true; } });
   const startCounts = [styles.get("every axis")?.length ?? 0, styles.get(environmentStyle)?.length ?? 0] as const;
   inBody = true;
   expandPgfplotsOptions(input.bodySettings, styles, sink, { onProblem: problems });

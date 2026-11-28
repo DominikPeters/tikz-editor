@@ -4,7 +4,7 @@
  * clipping. Pure functions on paths in the axis' local canvas coordinates (pt).
  *
  * Written from the pgfplots manual (pgfplots.libs.fillbetween.tex) and the
- * measurements of experiment E28; no pgfplots source was read. Intersections
+ * measurements of experiment E30; no pgfplots source was read. Intersections
  * follow PGF's `intersections` library (LPPL, pgflibraryintersections.code.tex),
  * which `split` and `soft clip` use (manual): exact for two lines, a 0.1pt
  * subdivision for curves, so split points on curves match TeX's (AE4).
@@ -118,7 +118,7 @@ export function pathDirection(path: FbPath): number {
 /**
  * Appends `tail` to `head` the way fill between joins its inputs: the first
  * moveto of `tail` becomes a lineto, dropped when it repeats the current point
- * (E28 `same-end`, split segments); later subpaths of `tail` keep their movetos.
+ * (E30 `same-end`, split segments); later subpaths of `tail` keep their movetos.
  */
 export function joinPaths(head: FbPath, tail: FbPath): FbPath {
   const last = head[head.length - 1];
@@ -268,7 +268,7 @@ function pgfCurveSolutions(a: Quad, b: Quad, found: Found[], offsetA: number, of
  * The crossings of two paths in PGF's order (segments of the first path,
  * then of the second), duplicates within 1pt dropped, sorted along the first
  * path; each has its global times (segment index + time). A crossing at an
- * end of a path cuts it into an empty piece (E28 `split-shared-start`,
+ * end of a path cuts it into an empty piece (E30 `split-shared-start`,
  * `a-starts-on-b`; see `fillBetweenRegion`).
  */
 export function pathIntersections(first: FbPath, second: FbPath): FbIntersection[] {
@@ -293,7 +293,7 @@ export function pathIntersections(first: FbPath, second: FbPath): FbIntersection
  * Where each cut of one segment falls. A line is cut at the solution point.
  * A curve is cut by de Casteljau; when one curve has several cuts, each later
  * cut's time is applied to what is left of the curve after the previous cut
- * (measured, E28 `softclip-rect-smooth`: the exit of a curve that enters and
+ * (measured, E30 `softclip-rect-smooth`: the exit of a curve that enters and
  * leaves the clip in one segment lies beyond the clip), so the parameter of
  * cut j is a_j = a_{j-1} + t_j (1 - a_{j-1}).
  */
@@ -383,12 +383,12 @@ export function splitPathAt(path: FbPath, times: readonly number[], points: read
 // Soft clip
 
 /**
- * `soft clip` (manual `fill between/soft clip`, measured E28 `softclip-*`):
+ * `soft clip` (manual `fill between/soft clip`, measured E30 `softclip-*`):
  * the parts of the path inside the rectangle, cut where the path crosses the
  * rectangle (PGF's intersections, as for `split`); each part after a cut
  * starts with a moveto. Nothing is added along the boundary. Within one
  * segment the cuts apply in the order PGF finds them (rectangle edges in
- * order), not sorted along the segment (E28 `clip-normal-corners`: a line
+ * order), not sorted along the segment (E30 `clip-normal-corners`: a line
  * entering through the bottom and leaving through the right edge gives its
  * piece from the right edge to the bottom).
  */
@@ -406,7 +406,7 @@ export function softClipPath(path: FbPath, rect: FbRect): FbPath {
   const flat = flatten(path);
   const found: Found[] = [];
   const cuts: SegmentCut[] = [];
-  // The input path is the first argument of the intersection (E28 `softclip-rect-smooth`: its cut times match TeX's).
+  // The input path is the first argument of the intersection (E30 `softclip-rect-smooth`: its cut times match TeX's).
   for (const fa of flat) {
     const before = found.length;
     for (const fb of boundary) {

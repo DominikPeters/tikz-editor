@@ -1,0 +1,17 @@
+% pgfplots oracle fixture (hand-written): limits in the group options hold for
+% every cell unless a cell overrides them; the cycle list restarts per cell;
+% `\pgfplotsset` before the first cell holds for all, inside a cell for that cell.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1}, width=4cm, height=3.5cm, xmin=-1, xmax=3, ymin=0]
+\pgfplotsset{every axis title/.append style={font=\small}}
+\nextgroupplot[title=Shared]
+\addplot coordinates {(0,1) (1,2) (2,1.5)};
+\addplot coordinates {(0,0.5) (2,2.5)};
+\nextgroupplot[xmax=5, title=Wider]
+\addplot coordinates {(0,1) (4,3)};
+\addplot coordinates {(1,0.5) (3,2)};
+\pgfplotsset{title=Inner}
+\nextgroupplot
+\addplot+[mark=triangle*] coordinates {(0,2) (2,1)};
+\end{groupplot}
+\end{tikzpicture}

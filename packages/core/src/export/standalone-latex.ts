@@ -159,6 +159,7 @@ function statementDefinition(statement: Statement, source: string): ContextDefin
     case "OverlayGroup":
     case "OverlayDeclaration":
     case "Axis":
+    case "GroupPlot":
     case "UnknownStatement":
       return null;
   }
@@ -451,12 +452,15 @@ function analyzeMinimalFigureDependencies(
   const contextStatements = [...collectStatementsById(parseResult.figure.body).values()].flat()
     .filter((statement) => !inside(statement.span, pictureSpan) && !otherFigureSpans.some((span) => inside(statement.span, span)));
   const figureSource = pickActiveFigureSource(options.source, parseResult);
-  const pgfplotsFound = semanticResult.scene.requiredPackages?.includes("pgfplots")
+  const collectedPgfplots = semanticResult.scene.requiredPackages?.includes("pgfplots")
     ? collectPgfplotsPreamble(options.source, contextStatements, pictureSpan.from)
     : null;
-  // Libraries the picture uses are written even when the document loads them otherwise (or not at all).
-  const pgfplots = pgfplotsFound
-    ? { ...pgfplotsFound, libraries: withRequiredPgfplotsLibraries(pgfplotsFound.libraries, semanticResult.scene.requiredPgfplotsLibraries ?? []) }
+  // A `groupplot` needs the groupplots library; a document that uses one without loading it still exports.
+  const usesGroupPlot = [...collectStatementsById(parseResult.figure.body).values()].flat()
+    .some((statement) => statement.kind === "GroupPlot" && inside(statement.span, pictureSpan));
+  // Libraries the picture uses (`fillbetween`) are written even when the document loads them otherwise (or not at all).
+  const pgfplots = collectedPgfplots
+    ? { ...collectedPgfplots, libraries: withRequiredPgfplotsLibraries(collectedPgfplots.libraries, [...(usesGroupPlot ? ["groupplots"] : []), ...(semanticResult.scene.requiredPgfplotsLibraries ?? [])]) }
     : null;
 
   const usedIds = collectUsedSourceIds(semanticResult);

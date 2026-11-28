@@ -420,7 +420,9 @@ export function compareTier2(expected: Tier2, observed: Tier2, options: CompareO
 
   // Paths, per kind.
   const ePaths = pathItems(expected); const oPaths = pathItems(observed);
-  const matchedOrder: { e: number; o: number; bounds: Box; painted: boolean }[] = [];
+  // `twin`: another expected subpath has the same geometry (cells of a glued group plot share
+  // their edge ticks), so which of the two an observed one is matched to says nothing about order.
+  const matchedOrder: { e: number; o: number; bounds: Box; painted: boolean; twin?: boolean }[] = [];
   for (const kind of new Set([...ePaths, ...oPaths].map((p) => p.kind))) {
     const es = ePaths.filter((p) => p.kind === kind); const os = oPaths.filter((p) => p.kind === kind);
     // Coincident subpaths (a plot line on a grid line) are told apart by paint: a pair whose
@@ -441,7 +443,8 @@ export function compareTier2(expected: Tier2, observed: Tier2, options: CompareO
       noteDelta(stats, e.curved ? "path-curve" : "path-straight", d);
       stats.matched[kind] = (stats.matched[kind] ?? 0) + 1;
       if (d > limit) add("path-geometry", e.key, `${kind} subpath ${describe(e)} off by ${d.toFixed(4)}pt`, d, limit);
-      matchedOrder.push({ e: e.order, o: o.order, bounds: e.bounds, painted: e.kind !== "clip" });
+      const twin = es.some((other) => other !== e && other.order !== e.order && boxGap(other.bounds, e.bounds) < 0.01 && itemDistance(other, e) < 0.01);
+      matchedOrder.push({ e: e.order, o: o.order, bounds: e.bounds, painted: e.kind !== "clip", ...(twin ? { twin } : {}) });
       styleFindings(e.source, o.source, e.key, tol, add, stats);
     }
   }
@@ -489,7 +492,7 @@ export function compareTier2(expected: Tier2, observed: Tier2, options: CompareO
     for (let a = 0; a < painted.length; a += 1) {
       for (let b = a + 1; b < painted.length; b += 1) {
         const p = painted[a]; const q = painted[b];
-        if (!p || !q || !boxesOverlap(p.bounds, q.bounds) || p.e === q.e || p.o === q.o) continue;
+        if (!p || !q || !boxesOverlap(p.bounds, q.bounds) || p.e === q.e || p.o === q.o || p.twin === true || q.twin === true) continue;
         if (Math.sign(p.e - q.e) !== Math.sign(p.o - q.o)) inversions += 1;
       }
     }

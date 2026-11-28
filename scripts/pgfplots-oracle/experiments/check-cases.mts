@@ -8,14 +8,15 @@
 import { renderObservedPicture } from "../adapter.js";
 import { compareTier1, compareTier2 } from "../compare.js";
 import { runExperiment } from "./lib.js";
+import type { ProbeKind } from "../tex-source.js";
 
 const modulePath = process.argv[2];
 if (!modulePath) throw new Error("usage: check-cases.mts <module> [id-prefix]");
-const mod = (await import(modulePath)) as { CASES: Array<{ id: string; body: string }>; NAME: string; PREAMBLE?: string };
+const mod = (await import(modulePath)) as { CASES: Array<{ id: string; body: string }>; NAME: string; EXTRA_PREAMBLE?: string; PROBES?: readonly ProbeKind[] };
 const only = process.argv[3];
 const cases = mod.CASES.filter((c) => !only || c.id.startsWith(only));
-// A module's `PREAMBLE` (e.g. a pgfplots library) goes into the TeX preamble; the editor needs none.
-const results = runExperiment(mod.NAME, cases, { quiet: true, ...(mod.PREAMBLE ? { extraPreamble: mod.PREAMBLE } : {}) });
+// A module may load libraries (`EXTRA_PREAMBLE`, e.g. groupplots) and choose the probes.
+const results = runExperiment(mod.NAME, cases, { quiet: true, ...(mod.EXTRA_PREAMBLE ? { extraPreamble: mod.EXTRA_PREAMBLE } : {}), ...(mod.PROBES ? { probes: mod.PROBES } : {}) });
 let worstLayout = 0; let worstPath = 0; let worstGlyph = 0; let failing = 0;
 for (const r of results) {
   const body = cases.find((c) => c.id === r.id)?.body ?? "";

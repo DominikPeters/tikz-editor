@@ -11,7 +11,7 @@
  */
 import type { AddPlotStatement, AxisBodyItem, AxisScopeBegin, AxisStatement, PathStatement, ScopeStatement, Span, Statement } from "../ast/types.js";
 import type { FeatureId } from "../capabilities/feature-ids.js";
-import { worldBounds, worldPoint, worldVector, type WorldPoint } from "../coords/points.js";
+import { worldBounds, worldPoint, worldVector, type WorldBounds, type WorldPoint } from "../coords/points.js";
 import { pt } from "../coords/scalars.js";
 import { worldTransform, type WorldTransform } from "../coords/transforms.js";
 import type { Diagnostic } from "../diagnostics/types.js";
@@ -249,7 +249,7 @@ function everyMarkLists(context: SemanticContext, frame: SemanticContextFrame): 
 }
 
 /** A frame for evaluating statements inside the axis. */
-function childFrame(parent: SemanticContextFrame, overrides: Partial<SemanticContextFrame>): SemanticContextFrame {
+export function childFrame(parent: SemanticContextFrame, overrides: Partial<SemanticContextFrame>): SemanticContextFrame {
   return {
     ...parent,
     customStyles: cloneCustomStyleRegistry(parent.customStyles),
@@ -279,8 +279,14 @@ function dedupeWarnings(diagnostics: Diagnostic[], items: ReadonlyArray<{ key: s
 
 const NUMBER_FORMAT_PREFIX = "/pgf/number format/";
 
+/**
+ * Where a group plot cell goes (behaviour AD2): the point its `anchor` lands
+ * on, in the enclosing frame's local coordinates, in place of `at`.
+ */
+export type AxisPlacement = { at: Point };
+
 /** Evaluates one axis; returns its scene elements in paint order. */
-export function evaluateAxisStatement(source: AxisStatement, context: SemanticContext, host: AxisHost): SceneElement[] {
+export function evaluateAxisStatement(source: AxisStatement, context: SemanticContext, host: AxisHost, placement?: AxisPlacement): SceneElement[] {
   source = axisOnOverlayStep(source, context);
   const outer = currentFrame(context);
   const t = outer.transform;
@@ -295,7 +301,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
     });
   }
   const linear = Math.abs(t.a - 1) > 1e-9 || Math.abs(t.b) > 1e-9 || Math.abs(t.c) > 1e-9 || Math.abs(t.d - 1) > 1e-9;
-  if (!linear) return evaluateAxisInFrame(source, context, host);
+  if (!linear) return evaluateAxisInFrame(source, context, host, placement);
   // Behaviour Z1 (manual scaling.tex: "/tikz/scale ... will scale the complete
   // resulting image, including all text labels"): the axis is computed in an
   // untransformed frame at the picture origin, and the TikZ transformation in
@@ -310,7 +316,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
   pushFrame(context, childFrame(outer, { transform: origin }));
   let elements: SceneElement[];
   try {
-    elements = evaluateAxisInFrame(source, context, host);
+    elements = evaluateAxisInFrame(source, context, host, placement);
   } finally {
     popFrame(context);
   }
@@ -353,7 +359,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
   return mappedElements;
 }
 
-function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, host: AxisHost): SceneElement[] {
+function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, host: AxisHost, placement?: AxisPlacement): SceneElement[] {
   const { diagnostics, markFeature } = host;
   const outer = currentFrame(context);
   // Macro definitions in the body (`\pgfmathsetmacro`, `\def`) take effect in
@@ -532,15 +538,16 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   };
 
   // The axis scope: TikZ keys given to the axis (`thick`, `font=\small`, `xshift`).
-  const axisTikz = model.tikzOptions.filter((use) => !use.key.startsWith("/pgf/"));
+  const axisTikzAll = model.tikzOptions.filter((use) => !use.key.startsWith("/pgf/"));
+  // Behaviour AC3/AD8: `every mark` given to the axis (the `footnotesize` and `tiny` styles do it)
+  // reaches no mark in TeX, and the marks lose the cycle list's fill (c-every-mark-axis-scale,
+  // E29 footnotesize: `mark size=8` there changes nothing, the fill is the line colour).
+  const isEveryMarkStyle = (use: PgfplotsKeyUse) => /^every mark\/\.(?:append )?style$/u.test(use.key.trim());
+  const everyMarkOption = axisTikzAll.find(isEveryMarkStyle);
+  const axisTikz = everyMarkOption ? axisTikzAll.filter((use) => !isEveryMarkStyle(use)) : axisTikzAll;
   const axisScope = resolveStyle(context, parent, parent.style, axisTikz.length > 0 ? [keyUsesToOptionList(axisTikz)] : [], axis.id, axis.span);
   dedupeWarnings(diagnostics, axisScope.diagnostics.filter((code) => code.startsWith("unsupported-option-key:")).map((code) => ({ key: code.slice("unsupported-option-key:".length), span: axis.optionsSpan ?? axis.beginSpan })), warned, "unsupported-pgfplots-key", (key) => `Key \`${key}\` is not supported.`);
   const axisFrame = childFrame(parent, { style: axisScope.style, transform: axisScope.transform });
-  const everyMarkOption = axisTikz.find((use) => /^every mark\/\.(?:append )?style$/u.test(use.key.trim()));
-  if (everyMarkOption) {
-    // Behaviour AC3 (c-every-mark-axis-scale): given to the axis, `every mark` loses the cycle list's mark fill and its scale in TeX.
-    diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-axis-every-mark", message: "`every mark` in the axis options is not supported. Use `mark options`.", span: everyMarkOption.origin.span });
-  }
   if (axisFrame.everyNodeStyles.some((layer) => layer.options.entries.some((entry) => entry.kind !== "unknown" && entry.key.trim() === "draw" && (entry.kind === "flag" || entry.valueRaw.trim() !== "none")))) {
     // Behaviour AC4 (pre-every-node-draw): framed text moves the axis labels and the bounding box by the frame's outer sep in TeX.
     diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-every-node-draw", message: "`every node` with `draw` is not fully supported in axes.", span: axis.beginSpan });
@@ -602,7 +609,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
       }
       const stacked = (plotAxisModelAt(bodyIndex) ?? model).plotDefaults.some((use) => use.key === "stack plots" && stripBraces(use.value ?? "").trim() !== "false");
       if (stacked && spec) {
-        // E28 `stacked-axis`: TeX stops ("Missing number") when an axis stacks its plots; the manual: a fill between plot cannot be stacked.
+        // E30 `stacked-axis`: TeX stops ("Missing number") when an axis stacks its plots; the manual: a fill between plot cannot be stacked.
         diagnostics.push({ severity: "error", code: "pgfplots-fill-between-stacked", message: "A `fill between` plot cannot be stacked.", span: statement.span });
         spec = null;
       }
@@ -868,12 +875,13 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const markBase: ResolvedStyle = { ...base, stroke: base.stroke ?? base.textColor ?? "black", fill: base.fill ?? base.textColor ?? "black", drawExplicit: true, markerStart: null, markerEnd: null };
     // AC3: TikZ's `every mark` first, then the plot's mark options (pgfplots appends them to it).
     const frameMarks = plotModel.markOptionsReplace ? [] : everyMark;
-    const lists = [...frameMarks, ...(plotModel.markKeys.length > 0 ? [keyUsesToOptionList(plotModel.markKeys)] : [])];
+    const markKeys = (everyMarkOption || model.axisEveryMark) && !plotModel.markOptionsReplace ? [] : plotModel.markKeys;
+    const lists = [...frameMarks, ...(markKeys.length > 0 ? [keyUsesToOptionList(markKeys)] : [])];
     const resolved = resolveStyle(context, axisFrame, markBase, lists, plotModel.statement.id, plotModel.statement.span);
     const style = { ...resolved.style, stroke: resolved.style.stroke ?? resolved.style.textColor ?? markBase.stroke, fill: resolved.style.fill ?? resolved.style.textColor ?? markBase.fill };
     // `mark options={scale=…}` scales the mark's geometry (PGF transforms the mark; line widths stay).
     const everyMarkScale = frameMarks.flatMap((list) => list.entries).reduce((f, entry) => (entry.kind === "kv" && entry.key.trim() === "scale" ? f * (readPgfNumber(entry.valueRaw) ?? 1) : f), 1);
-    const markScale = plotModel.markKeys.reduce((f, use) => (use.key === "scale" ? f * (readPgfNumber(use.value ?? "") ?? 1) : f), everyMarkScale);
+    const markScale = markKeys.reduce((f, use) => (use.key === "scale" ? f * (readPgfNumber(use.value ?? "") ?? 1) : f), everyMarkScale);
     const primitives = plotMarkPrimitives(mark, { size: plotModel.markSize ?? 2, strokeColor: style.stroke ?? "black", fillColor: style.fill ?? "black" })
       ?.map((primitive) => (primitive.kind === "path" && markScale !== 1 ? { ...primitive, segments: primitive.segments.map((seg) => scaleMarkSegment(seg, markScale)) } : primitive));
     if (!primitives || primitives.some((primitive) => primitive.kind !== "path")) {
@@ -1040,9 +1048,9 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // Stage 5.
   // `at` is a point of the enclosing picture; TikZ shifts given to the axis (`xshift`) apply on top of it.
   const parentInverse = inverseMatrix(parent.transform) ?? parent.transform;
-  const atWorld = model.at ? evaluateTransformCoordinateInFrame(model.at, context, parent) : null;
-  const at = atWorld ? applyMatrix(parentInverse, atWorld) : null;
-  if (model.at && !at) diagnostics.push({ severity: "warning", code: "invalid-pgfplots-value:at", message: `Cannot read \`at=${model.at}\`.`, span: axis.optionsSpan ?? axis.beginSpan });
+  const atWorld = model.at && !placement ? evaluateTransformCoordinateInFrame(model.at, context, parent) : null;
+  const at = placement ? placement.at : atWorld ? applyMatrix(parentInverse, atWorld) : null;
+  if (model.at && !placement && !at) diagnostics.push({ severity: "warning", code: "invalid-pgfplots-value:at", message: `Cannot read \`at=${model.at}\`.`, span: axis.optionsSpan ?? axis.beginSpan });
   const baseLayout = computeAxisLayout({
     model, limits, ticks, labelStyles, lineWidth: axisScope.style.lineWidth,
     tickLineWidth: (letter, kind) => elementStyle(tickStyleNames(letter, kind)).lineWidth,
@@ -1197,7 +1205,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   const lookupNamed = (name: string): { path: FbPath } | { problem: string } | null => {
     const local = namedLocal.get(name);
     if (local) return local;
-    // A name from outside the axis (another axis or the picture, E28 `two-axes`).
+    // A name from outside the axis (another axis or the picture, E30 `two-axes`).
     const elements = readNamedPath(context, applyNameScope(name, context), axis.id);
     if (!elements) return null;
     const path = localPathOf(elements);
@@ -1250,7 +1258,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     if (!spec) return;
     const where = statement.input.kind === "fillBetween" ? statement.input.optionsSpan ?? statement.span : statement.span;
     if (spec.layer !== "pre main" && spec.layer !== "") {
-      // E28 `onlayer-main`: TeX paints nothing for `on layer=main`; other layers are not reproduced.
+      // E30 `onlayer-main`: TeX paints nothing for `on layer=main`; other layers are not reproduced.
       diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-fill-between-layer", message: `\`on layer=${spec.layer}\` is not supported.`, span: where });
       return;
     }
@@ -1258,7 +1266,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     for (const name of [spec.first, spec.second]) {
       const named = lookupNamed(name);
       if (!named) {
-        // The manual: forward references are unsupported; TeX stops (E28 `plot-after-name`).
+        // The manual: forward references are unsupported; TeX stops (E30 `plot-after-name`).
         diagnostics.push({ severity: "error", code: "pgfplots-fill-between-unknown-path", message: `No path named \`${name}\` before this plot.`, span: where });
         return;
       }
@@ -1268,7 +1276,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
             : named.problem === "closed" ? `Closed path \`${name}\` cannot be filled between.`
               : named.problem === "unavailable" ? `Plot \`${name}\` is not drawn.`
                 : `Path \`${name}\` has an unsupported shape.`;
-        // E28 `only-marks-named`: TeX stops on an empty named path; bars and `\closedcycle` give paths not reproduced here.
+        // E30 `only-marks-named`: TeX stops on an empty named path; bars and `\closedcycle` give paths not reproduced here.
         diagnostics.push(named.problem === "only marks"
           ? { severity: "error", code: "pgfplots-fill-between-empty-path", message, span: where }
           : { severity: "warning", code: `unsupported-pgfplots-fill-between-input:${named.problem}`, message, span: where });
@@ -1298,7 +1306,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const clipChain = model.clip ? [...parent.clipChain, fillClip] : [...parent.clipChain];
     const base: ResolvedStyle = { ...axisScope.style, ...commandDefaultStyle("path", axisScope.style), markerStart: null, markerEnd: null };
     if (region.segments.length === 0 && model.clip) {
-      // TeX still installs the plot's clip when nothing is filled (E28 `split-none`); a carrier that paints nothing holds it.
+      // TeX still installs the plot's clip when nothing is filled (E30 `split-none`); a carrier that paints nothing holds it.
       const carrier = makePath(statement.id, "fill:none", { ...base, stroke: null, fill: null, drawExplicit: false }, axisFrame.styleChain, statement.span);
       carrier.commands = [];
       carrier.clipChain = clipChain;
@@ -1367,7 +1375,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
         const style = plotStyles[plotIndex];
         const marks = markStyles[plotIndex];
         plotIndex += 1;
-        // AE1: `name path` on a plot names its line as drawn (E28 `marks`, `const-named`, `jump-named`, `stacked-sep`).
+        // AE1: `name path` on a plot names its line as drawn (E30 `marks`, `const-named`, `jump-named`, `stacked-sep`).
         const pathName = plot ? plotPathName(plot.model) : null;
         if (pathName && plot) {
           if (plot.model.onlyMarks) namedLocal.set(pathName, { problem: "only marks" });
@@ -1485,7 +1493,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
       const nested = host.evaluateStatement(item);
       const evaluated = item as AxisBodyItem;
       if (evaluated.kind === "Path") {
-        // AE1: `name path` on a TikZ path in the axis (E28 `baseline`, `draw-named`); names in the axis are global (manual footnote, E28 `scope-name`).
+        // AE1: `name path` on a TikZ path in the axis (E30 `baseline`, `draw-named`); names in the axis are global (manual footnote, E28 `scope-name`).
         const lists = [...(evaluated.options ? [evaluated.options] : []), ...evaluated.items.flatMap((entry) => (entry.kind === "PathOption" ? [entry.options] : []))];
         for (const name of collectPathIntersectionDirectives(lists).namedPathNames) {
           const registered = context.namedPaths.get(applyNameScope(name, context));
@@ -1504,7 +1512,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // F1: with clip=false, plots and embedded TikZ count for the axis' box (half their line width outset).
   if (!model.clip) {
     let extra: Box | null = null;
-    // AE3: fills count with their geometric extent (E28 `bbox-clipfalse`).
+    // AE3: fills count with their geometric extent (E30 `bbox-clipfalse`).
     for (const element of [...fillElements, ...content]) {
       const b = elementBounds(element);
       if (b) {
@@ -1527,7 +1535,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
         plotIndex += 1;
         if (!plot || plot.model.forget) return;
         cycle = plot.model.cycleIndex + 1;
-        // AE2: a fill between plot's legend image is the `area legend` of its own style (E28 `legend`, `legend-cycle`).
+        // AE2: a fill between plot's legend image is the `area legend` of its own style (E30 `legend`, `legend-cycle`).
         const image = item.input.kind === "fillBetween" ? fillModelAt(bodyIndex, item, plot.model.cycleIndex, [...trailingOptionLists(item), ...legendImagePost], true) : plotModelAt(bodyIndex, item, plot.model.cycleIndex, legendImagePost);
         legendImages.push({ plot: image, sourceId: item.id, span: item.span });
       } else if (item.kind === "AddLegendImage") {
@@ -1570,19 +1578,20 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   }
 
   // C1 and AE3: the paint order. Layered graphics (`set layers`, or a fill between plot, which
-  // switches them on) move the content as measured in E28 (`rich*`); the axis background stays first.
+  // switches them on) move the content as measured in E30 (`rich*`); the axis background stays first.
   const background = decorations.filter((element) => element.kind === "Path" && element.sourceRef.sourceId === axis.id && element.id.endsWith(":background"));
   const lines = decorations.filter((element) => !background.includes(element));
   const layered = model.setLayers || fillPlots.size > 0;
   if (layered) {
     const shift = axisTikz.find((use) => /^(?:x|y)?shift$/u.test(use.key.trim()));
-    // E28 `xshift-fill`: with layers TeX paints the shifted axis but keeps its anchors and the picture's box unshifted.
+    // E30 `xshift-fill`: with layers TeX paints the shifted axis but keeps its anchors and the picture's box unshifted.
     if (shift) diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-layers-axis-shift", message: `\`${shift.key.trim()}\` on an axis with layers is not supported.`, span: shift.origin.span });
-    // E28 `two-axes`: layers belong to the picture, so the fills of one axis are painted before every axis' plots.
+    // E30 `two-axes`: layers belong to the picture, so the fills of one axis are painted before every axis' plots.
     const pictureFrom = context.source.lastIndexOf("\\begin{tikzpicture}", axis.span.from);
     const pictureEnd = context.source.indexOf("\\end{tikzpicture}", axis.span.to);
     const picture = context.source.slice(Math.max(0, pictureFrom), pictureEnd < 0 ? context.source.length : pictureEnd);
-    if (fillPlots.size > 0 && (picture.match(/\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}/gu) ?? []).length > 1) {
+    // The cells of a `groupplot` are axes of one picture too (AD; measured on fixture fill-between-group-cell).
+    if (fillPlots.size > 0 && (picture.match(/\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}|\\nextgroupplot(?![A-Za-z@])/gu) ?? []).length > 1) {
       diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-fill-between-several-axes", message: "`fill between` in a picture with several axes is not supported.", span: axis.beginSpan });
     }
   }
@@ -2058,7 +2067,7 @@ function unionBox(a: Box | null, b: Box): Box {
   return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) };
 }
 
-function transformBox(box: Box, toWorld: (q: Point) => WorldPoint) {
+export function transformBox(box: Box, toWorld: (q: Point) => WorldPoint): WorldBounds {
   const corners = [toWorld({ x: box.minX, y: box.minY }), toWorld({ x: box.maxX, y: box.minY }), toWorld({ x: box.minX, y: box.maxY }), toWorld({ x: box.maxX, y: box.maxY })];
   const xs = corners.map((c) => c.x); const ys = corners.map((c) => c.y);
   return worldBounds(pt(Math.min(...xs)), pt(Math.min(...ys)), pt(Math.max(...xs)), pt(Math.max(...ys)));
@@ -2273,6 +2282,12 @@ function splitArgs(raw: string): string[] {
   }
   if (current.trim()) out.push(current.trim());
   return out;
+}
+
+/** Registers an evaluated axis under a node name (a group plot cell's `group c1r1`, behaviour AD). */
+export function registerEvaluatedAxisNode(context: SemanticContext, name: string, evaluation: AxisEvaluation): void {
+  const t = evaluation.frameTransform;
+  registerAxisNode(context, name, evaluation.layout, (q) => applyMatrix(t, p(q.x, q.y)), evaluation.axisId);
 }
 
 function registerAxisNode(context: SemanticContext, name: string, layout: AxisLayout, toWorld: (q: Point) => WorldPoint, sourceId: string): void {

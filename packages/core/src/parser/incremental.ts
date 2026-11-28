@@ -435,9 +435,12 @@ function identityStructure(statement: Statement): string {
   // Axis commands are numbered per axis, and their trailing paths take
   // statement ids: an added or removed one renumbers what follows.
   if (statement.kind === "Axis") {
-    return `Axis(${statement.environment},${statement.terminated};${statement.body.map((item) => isAxisCommand(item)
-      ? item.kind === "AddPlot" ? `AddPlot(${item.trailingPath ? identityStructure(item.trailingPath) : ""})` : item.kind
-      : identityStructure(item)).join("|")})`;
+    return `Axis(${statement.environment},${statement.terminated};${axisBodyStructure(statement.body)})`;
+  }
+  // A group plot is reparsed as one statement (an edit in any of its cells); an added or
+  // removed `\nextgroupplot` adds or removes an axis id, which renumbers what follows.
+  if (statement.kind === "GroupPlot") {
+    return `GroupPlot(${statement.terminated};${axisBodyStructure(statement.preamble)};${statement.cells.map((cell) => `Cell(${axisBodyStructure(cell.body)})`).join("|")})`;
   }
   // A plain unknown command edited into an environment, or an environment
   // that loses its `\end`, reaches past its old span: reparse the document.
@@ -445,6 +448,12 @@ function identityStructure(statement: Statement): string {
     return `Environment(${JSON.stringify(statement.environment.name)},${statement.environment.terminated})`;
   }
   return statement.kind;
+}
+
+function axisBodyStructure(body: readonly AxisBodyItem[]): string {
+  return body.map((item) => isAxisCommand(item)
+    ? item.kind === "AddPlot" ? `AddPlot(${item.trailingPath ? identityStructure(item.trailingPath) : ""})` : item.kind
+    : identityStructure(item)).join("|");
 }
 
 function alignStatementIds(previous: Statement, next: Statement): void {
@@ -462,6 +471,17 @@ function alignStatementIds(previous: Statement, next: Statement): void {
   }
   if (previous.kind === "Axis" && next.kind === "Axis") {
     alignAxisBody(previous.body, next.body, previous.id);
+    return;
+  }
+  if (previous.kind === "GroupPlot" && next.kind === "GroupPlot") {
+    alignAxisBody(previous.preamble, next.preamble, previous.id);
+    next.cells.forEach((cell, index) => {
+      const before = previous.cells[index];
+      if (!before) return;
+      cell.id = before.id;
+      if (cell.groupCell) cell.groupCell = { ...cell.groupCell, groupId: previous.id };
+      alignAxisBody(before.body, cell.body, before.id);
+    });
   }
 }
 

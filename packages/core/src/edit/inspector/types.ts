@@ -341,7 +341,7 @@ export type InspectorSection = {
 };
 
 export type InspectorDescriptor = {
-  elementKind: "path" | "circle" | "ellipse" | "text" | "scope" | "axis" | "plot";
+  elementKind: "path" | "circle" | "ellipse" | "text" | "scope" | "axis" | "plot" | "group";
   elementId: string;
   writeTargetId: string | null;
   readOnlyReason?: string;

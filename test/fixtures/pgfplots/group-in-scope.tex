@@ -1,0 +1,15 @@
+% pgfplots oracle fixture (hand-written): a group in a shifted scope under
+% picture options, with a plain axis placed after it by a cell's anchor.
+\begin{tikzpicture}[thick, font=\small]
+\begin{scope}[xshift=1cm, yshift=-5mm]
+\begin{groupplot}[group style={group size=1 by 2, vertical sep=1.1cm}, width=4.5cm, height=3cm]
+\nextgroupplot
+\addplot coordinates {(0,0) (1,2) (2,1)};
+\nextgroupplot[xlabel=Step]
+\addplot coordinates {(0,2) (2,0)};
+\end{groupplot}
+\end{scope}
+\begin{axis}[at={(group c1r1.east)}, anchor=west, xshift=1.2cm, width=4.5cm, height=4cm, title=Next]
+\addplot coordinates {(0,1) (3,2)};
+\end{axis}
+\end{tikzpicture}

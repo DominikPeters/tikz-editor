@@ -310,6 +310,27 @@ export const MUTATIONS: Mutation[] = [
       return true;
     },
   },
+  {
+    name: "one group cell shifted 1pt (fixtures with several axes)",
+    expected: { tier1: true, tier2: true },
+    apply(copy) {
+      // The last axis (a group plot's last cell): everything painted inside its outer box moves 1pt right.
+      const axes = copy.tier1.axes;
+      const axis = axes[axes.length - 1];
+      const sw = axis?.anchors?.["outer south west"]; const ne = axis?.anchors?.["outer north east"];
+      if (!axis || axes.length < 2 || !sw || !ne || ne.x - sw.x < 1) return false;
+      const region: Box = { minX: sw.x, minY: sw.y, maxX: ne.x, maxY: ne.y };
+      const f = (p: Point) => ({ x: p.x + 1, y: p.y });
+      transformSubpaths(copy.tier2, (pts) => pts.every((p) => inside(p, region, 0.05)), f);
+      transformGlyphs(copy.tier2, (p) => inside(p, region, 0.05), f);
+      const shift = (record: Record<string, Point> | undefined) => { if (record) for (const k of Object.keys(record)) { const p = record[k]; if (p) record[k] = f(p); } };
+      shift(axis.anchors); shift(axis.rect); shift(axis.limitCorners);
+      if (axis.map) axis.map.origin = f(axis.map.origin);
+      for (const t of [...(axis.ticks?.x ?? []), ...(axis.ticks?.y ?? [])]) if (t.label) shift(t.label.anchors);
+      for (const d of Object.values(axis.descriptions ?? {})) shift(d.anchors);
+      return true;
+    },
+  },
 ];
 
 export function runMutationTest(oracle: PgfplotsOracle, file = oracle.case.name, options: CompareOptions = {}): MutationRow[] {

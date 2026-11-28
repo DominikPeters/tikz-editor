@@ -3,6 +3,7 @@ import type {
   AxisCommand,
   AxisStatement,
   CoordinateOperationItem,
+  GroupPlotStatement,
   NodeItem,
   PathItem,
   Statement
@@ -46,15 +47,33 @@ export function axisBodyStatements(axis: AxisStatement): Statement[] {
   return axis.body.filter((item): item is Statement => !isAxisCommand(item));
 }
 
+/** The statements of a group plot (behaviour AD): those before the first cell, then the cells (axes). */
+export function groupPlotStatements(group: GroupPlotStatement): Statement[] {
+  return [...group.preamble.filter((item): item is Statement => !isAxisCommand(item)), ...group.cells];
+}
+
 /**
- * The statements directly inside a container: a scope's body, or the TikZ
- * statements of an axis (its axis commands are not statements). Null for any
- * other statement.
+ * The statements directly inside a container: a scope's body, the TikZ
+ * statements of an axis (its axis commands are not statements), or a group
+ * plot's statements and cells. Null for any other statement.
  */
 export function nestedStatements(statement: Statement): readonly Statement[] | null {
   if (statement.kind === "Scope") return statement.body;
   if (statement.kind === "Axis") return axisBodyStatements(statement);
+  if (statement.kind === "GroupPlot") return groupPlotStatements(statement);
   return null;
+}
+
+/** Every axis in the statements, group plot cells included, in document order. */
+export function collectAxes(statements: readonly Statement[]): AxisStatement[] {
+  const axes: AxisStatement[] = [];
+  walkStatements(statements, { onStatement: (statement) => { if (statement.kind === "Axis") axes.push(statement); } });
+  return axes;
+}
+
+/** The axis with this id, a group plot cell included, or null. */
+export function findAxisStatement(statements: readonly Statement[], id: string): AxisStatement | null {
+  return collectAxes(statements).find((axis) => axis.id === id) ?? null;
 }
 
 /**
@@ -109,6 +128,11 @@ export function walkStatements(statements: readonly Statement[], visitor: AstWal
     // commands (and their trailing paths) are not statements.
     if (statement.kind === "Axis") {
       walkStatements(axisBodyStatements(statement), visitor);
+      continue;
+    }
+    // A group plot holds its cells, which are axes (behaviour AD).
+    if (statement.kind === "GroupPlot") {
+      walkStatements(groupPlotStatements(statement), visitor);
     }
   }
 }

@@ -126,6 +126,13 @@ function getKeyBeforeEquals(text: string): string | null {
   return requireArrayValue(match, 1).trim().toLowerCase();
 }
 
+/** Whether `pos` is inside a `groupplot` environment (an unmatched `\begin{groupplot}` before it). */
+export function isInsideGroupPlot(text: string): boolean {
+  const begins = text.match(/\\begin\s*\{groupplot\}/gu)?.length ?? 0;
+  const ends = text.match(/\\end\s*\{groupplot\}/gu)?.length ?? 0;
+  return begins > ends;
+}
+
 // ── Main completion function ────────────────────────────────────────────────
 
 export function tikzCompletion(
@@ -152,7 +159,17 @@ export function tikzCompletion(
     };
   }
 
-  // 2. Value completion after "=" for known keys
+  // 2. `\nextgroupplot` inside a group plot (library groupplots).
+  const command = context.matchBefore(/\\[A-Za-z]*/u);
+  if (command && command.text.length >= 3 && "\\nextgroupplot".startsWith(command.text) && isInsideGroupPlot(context.state.doc.sliceString(0, pos))) {
+    return {
+      from: command.from,
+      options: [{ label: "\\nextgroupplot", type: "keyword", detail: "next cell" }],
+      validFor: /^\\[A-Za-z]*$/u,
+    };
+  }
+
+  // 3. Value completion after "=" for known keys
   const eqMatch = context.matchBefore(/([\w][\w ]*?)\s*=\s*([A-Za-z ]*)/);
   if (eqMatch && isInsideBrackets(context.state, pos)) {
     const key = getKeyBeforeEquals(textBefore);

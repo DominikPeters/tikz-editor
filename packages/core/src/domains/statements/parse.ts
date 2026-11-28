@@ -42,7 +42,7 @@ import type {
   TikzStyleStatement
 } from "../../ast/types.js";
 import { mapOverlaySpec, mapPathStatement } from "../paths/parse.js";
-import { mapAxisStatement, mapPgfplotsLibraryStatement, mapPgfplotsSetStatement, mapPgfplotsTableReadStatement } from "../pgfplots/parse.js";
+import { mapAxisStatement, mapGroupPlotStatement, mapPgfplotsLibraryStatement, mapPgfplotsSetStatement, mapPgfplotsTableReadStatement } from "../pgfplots/parse.js";
 import { mapUnknownEnvironmentStatement, mapUnknownStatement } from "../../transform/unknown.js";
 import { parseOptionListRaw, parseStyleValueAsOptionList } from "../../options/parse.js";
 import { parseForeachHeaderRaw } from "../../foreach/header.js";
@@ -215,13 +215,14 @@ export function mapStatementNode(node: SyntaxNode, source: string, state: Statem
     return mapForeachStatement(node, source, state);
   }
 
-  if (node.type.name === "AxisStatement") {
-    return mapAxisStatement(node, source, state, (child, mapAxisMember) => {
+  if (node.type.name === "AxisStatement" || node.type.name === "GroupPlotStatement") {
+    const mapItem = (child: SyntaxNode, mapAxisMember: (member: SyntaxNode) => AxisBodyItem[]): AxisBodyItem[] => {
       const unwrapped = unwrapStatementLikeNode(child);
       return unwrapped.type.name === "OverlayGroupStatement"
         ? mapOverlayGroupStatement<AxisBodyItem>(unwrapped, source, state, mapAxisMember)
         : mapBodyChild(child, source, state);
-    });
+    };
+    return node.type.name === "GroupPlotStatement" ? mapGroupPlotStatement(node, source, state, mapItem) : mapAxisStatement(node, source, state, mapItem);
   }
 
   if (node.type.name === "PgfplotsSetStatement") {

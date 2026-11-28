@@ -555,6 +555,14 @@ Alpha.\newpage Beta.\par\framebreak Gamma.
     \addplot coordinates {(0,0) (1,1)};
   \end{axis}
 \end{tikzpicture}`,
+  pgfplots_groupplots: String.raw`\begin{tikzpicture}
+  \begin{groupplot}[group style={group size=2 by 1}, width=4cm, height=3cm]
+    \nextgroupplot
+    \addplot coordinates {(0,0) (1,1)};
+    \nextgroupplot
+    \addplot coordinates {(0,1) (1,0)};
+  \end{groupplot}
+\end{tikzpicture}`,
   pgfplots_pgfplotsset: String.raw`\begin{tikzpicture}
   \pgfplotsset{every axis/.append style={thick}}
   \begin{axis}

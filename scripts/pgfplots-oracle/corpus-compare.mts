@@ -45,7 +45,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import { renderObservedSource, type AdaptedPicture } from "./adapter.js";
 import { compareTier2, type CompareResult } from "./compare.js";
-import { corpusFiles, paperDirectories, snippetMeta, unsupportedFeature, walkTex } from "./corpus-common.js";
+import { corpusFiles, paperDirectories, snippetMeta, unsupportedFeature, walkTex, countAxes } from "./corpus-common.js";
 import { pagePrimitives, splitMutoolTrace } from "./mutool-trace.js";
 import { toolchainFingerprint } from "./run.js";
 import type { Box, PathSegment, Point, Tier2, Tier2Primitive } from "./schema.js";
@@ -131,7 +131,7 @@ function compileTex(id: string, paper: string, source: string): TexResult & { fr
 export function restoreOptionComments(source: string): { text: string; changed: number } {
   let changed = 0;
   let text = source;
-  const begin = /\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}\s*\[/gu;
+  const begin = /\\(?:begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis|groupplot)\}|nextgroupplot)\s*\[/gu;
   for (let match = begin.exec(text); match; match = begin.exec(text)) {
     const open = match.index + match[0].length;
     let depth = 0; let close = -1;
@@ -323,7 +323,7 @@ for (const file of files) {
   if (restored.changed > 0) restoredSnippets += 1;
   const meta = snippetMeta(source);
   const compat = (meta.compat ?? []).join("+") || "none";
-  const axisCount = (source.match(/\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}/gu) ?? []).length;
+  const axisCount = countAxes(source);
   if (axisCount === 0) { rows.push(emptyRow(id, paper, compat, "no-axis-env")); continue; }
   if ((source.match(/\\begin\{tikzpicture\}/gu) ?? []).length !== 1 || !/\\documentclass(\[[^\]]*\])?\{standalone\}/u.test(source)) { rows.push(emptyRow(id, paper, compat, "not-one-picture")); continue; }
   let picture: AdaptedPicture;

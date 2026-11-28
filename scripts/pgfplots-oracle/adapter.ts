@@ -82,6 +82,13 @@ export async function renderObservedSource(source: string, options: Omit<RenderT
       const o = applyMatrix(m, { x: tb.origin.x, y: tb.origin.y } as never);
       legendBoxes.push({ type: "textbox", tag: 0, nesting: 1 - lift, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width: tb.width, height: tb.height, depth: tb.depth, glyphs: [], text: "" });
     }
+    // An empty label node (`xticklabels={}`, groupplots' tick label switches) still typesets an empty
+    // text box (TeX sees it at nesting 1, zero size, at the text origin); the editor draws no text for it.
+    if (record.text === "" && record.probe && (record.role === "xtick" || record.role === "ytick" || record.role === "xextra" || record.role === "yextra")) {
+      const m = axis.frameTransform;
+      const o = canvasPoint(axis, record.probe.textOrigin);
+      legendBoxes.push({ type: "textbox", tag: 0, nesting: 1, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width: 0, height: 0, depth: 0, glyphs: [], text: "" });
+    }
     if (record.role === "legend-entry" && record.probe) {
       const probe = record.probe;
       const origin = canvasPoint(axis, probe.textOrigin);
@@ -522,8 +529,10 @@ function adaptTier2(elements: readonly SceneElement[], bbox: Box, texts: Map<Sce
         primitives.push(run);
       }
       const override = boxOverrides.get(element);
+      // A node of the picture itself (after an axis or a group plot, e.g. at `group c1r1.east`) is not inside an axis box.
+      const inAxis = element.sourceRef.sourceId.startsWith("axis:") || (element.clipChain ?? []).some((clip) => clip.id.startsWith("scene-clip:axis:"));
       textBoxes.push({
-        type: "textbox", tag: textBoxes.length + 1, nesting: override?.nesting ?? textNesting, origin: geometry.origin, xAxis: geometry.xAxis, yAxis: geometry.yAxis,
+        type: "textbox", tag: textBoxes.length + 1, nesting: override?.nesting ?? (inAxis ? textNesting : 0), origin: geometry.origin, xAxis: geometry.xAxis, yAxis: geometry.yAxis,
         width: geometry.width, height: override?.height ?? geometry.height, depth: override?.depth ?? geometry.depth, glyphs: [], text: geometry.text
       });
     }

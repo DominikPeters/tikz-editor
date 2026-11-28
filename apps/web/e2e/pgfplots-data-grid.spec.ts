@@ -37,6 +37,8 @@ test.use({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: Number(pro
 async function open(page: Page, source: string): Promise<void> {
   await setSource(page, source);
   await waitForHitRegions(page);
+  // After the first render: the initial fit to content can otherwise land after this.
+  await setCanvasTransform(page, { translateX: 200, translateY: 120, scale: 1.3 });
   await page.evaluate(() => (window as unknown as TestApi).__TIKZ_EDITOR_APP_TEST_API__.selectSourceIds(["axis:1:plot:0"]));
   await expect.poll(() => readSelectedSourceIds(page)).toEqual(["axis:1:plot:0"]);
   await page.getByRole("button", { name: "Edit Data…" }).click();
@@ -63,7 +65,6 @@ async function settled(page: Page): Promise<void> {
 test.beforeEach(async ({ page }) => {
   await resetStorageBeforeNavigation(page);
   await gotoApp(page);
-  await setCanvasTransform(page, { translateX: 200, translateY: 120, scale: 1.3 });
 });
 
 test("coordinates: edit a cell, Escape cancels, paste a block, add and delete rows, each one undo step", async ({ page }) => {

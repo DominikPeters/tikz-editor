@@ -1,0 +1,13 @@
+% pgfplots oracle fixture (hand-written): more \nextgroupplot than the 2 by 1
+% group holds: TeX ignores the extra one (and its options) and adds its plots
+% to the last cell.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1}, width=4.5cm, height=3.5cm]
+\nextgroupplot
+\addplot coordinates {(0,0) (2,1)};
+\nextgroupplot
+\addplot coordinates {(0,2) (2,1)};
+\nextgroupplot[title=Ignored, width=8cm]
+\addplot coordinates {(0,1) (2,2.5)};
+\end{groupplot}
+\end{tikzpicture}

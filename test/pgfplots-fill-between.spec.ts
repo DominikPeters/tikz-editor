@@ -2,8 +2,8 @@
 // of `\addplot fill between[...]`, the region and its segments, soft clips,
 // diagnostics for what TeX rejects or the editor does not draw, the export
 // library line, and the plot-data cache (a fill follows its named plots).
-// Expected regions are the TeX digests of experiment E28
-// (scripts/pgfplots-oracle/experiments/e28-cases.ts), in data units.
+// Expected regions are the TeX digests of experiment E30
+// (scripts/pgfplots-oracle/experiments/e30-cases.ts), in data units.
 import { describe, expect, it } from "vitest";
 
 import type { AddPlotStatement, AxisStatement } from "../packages/core/src/ast/types.js";
@@ -62,7 +62,7 @@ describe("fill between: parsing", () => {
   });
 });
 
-describe("fill between: regions (E28)", () => {
+describe("fill between: regions (E30)", () => {
   it("A forward, then B reversed when both run the same way, closed (a-basic)", () => {
     const { fills, text, codes } = render(picture(LIM, `${A}\n${B}\n\\addplot fill between[of=A and B];`));
     expect(codes.filter((code) => code.includes("fill-between"))).toEqual([]);
@@ -133,6 +133,26 @@ describe("fill between: diagnostics", () => {
   it("a stacked axis (TeX stops)", () => {
     const { codes } = render(picture(`${LIM},stack plots=y`, `${A}\n${B}\n\\addplot fill between[of=A and B];`));
     expect(codes).toContain("pgfplots-fill-between-stacked");
+  });
+});
+
+describe("fill between: in a group plot cell (AD)", () => {
+  it("fills between named plots of a cell; the picture's other cells are diagnosed for the paint order", () => {
+    const source = `${PREAMBLE}\\begin{tikzpicture}\\begin{groupplot}[group style={group size=2 by 1}, xmin=0, xmax=4, ymin=-1, ymax=4]
+\\nextgroupplot
+\\addplot coordinates {(0,1) (4,2)};
+\\nextgroupplot
+${A}
+${B}
+\\addplot[orange] fill between[of=A and B];
+\\end{groupplot}\\end{tikzpicture}`;
+    const parsed = parseTikz(source, { includeContextDefinitions: true });
+    const result = evaluateTikzFigure(parsed.figure, source);
+    const fills = result.scene.elements.filter((e): e is ScenePath => e.kind === "Path" && e.id.includes(":fill:") && e.commands.length > 0);
+    expect(fills).toHaveLength(1);
+    expect(fills[0]?.commands.map((c) => c.kind).join("")).toBe("MLLLLLLLLLZ");
+    expect(result.diagnostics.map((d) => d.code)).toContain("unsupported-pgfplots-fill-between-several-axes");
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 });
 

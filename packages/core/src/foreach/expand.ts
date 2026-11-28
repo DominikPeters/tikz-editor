@@ -4,6 +4,7 @@ import {
   addPlotId,
   axisScopeBeginId,
   axisStatementId,
+  groupPlotStatementId,
   legendStatementId,
   pgfplotsExtraId,
   pgfplotsLibraryStatementId,
@@ -46,10 +47,11 @@ import {
   unknownPathItemId,
   unknownStatementId
 } from "../ast/ids.js";
-import { axisBodyStatements, isAxisCommand, nestedStatements } from "../ast/walk.js";
+import { axisBodyStatements, groupPlotStatements, isAxisCommand, nestedStatements } from "../ast/walk.js";
 import type {
   AxisBodyItem,
   AxisStatement,
+  GroupPlotStatement,
   ChildForeachClause,
   ChildOperationItem,
   ForeachStatement,
@@ -246,6 +248,17 @@ function expandStatement(
     };
     maybeRecordStatementAttribution(expandedAxis, stack, context, templateSource);
     return [expandedAxis];
+  }
+
+  // A group plot's cells are axes: each expands as an axis does (behaviour AD).
+  if (statement.kind === "GroupPlot") {
+    const expandedGroup: GroupPlotStatement = {
+      ...statement,
+      preamble: statement.preamble.flatMap((item): AxisBodyItem[] => isAxisCommand(item) ? [item] : expandStatements([item], stack, inheritedBindings, context, templateSource)),
+      cells: statement.cells.map((cell) => expandStatements([cell], stack, inheritedBindings, context, templateSource).find((entry): entry is AxisStatement => entry.kind === "Axis") ?? cell)
+    };
+    maybeRecordStatementAttribution(expandedGroup, stack, context, templateSource);
+    return [expandedGroup];
   }
 
   if (statement.kind === "Path") {
@@ -479,6 +492,8 @@ function recordStatementSourceMaps(
       recordStatementSourceMaps(statement.body, sourceMap, context);
     } else if (statement.kind === "Axis") {
       recordStatementSourceMaps(axisBodyStatements(statement), sourceMap, context);
+    } else if (statement.kind === "GroupPlot") {
+      recordStatementSourceMaps(groupPlotStatements(statement), sourceMap, context);
     }
   }
 }
@@ -1317,6 +1332,16 @@ function reindexStatementsInPlace(
         templateLocalIdByExpandedId.set(statement.id, previousId);
       }
       reindexStatementsInPlace(statement.body, state, attributionByStatement, templateLocalIdByExpandedId, overlayGroupIds);
+      continue;
+    }
+
+    if (statement.kind === "GroupPlot") {
+      if (!preserveExistingId) {
+        statement.id = groupPlotStatementId(statementIndex);
+        templateLocalIdByExpandedId.set(statement.id, previousId);
+      }
+      for (const cell of statement.cells) if (cell.groupCell) cell.groupCell = { ...cell.groupCell, groupId: statement.id };
+      reindexStatementsInPlace(groupPlotStatements(statement), state, attributionByStatement, templateLocalIdByExpandedId, overlayGroupIds);
       continue;
     }
 

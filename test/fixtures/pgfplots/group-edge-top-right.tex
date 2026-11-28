@@ -1,0 +1,17 @@
+% pgfplots oracle fixture (hand-written): x descriptions on the top row and
+% y descriptions on the right column (their tick labels move there too).
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 2, xlabels at=edge top, xticklabels at=edge top,
+    ylabels at=edge right, yticklabels at=edge right, horizontal sep=1.2cm, vertical sep=0.8cm},
+  width=4.4cm, height=3.4cm, xlabel=Phase, ylabel=Gain]
+\nextgroupplot
+\addplot coordinates {(0,1) (1,3) (2,2)};
+\nextgroupplot
+\addplot coordinates {(0,4) (2,1)};
+\nextgroupplot
+\addplot coordinates {(-1,0) (1,2)};
+\nextgroupplot
+\addplot coordinates {(0,0.5) (3,0.7)};
+\end{groupplot}
+\end{tikzpicture}

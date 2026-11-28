@@ -34,7 +34,7 @@ for (const name of names) {
   writeFileSync(join(out, `${name}-editor.svg`), picture.svg);
   run("rsvg-convert", ["-d", String(DPI), "-p", String(DPI), "-z", String(DPI / 72), "-b", "white", "-o", `${name}-editor.png`, `${name}-editor.svg`]);
   const { preamble, texBody } = splitFixturePreamble(body);
-  writeFileSync(join(out, `${name}-tex.tex`), `\\documentclass[border=0pt]{standalone}\n\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}\n${preamble}\n\\begin{document}\n${texBody.trim()}\n\\end{document}\n`);
+  writeFileSync(join(out, `${name}-tex.tex`), `\\documentclass[border=0pt]{standalone}\n\\usepackage{pgfplots}\n${body.includes("\\begin{groupplot}") ? "\\usepgfplotslibrary{groupplots}\n" : ""}${preamble ? `${preamble}\\n` : ""}\\pgfplotsset{compat=1.18}\n\\begin{document}\n${texBody.trim()}\n\\end{document}\n`);
   run("lualatex", ["-interaction=nonstopmode", "-halt-on-error", `${name}-tex.tex`]);
   run("mutool", ["draw", "-q", "-r", String(DPI), "-o", `${name}-tex.png`, `${name}-tex.pdf`]);
   run("convert", [`${name}-editor.png`, `${name}-tex.png`, "-bordercolor", "white", "-border", "10", "+append", "-background", "white", "-gravity", "north", "-splice", "0x30", "-pointsize", "24", "-annotate", "+0+2", `${name}: editor (left) | LuaLaTeX (right)`, `${name}.png`]);

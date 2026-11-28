@@ -7,6 +7,7 @@ import {
   AddPlotCmd,
   AxisLabelCmd,
   BeginAxis,
+  BeginGroupPlot,
   BeginPgfEnvironment,
   EndPgfEnvironment,
   PgfDeclareLayerCmd,
@@ -15,7 +16,9 @@ import {
   BeginAxisScope,
   EndAxis,
   EndAxisFontEnv,
+  EndGroupPlot,
   LegendCmd,
+  NextGroupPlotCmd,
   PgfplotsExtraCmd,
   PgfplotsForeachUngroupedCmd,
   PgfplotsInvokeForeachCmd,
@@ -38,6 +41,11 @@ export const AXIS_ENVIRONMENT_NAMES: readonly string[] = ["axis", "semilogxaxis"
 
 const AXIS_ENVIRONMENTS: ReadonlySet<string> = new Set(AXIS_ENVIRONMENT_NAMES);
 
+/** The groupplots library's environment (`GroupPlotStatement`); its cells start at `\nextgroupplot`. */
+export const GROUP_PLOT_ENVIRONMENT_NAMES: readonly string[] = ["groupplot"];
+
+const GROUP_PLOT_ENVIRONMENTS: ReadonlySet<string> = new Set(GROUP_PLOT_ENVIRONMENT_NAMES);
+
 /**
  * pgfplots commands with a rule of their own. Each is a token only where the
  * grammar can take it (an axis body, or a statement position for
@@ -59,6 +67,7 @@ const COMMAND_TERMS: ReadonlyMap<string, number> = new Map([
   ["pgfplotsinvokeforeach", PgfplotsInvokeForeachCmd],
   ["pgfplotsforeachungrouped", PgfplotsForeachUngroupedCmd],
   ["label", AxisLabelCmd],
+  ["nextgroupplot", NextGroupPlotCmd],
   // PGF's layer declarations (pgfcorelayers): statements of their own in a
   // preamble or a picture.
   ["pgfdeclarelayer", PgfDeclareLayerCmd],
@@ -90,7 +99,8 @@ const AXIS_COMMANDS: ReadonlySet<string> = new Set([
   "legend",
   "pgfplotsextra",
   "pgfplotsinvokeforeach",
-  "pgfplotsforeachungrouped"
+  "pgfplotsforeachungrouped",
+  "nextgroupplot"
 ]);
 
 /** Commands that cannot continue an `\addplot`'s trailing path: one before them means its `;` is missing. */
@@ -100,7 +110,8 @@ const PLOT_TERMINATING_COMMANDS: ReadonlySet<string> = new Set([
   "addlegendentry",
   "addlegendentryexpanded",
   "addlegendimage",
-  "legend"
+  "legend",
+  "nextgroupplot"
 ]);
 
 export const pgfplotsTokens = new ExternalTokenizer(
@@ -164,6 +175,13 @@ export const pgfplotsTokens = new ExternalTokenizer(
         }
         return;
       }
+      if (environment && GROUP_PLOT_ENVIRONMENTS.has(environment.name)) {
+        const term = name === "begin" ? BeginGroupPlot : EndGroupPlot;
+        if (stack.canShift(term)) {
+          input.acceptToken(term, environment.length);
+        }
+        return;
+      }
       if (!environment || !AXIS_ENVIRONMENTS.has(environment.name)) {
         return;
       }
@@ -204,7 +222,7 @@ export const pgfplotsTokens = new ExternalTokenizer(
 );
 
 function isAxisOrFontEnvironment(name: string): boolean {
-  return AXIS_ENVIRONMENTS.has(name) || FONT_SIZE_ENVIRONMENTS.has(name);
+  return AXIS_ENVIRONMENTS.has(name) || GROUP_PLOT_ENVIRONMENTS.has(name) || FONT_SIZE_ENVIRONMENTS.has(name);
 }
 
 /** `{name}` after `\begin`/`\end` at `offset`, with optional space before the brace. */

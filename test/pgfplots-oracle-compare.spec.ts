@@ -31,7 +31,11 @@ const OVERLAP_LABELS = "ticks past the limits of a ratio-shortened direction (be
 const ERROR_MARK_BOX = "pgfplots places each error mark in an empty, rotated zero-width TeX box (\\pgfsys@hbox); the editor draws the mark as a path, with no box";
 const SYMBOLIC_TICK_PROBE = "symbolic x coords set their own xticklabel, which replaces the harness' tick probe (README: lost probes); labels are checked in Tier 2";
 const CANVAS_PROBES = "the picture's TikZ transformation reaches the axis as a canvas transformation (behaviour Z1); the harness' Tier 1 node probes are read in the axis' untransformed frame (node anchors do not include a low-level canvas transformation), so Tier 1 positions and the texts found in their quads are not comparable; Tier 2 (painted output) is";
+const GLUED_LABELS = "glued group plot cells (`horizontal sep=0pt`): the tick labels at a shared edge overlap, and the harness gives each label box its neighbour's glyph too (positions and glyphs match in Tier 2)";
 const KNOWN: Record<string, { tier1?: Record<string, string>; tier2?: Record<string, string> }> = {
+  "group-scaling-styles": { tier1: { "tick-index": "the first cell's y \\ticknum count starts one lower than TeX's (behaviour D4 numbering, as in the generator fuzz summary); tick values, labels and painting match" } },
+  "group-glued-edges": { tier1: { "tick-label-text": GLUED_LABELS }, tier2: { "textbox-text": GLUED_LABELS } },
+  "group-picture-scale": { tier1: Object.fromEntries(["rect", "map", "tick-label", "tick-label-text", "description", "description-text"].map((code) => [code, CANVAS_PROBES])) },
   "axis-lines-reverse": { tier1: { "axis-anchor": "`right of origin` is 0.0504pt off the box edge in the oracle (behaviour A7a projection noise, as function-trig-rad)" } },
   "legend-empty-entry": { tier2: { "textbox-missing": "an empty node text paints nothing; TeX still typesets an empty box (seen by the text-box walk), the editor emits no text element for it" } },
   "picture-scale": { tier1: Object.fromEntries(["rect", "map", "tick-label", "tick-label-text", "description", "description-text", "legend-entry"].map((code) => [code, CANVAS_PROBES])) },
@@ -108,7 +112,11 @@ describe("pgfplots: editor vs LuaLaTeX oracle", () => {
     expect(picture.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   }, 60_000);
 
-  it.each(names.filter((name) => name.startsWith("fill-between-")))("%s: paint order (AE3)", async (name) => {
+  // fill-between-group-cell: layers belong to the picture, so TeX paints the ticks, axis lines and fills of
+  // both cells before either cell's tick labels and plots; the editor paints cell by cell and diagnoses it
+  // (`unsupported-pgfplots-fill-between-several-axes`). Its geometry and the order of overlapping items pass above.
+  const ORDER_EXCLUDED = new Set(["fill-between-group-cell"]);
+  it.each(names.filter((name) => name.startsWith("fill-between-") && !ORDER_EXCLUDED.has(name)))("%s: paint order (AE3)", async (name) => {
     const oracle = parsePgfplotsOracle(JSON.parse(readFileSync(join(dir, `${name}.oracle.json`), "utf8")));
     const picture = await renderObservedPicture(readFileSync(join(dir, `${name}.tex`), "utf8"));
     expect(paintOrder(picture.tier2)).toEqual(paintOrder(oracle.tier2));

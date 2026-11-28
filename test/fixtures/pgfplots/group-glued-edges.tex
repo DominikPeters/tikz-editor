@@ -1,0 +1,18 @@
+% pgfplots oracle fixture (hand-written): glued 2 by 2 group, descriptions at
+% the bottom and left edges only, labels given once in the group options.
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 2, horizontal sep=0pt, vertical sep=0pt,
+    x descriptions at=edge bottom, y descriptions at=edge left},
+  width=4.6cm, height=3.6cm, xmin=0, xmax=4, ymin=0, ymax=3,
+  xlabel=Distance, ylabel=Height]
+\nextgroupplot
+\addplot coordinates {(0.5,0.4) (1.5,2.2) (3.2,1.1)};
+\nextgroupplot
+\addplot coordinates {(0.3,2.7) (2.4,0.6) (3.6,1.9)};
+\nextgroupplot
+\addplot[red] coordinates {(0.2,1.2) (3.8,1.4)};
+\nextgroupplot
+\addplot+[only marks] coordinates {(1,1) (2,2) (3,0.5)};
+\end{groupplot}
+\end{tikzpicture}

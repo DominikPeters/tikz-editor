@@ -15,12 +15,12 @@ const tikzHighlighting = styleTags({
   Comment: t.lineComment,
 
   // Environment delimiters
-  "BeginTikz EndTikz BeginScope EndScope BeginAxis EndAxis BeginPgfEnvironment EndPgfEnvironment": t.keyword,
+  "BeginTikz EndTikz BeginScope EndScope BeginAxis EndAxis BeginGroupPlot EndGroupPlot BeginPgfEnvironment EndPgfEnvironment": t.keyword,
   // PGF's layer declarations.
   "PgfDeclareLayerCmd PgfSetLayersCmd": t.keyword,
 
   // pgfplots commands and \addplot's input keywords.
-  "AddPlotCmd AddPlot3Cmd AddLegendEntryCmd AddLegendImageCmd LegendCmd PgfplotsSetCmd PgfplotsExtraCmd UsePgfplotsLibraryCmd":
+  "AddPlotCmd AddPlot3Cmd AddLegendEntryCmd AddLegendImageCmd LegendCmd PgfplotsSetCmd PgfplotsExtraCmd UsePgfplotsLibraryCmd NextGroupPlotCmd":
     t.keyword,
   "PlotCoordinates/CoordinatesKw PlotTable/TableKw PlotTable/FromKw PlotInputName": t.typeName,
   AddPlotIncrement: t.operator,
@@ -172,6 +172,9 @@ const mixedTikzParser: typeof baseTikzParser = baseTikzParser.configure({
       TikzEnvironment: foldInside,
       ScopeStatement: foldInside,
       AxisStatement: foldInside,
+      GroupPlotStatement: foldInside,
+      // A cell folds after its \\nextgroupplot (and options) to its last item.
+      GroupPlotCell: (node) => { const head = node.firstChild; return head && node.to > head.to + 1 ? { from: head.to, to: node.to } : null; },
       PgfEnvironmentStatement: foldInside,
       Group: foldInside,
       // One token, so it folds between its own braces.

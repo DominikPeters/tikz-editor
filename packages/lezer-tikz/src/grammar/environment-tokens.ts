@@ -1,7 +1,7 @@
 import { ExternalTokenizer, type InputStream } from "@lezer/lr";
 
 import { PGF_ENVIRONMENT_NAMES } from "./pgf-environment-tokens.js";
-import { AXIS_ENVIRONMENT_NAMES } from "./pgfplots-tokens.js";
+import { AXIS_ENVIRONMENT_NAMES, GROUP_PLOT_ENVIRONMENT_NAMES } from "./pgfplots-tokens.js";
 import { UnknownEnvironment, UnterminatedUnknownEnvironment } from "./tikz-parser.terms.js";
 
 /**
@@ -15,6 +15,7 @@ export const ENVIRONMENTS_WITH_RULES: ReadonlySet<string> = new Set([
   "tikzpicture*",
   "tikzlayer",
   ...AXIS_ENVIRONMENT_NAMES,
+  ...GROUP_PLOT_ENVIRONMENT_NAMES,
   ...PGF_ENVIRONMENT_NAMES
 ]);
 

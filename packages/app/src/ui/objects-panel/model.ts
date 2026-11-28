@@ -1,5 +1,6 @@
-import type { AddPlotStatement, AxisStatement, NodeItem, PathStatement, PgfEnvironmentName, ScopeStatement, Statement } from "@tikz-editor/core/ast/types";
-import { nestedStatements } from "@tikz-editor/core/ast/walk";
+import type { AddPlotStatement, AxisStatement, GroupPlotStatement, NodeItem, PathStatement, PgfEnvironmentName, ScopeStatement, Statement } from "@tikz-editor/core/ast/types";
+import { groupPlotStatements, nestedStatements } from "@tikz-editor/core/ast/walk";
+import { groupCellPosition, readGroupStyle } from "@tikz-editor/core/pgfplots/group-plot";
 import type { EditAnalysisView } from "@tikz-editor/core/edit/analysis";
 import { resolveFigureBoundsState } from "@tikz-editor/core/edit/figure-bounds";
 import type { OptionEntry, OptionListAst } from "@tikz-editor/core/options/types";
@@ -85,6 +86,9 @@ function buildNode(
   byId: Map<string, ObjectsPanelNode>,
   boundingBoxSourceId: string | null
 ): ObjectsPanelNode | null {
+  if (statement.kind === "GroupPlot") {
+    return buildGroupPlotNode(statement, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId);
+  }
   if (statement.kind !== "Path" && statement.kind !== "Scope" && statement.kind !== "Axis") {
     return null;
   }
@@ -127,6 +131,54 @@ function buildNode(
     canRename: targetResolution.kind === "found",
     canToggleVisibility: targetResolution.kind === "found",
     canDragReorder: siblingCount > 1,
+    childCount: children.length,
+    children
+  };
+  byId.set(node.id, node);
+  return node;
+}
+
+/**
+ * A pgfplots group plot: a container whose children are its cells, axes
+ * labelled by their place in the grid (`Axis c2r1`, the cell's TeX name).
+ * Cells keep their order (the group places them by it).
+ */
+function buildGroupPlotNode(
+  group: GroupPlotStatement,
+  analysisView: EditAnalysisView,
+  sceneElementsBySourceId: ReadonlyMap<string, SceneElement[]>,
+  selectedIds: ReadonlySet<string>,
+  byId: Map<string, ObjectsPanelNode>,
+  boundingBoxSourceId: string | null
+): ObjectsPanelNode | null {
+  const ref = analysisView.statementSnapshot.byId.get(group.id);
+  if (!ref) return null;
+  const { style } = readGroupStyle(group.options ? [group.options] : []);
+  const children = groupPlotStatements(group).flatMap((child) => {
+    const node = buildNode(child, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId);
+    if (!node) return [];
+    if (child.kind === "Axis" && child.groupCell) {
+      const { column, row } = groupCellPosition(child.groupCell.index, style.columns);
+      const label = `Axis c${String(column)}r${String(row)}`;
+      const cell: ObjectsPanelNode = { ...node, title: node.explicitName ?? label, label, canDragReorder: false };
+      byId.set(cell.id, cell);
+      return [cell];
+    }
+    return [node];
+  });
+  const node: ObjectsPanelNode = {
+    id: group.id,
+    writeTargetId: group.id,
+    title: "Group Plot",
+    label: "Group Plot",
+    explicitName: null,
+    parentKey: ref.parentKey,
+    index: ref.index,
+    hidden: false,
+    selected: selectedIds.has(group.id),
+    canRename: false,
+    canToggleVisibility: false,
+    canDragReorder: (analysisView.statementSnapshot.byParentKey.get(ref.parentKey)?.length ?? 0) > 1,
     childCount: children.length,
     children
   };

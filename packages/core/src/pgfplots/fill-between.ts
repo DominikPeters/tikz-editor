@@ -4,7 +4,7 @@
  * axis model its style is resolved with, the style lists of each segment,
  * and the region built from the two named paths.
  *
- * From the pgfplots manual (pgfplots.libs.fillbetween.tex) and experiment E28;
+ * From the pgfplots manual (pgfplots.libs.fillbetween.tex) and experiment E30;
  * no pgfplots source was read.
  */
 import type { AddPlotStatement, AxisBodyItem, AxisStatement, PlotFillBetweenInput, Span } from "../ast/types.js";
@@ -32,7 +32,7 @@ export type FillBetweenSpec = {
   innerMoveto: "connect" | "keep";
   /** Soft clips of the first and the second path (`soft clip` sets both). */
   softClip: { first: SoftClipArgument | null; second: SoftClipArgument | null };
-  /** `on layer`: `pre main` (initially) or empty behave alike (E28 `onlayer-empty`); anything else is not supported. */
+  /** `on layer`: `pre main` (initially) or empty behave alike (E30 `onlayer-empty`); anything else is not supported. */
   layer: string;
   /** Segment styles from the options: `every segment`, `every odd segment`, `every even segment`, `every last segment`, `every segment no <i>`. */
   segmentStyles: Map<string, OptionListAst[]>;
@@ -96,7 +96,7 @@ export function readFillBetweenSpec(input: PlotFillBetweenInput): { spec: FillBe
         spec.layer = unwrap(value ?? "");
         continue;
       default:
-        // TeX stops on keys `fill between` does not know (E28 `result-stream`: "I do not know the key").
+        // TeX stops on keys `fill between` does not know (E30 `result-stream`: "I do not know the key").
         problems.push({ severity: "error", code: `pgfplots-fill-between-unknown-key:${key}`, message: `\`fill between\` has no key \`${key}\`.`, span: entry.span });
     }
   }
@@ -121,7 +121,7 @@ function readSoftClip(text: string): SoftClipArgument | null {
 /**
  * The axis model a fill between plot's style is resolved with: TeX applies
  * neither `every axis plot`, `every axis plot post`, `every axis plot no <i>`
- * nor plot keys given to the axis (E28 `every-axis-plot`, `post`, `plot-no`),
+ * nor plot keys given to the axis (E30 `every-axis-plot`, `post`, `plot-no`),
  * but `every fill between plot` = `area legend, fill` (manual) before the
  * cycle list entry and the options.
  */
@@ -136,7 +136,7 @@ export function fillBetweenAxisModel(axis: AxisModel, withFill: boolean): AxisMo
 /**
  * The option lists of segment `index` of `count`, after the plot style
  * (manual `every segment`: every segment, the options, every segment no i,
- * every odd/even segment, every last segment; E28 `seg-style-cycle`: the
+ * every odd/even segment, every last segment; E30 `seg-style-cycle`: the
  * cycle list entry comes with the options, after `every segment`).
  */
 export function segmentStyleLists(spec: FillBetweenSpec, plotOptions: OptionListAst | null, index: number, count: number): OptionListAst[] {
@@ -183,11 +183,11 @@ export function isUsedByFillBetween(axis: AxisStatement, item: AxisBodyItem): bo
 export type FillBetweenRegion = { kind: "segments"; segments: FbCommand[][] } | { kind: "unsupported"; code: string; message: string };
 
 /**
- * The filled region(s) (E28): A, then B — reversed when both run the same way
+ * The filled region(s) (E30): A, then B — reversed when both run the same way
  * (`reverse=auto` compares the first two points of each) — joined by a
  * lineto and closed. With `split`, one closed path per piece between two
  * consecutive intersections, A's piece then B's piece backwards; no
- * intersection gives no path at all (E28 `split-none`). Soft clips cut the
+ * intersection gives no path at all (E30 `split-none`). Soft clips cut the
  * inputs first (after `inner moveto=connect`).
  */
 export function fillBetweenRegion(first: FbPath, second: FbPath, spec: FillBetweenSpec, clips: { first: FbRect | null; second: FbRect | null }): FillBetweenRegion {
@@ -199,7 +199,7 @@ export function fillBetweenRegion(first: FbPath, second: FbPath, spec: FillBetwe
   const auto = pathDirection(a) === pathDirection(b);
   const reverse = spec.reverse === "auto" ? auto : spec.reverse === "true";
   if (spec.split && reverse !== auto) {
-    // E28 `split-rev-false`: TeX pairs the outer pieces in a way not reproduced here.
+    // E30 `split-rev-false`: TeX pairs the outer pieces in a way not reproduced here.
     return { kind: "unsupported", code: "unsupported-pgfplots-fill-between-split-reverse", message: "`split` with this `reverse` is not supported." };
   }
   if (clips.first) a = softClipPath(a, clips.first);
@@ -213,7 +213,7 @@ export function fillBetweenRegion(first: FbPath, second: FbPath, spec: FillBetwe
   const byB = [...hits].sort((p, q) => p.second - q.second);
   const piecesB = splitPathAt(along, byB.map((hit) => hit.second), byB.map((hit) => hit.point));
   // A crossing at an end of the first path leaves an empty piece there: that segment is not drawn
-  // and not numbered (E28 `a-starts-on-b`: B's piece before the crossing is dropped with it).
+  // and not numbered (E30 `a-starts-on-b`: B's piece before the crossing is dropped with it).
   const segments = piecesA.flatMap((piece, index) => (piece.some((sub) => sub.segments.length > 0)
     ? [pathToCommands(joinPaths(piece.filter((sub) => sub.segments.length > 0), reversePath(piecesB[index] ?? [])), true)]
     : []));

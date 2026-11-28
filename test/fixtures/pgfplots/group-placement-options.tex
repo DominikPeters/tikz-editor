@@ -1,0 +1,18 @@
+% pgfplots oracle fixture (hand-written): the first cell's own `at` and the
+% group's `anchor` (first cell only), a shifted cell and a cell with its own anchor.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 2}, width=3.8cm, height=3cm, anchor=north west, at={(5cm,5cm)}]
+\nextgroupplot[at={(1cm,-1cm)}]
+\addplot coordinates {(0,0) (1,1)};
+\nextgroupplot[yshift=6mm]
+\addplot coordinates {(0,1) (1,0)};
+\nextgroupplot
+\addplot coordinates {(0,0) (1,2)};
+\nextgroupplot[anchor=north east]
+\addplot coordinates {(0,2) (1,1)};
+\nextgroupplot
+\addplot coordinates {(0,1) (1,1.5)};
+\nextgroupplot[width=5cm]
+\addplot coordinates {(0,0.5) (1,0.2)};
+\end{groupplot}
+\end{tikzpicture}

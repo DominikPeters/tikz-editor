@@ -438,10 +438,14 @@ export function computeAxisLayout(input: LayoutInput): AxisLayout {
     }
   }
   bbox = union(bbox, input.markBounds((x, y) => ({ x: mapX(x), y: mapY(y) }))) ?? bbox;
-  // Nothing drawn at all (hide axis without marks): the box itself.
-  if (!Number.isFinite(bbox.minX)) bbox = { minX: x0, minY: y0, maxX: x1, maxY: y1 };
-
   const originClamp = { x: model.x.mode !== "log", y: model.y.mode !== "log" };
+  // Nothing drawn at all (hide axis without plots, groupplots' `group/empty plot`): the bounding box is the
+  // point of the `origin` anchor (data (0,0) clamped into the box; E28 `b-empty-noplot`, `d-empty-hidden-limits`).
+  if (!Number.isFinite(bbox.minX)) {
+    const o = { x: originClamp.x ? Math.min(Math.max(mapX(0), x0), x1) : mapX(0), y: originClamp.y ? Math.min(Math.max(mapY(0), y0), y1) : mapY(0) };
+    bbox = { minX: o.x, minY: o.y, maxX: o.x, maxY: o.y };
+  }
+
   const localAnchors = axisAnchors({ x0, y0, x1, y1 }, bbox, { x: mapX(0), y: mapY(0) }, originClamp);
   // A6: `current axis.<anchor>` lands on `at`.
   const target = input.at ?? { x: 0, y: 0 };

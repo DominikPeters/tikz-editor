@@ -241,15 +241,20 @@ function axisOptions(body: string, start: number): string {
  * source and differs only in the page's flag list.
  */
 export function injectProbes(body: string): string {
+  // Axes and group plot cells share the ids a1, a2, … in document order.
+  const groups = findGroupPlots(body);
+  const cellsBefore = (offset: number) => groups.filter((group) => group.from < offset).reduce((n, group) => n + group.cells.length, 0);
   let axisIndex = 0;
   const ids: string[] = [];
+  const axisBegins: number[] = [];
   // Symbolic axes reject the numeric `axis cs` of the map probe (TeX error): the
   // map/rect probes are switched off there, in a group (Tier 1 loses them).
   const symbolic: boolean[] = [];
   let result = body.replace(AXIS_BEGIN, (match, environment: string, offset: number) => {
     axisIndex += 1;
-    const id = `a${axisIndex}`;
+    const id = `a${axisIndex + cellsBefore(offset)}`;
     ids.push(id);
+    axisBegins.push(offset);
     // Log mode from the environment name, a literal `xmode=log` in the
     // environment's own options, or one in an `every axis` style defined in
     // the body before this axis.
@@ -285,9 +290,82 @@ export function injectProbes(body: string): string {
       : `\\pgfplotsoracleinaxis{${id}}${match}\\pgfplotsoracleafteraxis{${id}}`;
   });
   if (endIndex !== axisIndex) throw new Error(`Unbalanced axis environments (${axisIndex} begin, ${endIndex} end).`);
+  // Group plots last: their text holds no axis environment, so the axis replacement left it unchanged.
+  let groupIndex = 0;
+  result = result.replace(GROUP_PLOT, (match: string) => {
+    const group = groups[groupIndex];
+    groupIndex += 1;
+    if (!group) return match;
+    const firstId = 1 + axisBegins.filter((from) => from < group.from).length + groups.slice(0, groupIndex - 1).reduce((n, g) => n + g.cells.length, 0);
+    return instrumentGroup(match, group, firstId);
+  });
   const ends = result.match(/\\end\{tikzpicture\}/gu)?.length ?? 0;
   if (ends !== 1) throw new Error(`A fixture body must contain exactly one tikzpicture (found ${ends}).`);
   return result.replace(/\\end\{tikzpicture\}/u, "\\pgfplotsoracleendpicture\\end{tikzpicture}");
+}
+
+const GROUP_PLOT = /\\begin\{groupplot\}[\s\S]*?\\end\{groupplot\}/gu;
+const NEXT_GROUP_PLOT = /\\nextgroupplot(?![A-Za-z@])/gu;
+
+/** A `groupplot` of a fixture body: its text range, the text of its options, and its cells (capped at the group size). */
+type GroupPlotText = { from: number; to: number; options: string; cells: Array<{ at: number; optionsEnd: number; options: string }>; name: string; columns: number };
+
+function findGroupPlots(body: string): GroupPlotText[] {
+  const groups: GroupPlotText[] = [];
+  for (const match of body.matchAll(GROUP_PLOT)) {
+    const from = match.index;
+    const text = match[0];
+    const options = axisOptions(text, "\\begin{groupplot}".length);
+    const size = /group size\s*=\s*\{?\s*(\d+)\s*by\s*(\d+)/u.exec(options);
+    const columns = size ? Number(size[1]) : Number(/\bcolumns\s*=\s*\{?(\d+)/u.exec(options)?.[1] ?? 1);
+    const rows = size ? Number(size[2]) : Number(/\brows\s*=\s*\{?(\d+)/u.exec(options)?.[1] ?? 1);
+    const name = /group name\s*=\s*\{?([^,}\]]+?)\}?\s*(?:[,}\]]|$)/u.exec(options)?.[1]?.trim() ?? "group";
+    const cells: GroupPlotText["cells"] = [];
+    for (const next of text.matchAll(NEXT_GROUP_PLOT)) {
+      const at = next.index;
+      const cellOptions = axisOptions(text, at + next[0].length);
+      let optionsEnd = at + next[0].length;
+      if (/^\s*\[/u.test(text.slice(optionsEnd))) optionsEnd = text.indexOf("[", optionsEnd) + cellOptions.length + 2;
+      cells.push({ at, optionsEnd, options: cellOptions });
+    }
+    groups.push({ from, to: from + text.length, options, cells: cells.slice(0, Math.max(1, columns * rows)), name, columns: Math.max(1, columns) });
+  }
+  return groups;
+}
+
+/**
+ * The probes of a group plot (behaviour AD): the probe styles before the
+ * group (node names follow the current cell's id, set at the start of each
+ * cell body); the in-axis probes at the end of each cell body (before the
+ * next `\nextgroupplot`, or `\end{groupplot}`); after the group, the anchors
+ * of each cell's documented node `<group name> c<i>r<j>`. Cells beyond the
+ * group size are not axes in TeX (their `\nextgroupplot` is ignored) and
+ * get no probe.
+ */
+function instrumentGroup(text: string, group: GroupPlotText, firstId: number): string {
+  let out = "";
+  let cursor = 0;
+  const lastMode = (options: string, letter: string): string | undefined => [...options.matchAll(new RegExp(`\\b${letter}mode\\s*=\\s*(log|normal|linear)\\b`, "gu"))].at(-1)?.[1];
+  const symbolicCells = group.cells.map((cell) => /\bsymbolic [xy] coords\s*=/u.test(`${group.options},${cell.options}`));
+  // As for an axis: a symbolic cell rejects the numeric map probe, so it is switched off there, in a group.
+  const inaxis = (index: number) => (symbolicCells[index] ? `{\\csname pgfplotsoracle@mapfalse\\endcsname\\pgfplotsoracleinaxis{a${firstId + index}}}` : `\\pgfplotsoracleinaxis{a${firstId + index}}`);
+  group.cells.forEach((cell, index) => {
+    const id = `a${firstId + index}`;
+    const before = text.slice(cursor, cell.at);
+    out += index === 0 ? before : `${before}${inaxis(index - 1)}`;
+    const mode = (letter: string) => ((lastMode(cell.options, letter) ?? lastMode(group.options, letter)) === "log" ? "log" : "linear");
+    const symbolic = symbolicCells[index] === true;
+    out += `${text.slice(cell.at, cell.optionsEnd)}\\pgfplotsoraclecell{${id}}{${mode("x")}}{${mode("y")}}{${symbolic ? 1 : 0}}`;
+    cursor = cell.optionsEnd;
+  });
+  const end = text.lastIndexOf("\\end{groupplot}");
+  out += `${text.slice(cursor, end)}${group.cells.length > 0 ? inaxis(group.cells.length - 1) : ""}${text.slice(end)}`;
+  const after = group.cells.map((_, index) => {
+    const column = (index % group.columns) + 1;
+    const row = Math.floor(index / group.columns) + 1;
+    return `\\pgfplotsoracleaftercell{a${firstId + index}}{${group.name} c${column}r${row}}`;
+  }).join("");
+  return `\\pgfplotsoraclebeforegroup${out}${after}`;
 }
 
 /** Hook names usable without \makeatletter in the document body. */
@@ -296,6 +374,66 @@ const BODY_ALIASES = String.raw`\makeatletter
 \let\pgfplotsoracleinaxis\pgfplotsoracle@inaxis
 \let\pgfplotsoracleafteraxis\pgfplotsoracle@afteraxis
 \let\pgfplotsoracleendpicture\pgfplotsoracle@endpicture
+\makeatother`;
+
+/**
+ * Group plot probes (groupplots): only in documents with a `groupplot`, so
+ * the cache keys of other cases do not change. Ticks are listed per cell (the
+ * cells are read after the whole group); description and tick label names
+ * follow `\pgfplotsoracle@axisid`, which each cell body sets.
+ */
+const GROUP_INSTRUMENTATION = String.raw`\makeatletter
+\def\pgfplotsoracle@tickgroup#1#2{%
+  \edef\pgfplotsoracle@tn{\ticknum}%
+  \expandafter\ifx\csname pgfplotsoracle@extra@#2\endcsname\pgfplotsoracle@one\else
+  \ifx\pgfplotsoracle@tn\pgfplotsoracle@S\else
+  \pgfplotsoracle@rec{TICK|#1|#2|\ticknum|\tick}%
+  \expandafter\xdef\csname pgfplotsoracle@ticklist@#1\endcsname{\csname pgfplotsoracle@ticklist@#1\endcsname,#2\ticknum}\fi\fi}
+\def\pgfplotsoraclebeforegroup{%
+  \let\pgfplotsoracle@tick\pgfplotsoracle@tickgroup
+  \ifpgfplotsoracle@ticks
+    \pgfplotsset{every axis/.append style={%
+      xticklabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-x\ticknum,execute at begin node={\pgfplotsoracle@tick{\pgfplotsoracle@axisid}{x}}},
+      yticklabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-y\ticknum,execute at begin node={\pgfplotsoracle@tick{\pgfplotsoracle@axisid}{y}}}},
+      every extra x tick/.append style={/utils/exec={\gdef\pgfplotsoracle@extra@x{1}},%
+      xticklabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-xe\ticknum,execute at begin node={\pgfplotsoracle@tick{\pgfplotsoracle@axisid}{xe}}}},
+      every extra y tick/.append style={/utils/exec={\gdef\pgfplotsoracle@extra@y{1}},%
+      yticklabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-ye\ticknum,execute at begin node={\pgfplotsoracle@tick{\pgfplotsoracle@axisid}{ye}}}}}%
+  \fi
+  \ifpgfplotsoracle@descriptions
+    \pgfplotsset{every axis post/.append style={%
+      title style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-title},
+      xlabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-xlabel},
+      ylabel style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-ylabel},
+      legend style={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-legend,
+        nodes={name=pgfplotsoracle-\pgfplotsoracle@case-\pgfplotsoracle@axisid-legend-\the\pgfmatrixcurrentrow-\the\pgfmatrixcurrentcolumn}}}}%
+  \fi}
+% At the start of a cell body: #1 id, #2/#3 the detected x/y scale, #4 1 on a symbolic cell (no map probe).
+\def\pgfplotsoraclecell#1#2#3#4{%
+  \gdef\pgfplotsoracle@axisid{#1}%
+  \gdef\pgfplotsoracle@extra@x{0}\gdef\pgfplotsoracle@extra@y{0}%
+  \expandafter\gdef\csname pgfplotsoracle@ticklist@#1\endcsname{}%
+  \expandafter\gdef\csname pgfplotsoracle@nomap@#1\endcsname{#4}%
+  \pgfplotsoracle@rec{AXIS|#1}%
+  \pgfplotsoracle@rec{MODE|#1|#2|#3}}
+% After the group: the cell's node in place of current axis.
+\def\pgfplotsoracleaftercell#1#2{{%
+  \pgfplotsoracle@rec{AXIS|#1}%
+  \expandafter\ifx\csname pgfplotsoracle@nomap@#1\endcsname\pgfplotsoracle@one\pgfplotsoracle@mapfalse\fi
+  \ifpgfplotsoracle@axisAnchors\pgfplotsoracle@anchors{axis}{#2}{\pgfplotsoracle@axisanchors}\fi
+  \ifpgfplotsoracle@map
+    \pgfutil@for\pgfplotsoracle@m:={r00,r10,r01,r11,d00,d10,d01}\do{%
+      \edef\pgfplotsoracle@n{pgfplotsoracle-\pgfplotsoracle@case-#1-\pgfplotsoracle@m}%
+      \pgfplotsoracle@anchor{map}{\pgfplotsoracle@n}{center}}%
+  \fi
+  \ifpgfplotsoracle@ticks\expandafter\let\expandafter\pgfplotsoracle@ticklist\csname pgfplotsoracle@ticklist@#1\endcsname\pgfplotsoracle@readticks{#1}\fi
+  \ifpgfplotsoracle@descriptions
+    \pgfplotsoracle@anchors{desc}{pgfplotsoracle-\pgfplotsoracle@case-#1-title}{\pgfplotsoracle@nodeanchors}%
+    \pgfplotsoracle@anchors{desc}{pgfplotsoracle-\pgfplotsoracle@case-#1-xlabel}{\pgfplotsoracle@nodeanchors}%
+    \pgfplotsoracle@anchors{desc}{pgfplotsoracle-\pgfplotsoracle@case-#1-ylabel}{\pgfplotsoracle@nodeanchors}%
+    \pgfplotsoracle@anchors{desc}{pgfplotsoracle-\pgfplotsoracle@case-#1-legend}{\pgfplotsoracle@nodeanchors}%
+    \pgfplotsoracle@legendcells{#1}%
+  \fi}}
 \makeatother`;
 
 function flagList(variant: CaseVariant, engine: OracleEngine): string {
@@ -315,10 +453,12 @@ export function buildBatchDocument(cases: readonly BatchCase[], engine: OracleEn
   const pages = cases.map((entry) => String.raw`\begin{pgfplotsoraclecase}{${entry.id}}{${flagList(entry.variant, engine)}}%
 ${injectProbes(entry.body.trim())}%
 \end{pgfplotsoraclecase}`);
-  return `${ORACLE_PREAMBLE}
+  // A group plot needs the library and its probes; other documents stay as they were (cache keys).
+  const groups = cases.some((entry) => /\\begin\{groupplot\}/u.test(entry.body));
+  return `${ORACLE_PREAMBLE}${groups ? "\n\\usepgfplotslibrary{groupplots}" : ""}
 ${extraPreamble}
 ${instrumentation(engine)}
-${BODY_ALIASES}
+${BODY_ALIASES}${groups ? `\n${GROUP_INSTRUMENTATION}` : ""}
 \\begin{document}
 ${pages.join("\n")}
 \\end{document}
