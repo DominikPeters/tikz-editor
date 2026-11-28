@@ -282,7 +282,7 @@ describe("pgfplots \\addplot", () => {
     expect(errors(source)).toEqual([]);
   });
 
-  it("records gnuplot, function, shell, file, graphics and fill between inputs as other inputs", () => {
+  it("records gnuplot, function, shell, file and graphics inputs as other inputs, fill between as its own", () => {
     const source = inAxis(String.raw`\addplot gnuplot [id=sq] {x**2};
 \addplot function {sin(x)};
 \addplot shell [prefix=a] {echo 1 2};
@@ -297,7 +297,7 @@ describe("pgfplots \\addplot", () => {
       ["shell", "echo 1 2", "[prefix=a]"],
       ["file", "data.dat", null],
       ["graphics", "picture.png", "[xmin=0]"],
-      ["fill between", null, "[of=a and b]"]
+      "fillBetween"
     ]);
     expect(errors(source)).toEqual([]);
   });

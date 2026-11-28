@@ -96,6 +96,9 @@ const SKIP: Record<string, Partial<Record<"probes" | "map" | "tickPlacement" | "
   "group-glued-edges": { singleAxis: "a group plot: several cells", tickPlacement: "groupplots' switches: the first cell's x tick labels are empty (AD4)" },
   "group-log-bars": { singleAxis: "a group plot: several cells", tickPlacement: "log labels print b^k (behaviour Q4)" },
   "group-empty-cells": { singleAxis: "a group plot: several cells", probes: "the first cell is `group/empty plot`: no \\addplot, so no limits or map probe (H3), and hidden (no ticks)", map: "no limits probe", tickPlacement: "no ticks", clip: "hide axis: no box" },
+  // Fill between (behaviour AE).
+  "fill-between-log": { tickPlacement: "log labels print b^k (behaviour Q4)" },
+  "fill-between-group-cell": { singleAxis: "a group plot: several cells" },
   "group-picture-scale": { singleAxis: CANVAS, probes: CANVAS, map: CANVAS, tickPlacement: CANVAS, clip: CANVAS, mutation: "the mutations locate geometry through Tier 1 (rect, ticks), which is in the untransformed frame here" }
 };
 
@@ -199,8 +202,11 @@ describe("pgfplots oracle fixtures", () => {
     });
 
     it.skipIf(skip.probes !== undefined)("every tick label has exactly one LuaTeX text box with the same text", () => {
+      // With layered graphics (a fill between plot, `set layers`: behaviour AE3) the axis' own box is empty and
+      // its tick labels sit at nesting 0.
+      const layered = oracle.tier2.textBoxes.some((tb) => tb.nesting === 0 && tb.width === 0 && tb.height === 0 && tb.text === "");
       for (const tick of [...axis.ticks!.x, ...axis.ticks!.y]) {
-        const matching = oracle.tier2.textBoxes.filter((tb) => tb.text === tick.label!.text && tb.nesting === 1 &&
+        const matching = oracle.tier2.textBoxes.filter((tb) => tb.text === tick.label!.text && tb.nesting === (layered ? 0 : 1) &&
           Math.abs(tb.origin.x + tb.width / 2 - tick.label!.anchors.center.x) < 0.01);
         expect(matching.length, `label ${tick.label!.text}`).toBeGreaterThanOrEqual(1);
       }
