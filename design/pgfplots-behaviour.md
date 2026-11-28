@@ -2188,7 +2188,7 @@ middle of three with `xbar=3pt`) passed first time.
 (U1): data 12…20 give lines from the bottom edge, all-negative data from the top edge;
 with `clip=false` and `ymin=2` a value of 1.5 draws from the edge down to 1.5 (only
 the base is clamped), and the picture's bounding box does not reach 0. The base was
-independent of data magnitude (0.2 … 1300), of the x data and of the axis height (12
+independent of data magnitude (0.2 … 1300), of the x data and of the axis height (14
 discovery cases with 0 outside the range: the base was the limit to 1e-4 data units
 and 0.003pt). Earlier notes said TeX used "the axis' internal origin"; that is not what
 the measurement shows. Log directions are untouched (log origin, data 1; not measured
