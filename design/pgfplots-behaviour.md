@@ -2134,3 +2134,88 @@ a group edit carrier (`pgfplotsGroup`: cell ids, bounds). Harness: cells are pro
 axes (ids a1, a2, … shared with axes in document order; probes at the start and the end of
 each cell body; anchors read from the cell names after the group), only in documents that
 hold a group, so no other cache key changed.
+
+## AF. Bar legends, comb bases and stacking order (2026-11-28)
+
+Experiments E32 (`e32-cases.ts`: set `a` discovery 24 cases, set `b` fresh 12 cases,
+set `c` 7 cases on stacking order and bar shifts; `e32-legend-digest.mts` prints the
+legend node, cell anchors and every painted primitive inside the legend box;
+`e32-prims.mts` prints every path of a case) and E33 (`e33-comb-cases.ts`: set `a`
+discovery 16 cases, set `b` fresh 10; `e33-comb.mts` tabulates the comb base in canvas
+and data units). Checked with `check-cases.mts` at the design tolerances. Fixtures
+legend-plot-bar-handler, legend-bar-marks, comb-range-without-zero, stacked-paint-order
+(written after the rules were fixed; all four passed both tiers first time, and all
+four fail with the evaluator before this section).
+
+**AF1 — A bar handler on the plot draws the line legend as bars.** `\addplot+[ybar]`
+(or `xbar`, `ybar interval`) in an axis without the bar style keeps `line legend`; its
+documented image `\draw[mark repeat=2,mark phase=2,<plot style>] plot coordinates
+{(0cm,0cm) (0.3cm,0cm) (0.6cm,0cm)}` is drawn by the plot's bar handler: `ybar` gives
+three zero-height bars centred on the three points, `xbar` three bars from x = 0 to
+the points (the first of zero length), `ybar interval` two intervals from point to
+point; one path, one closed subpath per bar in the U2 order, then the mark at the
+middle point. The bars are **3pt wide and unshifted whatever the plot's `bar width`
+and `bar shift`** (7pt, 0.4 axis units and `bar shift=2pt` all gave 3pt bars on the
+points). Their bounding box (half the line width added) sizes the image cell: the
+row and the legend are 1.5–3pt wider than with a plain line image, which was the
+editor's error. The plot keys `ybar stacked`/`xbar stacked` select the `single
+ybar/xbar legend` images, as the axis styles do (Z14). OBSERVED from the image
+paths; VERIFIED on the fresh set.
+
+**AF2 — Bar legend images draw the plot's marks at every point.** The documented bar
+legend images are plots without `mark repeat`: a plot with marks in a `ybar`/`xbar`
+(also stacked) chart gets its mark at each image point (both bars of `ybar legend`
+at their tops, the single bar's top), filled as the plot's marks; with `only marks`
+the bars are left out and only the marks are drawn. Marks count for the cell's box by
+their geometry (L3), so a row with a `*` mark is 1.8pt taller (one mark) and the legend
+of two such plots 3.6pt taller than with bars alone, the reported 3.3pt offset.
+OBSERVED; VERIFIED on the fresh set.
+
+**AF3 — Stacked plots are painted last first only when the axis options stack.**
+`ybar stacked` or `stack plots=y` in the axis options: last plot first (U6, W2).
+The same keys on the `\addplot`s, or in `every axis plot/.append style`, keep body
+order (bars and `\closedcycle` areas). OBSERVED (set c, 5 cases; found by fresh case
+`b-plot-stacked-two`), fixture stacked-paint-order.
+
+**AF4 — `only marks` plots take no automatic bar shift slot.** In a `ybar` (`xbar`)
+axis an `only marks` plot draws no bars and is not counted among the n plots of U4:
+with one bar plot and one only-marks plot the bars are centred (n = 1). OBSERVED on
+`b-axis-ybar-plotright`; two cases written after the fix (only-marks plot last, in the
+middle of three with `xbar=3pt`) passed first time.
+
+**AF5 — Comb lines start at 0 clamped into the axis limits.** `ycomb` draws from
+(x, b) with b = 0 clamped into [ymin, ymax], `xcomb` likewise in x, as the bar base
+(U1): data 12…20 give lines from the bottom edge, all-negative data from the top edge;
+with `clip=false` and `ymin=2` a value of 1.5 draws from the edge down to 1.5 (only
+the base is clamped), and the picture's bounding box does not reach 0. The base was
+independent of data magnitude (0.2 … 1300), of the x data and of the axis height (12
+discovery cases with 0 outside the range: the base was the limit to 1e-4 data units
+and 0.003pt). Earlier notes said TeX used "the axis' internal origin"; that is not what
+the measurement shows. Log directions are untouched (log origin, data 1; not measured
+here). OBSERVED; VERIFIED on the fresh set.
+
+**Result.** E32: before, 12 of the first 15 discovery cases failed (legend 1.5–3.6pt
+off, missing/extra image paths, 11.5pt for a plot-level `ybar stacked`); after AF1/AF2,
+24/24 discovery cases pass both tiers. Fresh set b: **10/12 first run**; the two
+failures were AF3 and AF4 (not legend rules), then 12/12. Set c: 3/5 failing before AF3,
+7/7 after (the two AF4 cases written after the fix passed first time). Max over sets
+a–c: layout 0.0041pt, paths 0.0055pt, glyphs 0.0039pt. E33: before, 15/16 discovery
+cases failed (lines from data 0, 13.5–148pt long, bbox 40.9pt off with `clip=false`);
+after AF5 16/16; fresh set b **10/10 first run** (max layout 0.0099pt, paths 0.0074pt,
+glyphs 0.0098pt).
+
+Chart type switches (`edit/pgfplots/chart-type.ts`): the refusals "Not available with a
+legend." (plot-level bar with a legend, AF1), "Plot has marks." (bar charts with a
+legend, AF2) and "Y range must include 0." (combs, AF5) existed only for these
+discrepancies and are removed. E26 (`check-cases.mts ./e26-chart-type-cases.ts`, 152
+cases) after the change: the 14 newly offered switches all pass Tier 2 (max path
+0.0175pt); the failures left are Tier 1 `tick-count`/`tick-value` on symbolic and year
+data and one glyph case (`real-user-style`), identical with the evaluator before this
+section.
+
+**OPEN.** `ybar interval` with `bar interval width=0.5` in a legend matched the editor
+(set a), but the measured image (intervals over the second half, mark shifted by a
+quarter interval) is not explained by the U7 formula alone; not swept. Corpus
+2301.09778/010 and /022: the 6 colour differences each are coincident `o` marks of
+three plots at the same point (BLER = 1) in different colours, paired arbitrarily by
+the comparison's geometric matching; not an editor rule.
