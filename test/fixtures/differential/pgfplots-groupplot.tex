@@ -1,0 +1,23 @@
+\documentclass{article}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+  \draw[blue] (-1,0) -- (-0.5,1);
+  \begin{groupplot}[group style={group size=2 by 2, horizontal sep=1.4cm, x descriptions at=edge bottom}, width=5cm, height=4cm, xlabel=$x$]
+    \pgfplotsset{every axis plot/.append style={thick}}
+    \nextgroupplot[title=First]
+    \addplot coordinates {(0,0) (1,1) (2,0.5)};
+    \addlegendentry{a}
+    \nextgroupplot[ymin=0]
+    \addplot[domain=0:2, samples=8] {x^2};
+    \draw (axis cs:0.5,0.5) -- (axis cs:1.5,2);
+    \nextgroupplot[group/empty plot]
+    \nextgroupplot[ybar]
+    \addplot coordinates {(1,2) (2,3) (3,1)};
+  \end{groupplot}
+  \node[draw] at (group c2r1.north east) {N};
+  \draw[->] (group c1r1.south) -- (group c2r2.west);
+\end{tikzpicture}
+\end{document}
