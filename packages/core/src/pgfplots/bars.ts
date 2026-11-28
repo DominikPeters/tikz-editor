@@ -133,12 +133,15 @@ export function barCorners(rect: BarRect): Array<{ x: number; y: number }> {
     : [{ x: rect.x0, y: rect.y0 }, { x: rect.x1, y: rect.y0 }, { x: rect.x1, y: rect.y1 }, { x: rect.x0, y: rect.y1 }];
 }
 
-/** The bar groups for automatic shifts and interval slots (U4, U7): plots of one bar kind, not stacked. */
+/**
+ * The bar groups for automatic shifts and interval slots (U4, U7): plots of one bar kind, not
+ * stacked, that draw bars (an `only marks` plot in a `ybar` axis takes no slot, behaviour AF4).
+ */
 export function barGroups(models: ReadonlyArray<PlotModel | null>, sep: number | undefined, intervalStyle = false): Map<number, BarGroup> {
   const groups = new Map<number, BarGroup>();
   const byKind = new Map<BarKind, number[]>();
   models.forEach((model, index) => {
-    if (!model?.bar || model.stack) return;
+    if (!model?.bar || model.stack || model.onlyMarks) return;
     if (model.bar.kind.endsWith("interval") ? !intervalStyle : sep === undefined) return;
     const list = byKind.get(model.bar.kind) ?? [];
     list.push(index);

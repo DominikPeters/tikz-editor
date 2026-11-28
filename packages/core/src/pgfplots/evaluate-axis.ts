@@ -1170,6 +1170,9 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   try {
     let plotIndex = 0;
     let stackedContentIndex: number | null = null;
+    // U6/AF3: stacked plots are painted last first only when the axis options stack (`ybar stacked`,
+    // `stack plots=y` on the axis); stacking set on the plots (or in `every axis plot`) keeps body order.
+    const reverseStacked = model.bar?.stacked === true || model.plotDefaults.some((use) => use.key === "stack plots" && /^\s*[xy]\s*$/u.test(use.value ?? "y"));
     for (const [bodyIndex, item] of axis.body.entries()) {
       // AC5: a scope in the body is a TikZ scope for what is drawn inside it (options, `\clip`).
       if (item.kind === "AxisScopeBegin") {
@@ -1220,7 +1223,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
             path.clipChain = plotClip;
             path.pictureSizeRelevant = false;
             // U6: stacked plots are painted last plot first (E19 `stacked`).
-            if (plot.model.stack) {
+            if (plot.model.stack && reverseStacked) {
               const first: number = stackedContentIndex ?? content.length;
               stackedContentIndex = first;
               content.splice(first, 0, path);
@@ -1232,7 +1235,11 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
           const canvas = plot.points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y)).map((point) => ({ p: mapPoint(point.x, point.y), jump: point.jump }));
           const commands: ScenePathCommand[] = plotHandlerCommands(canvas, plot.model.handler, {
             tension: plot.model.tension,
-            combBase: (q) => (plot.model.handler === "xcomb" ? { x: mapPoint(0, 0).x, y: q.y } : { x: q.x, y: mapPoint(0, 0).y })
+            // AF5: comb lines start at 0 clamped into the axis limits (as bars, U1), with or without clip.
+            // On a log direction the base stays at log origin 0 (data 1), as for \closedcycle (Q7).
+            combBase: (q) => (plot.model.handler === "xcomb"
+              ? { x: mapPoint(model.x.mode === "log" ? 0 : clampToRange(0, layout.limits.xmin, layout.limits.xmax), 0).x, y: q.y }
+              : { x: q.x, y: mapPoint(0, model.y.mode === "log" ? 0 : clampToRange(0, layout.limits.ymin, layout.limits.ymax)).y })
           }).map((c): ScenePathCommand => (c.kind === "C" ? { kind: "C", c1: lineWorld(c.c1), c2: lineWorld(c.c2), to: lineWorld(c.to) } : { kind: c.kind, to: lineWorld(c.to) }));
           if (statement.trailingPath) {
             // W1-W4: \closedcycle and path operations continue the plot's path.
@@ -1244,7 +1251,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
             path.commands = commands;
             path.clipChain = plotClip;
             path.pictureSizeRelevant = false;
-            if (plot.model.stack) {
+            if (plot.model.stack && reverseStacked) {
               const first: number = stackedContentIndex ?? content.length;
               stackedContentIndex = first;
               content.splice(first, 0, path);
@@ -2064,3 +2071,8 @@ function registerAxisNode(context: SemanticContext, name: string, layout: AxisLa
 }
 
 export type { Point };
+
+/** `v` clamped into [a, b] (either order). */
+function clampToRange(v: number, a: number, b: number): number {
+  return Math.min(Math.max(v, Math.min(a, b)), Math.max(a, b));
+}

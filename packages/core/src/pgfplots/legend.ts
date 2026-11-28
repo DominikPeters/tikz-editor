@@ -156,9 +156,19 @@ export function layoutMatrix(rows: ReadonlyArray<readonly MatrixCell[]>, columnS
 export type LegendImagePiece =
   | { kind: "line"; points: Point[] }
   | { kind: "rectangle"; from: Point; to: Point }
+  /** Bars drawn by a bar handler: one path, one closed subpath per bar (behaviour U2 order). */
+  | { kind: "bars"; polygons: Point[][] }
   | { kind: "marks"; at: Point[] };
 
 export type LegendImageGeometry = { pieces: LegendImagePiece[] };
+
+/** What an image builder needs to know of the plot. */
+export type LegendImagePlot = {
+  onlyMarks: boolean;
+  hasMarks: boolean;
+  /** The plot's bar handler (`ybar`, `xbar interval`, …), when it has one. */
+  bar?: { kind: string; relative?: number; intervalShift?: number } | undefined;
+};
 
 const CM = 72.27 / 2.54;
 
@@ -166,26 +176,64 @@ const EM = 10;
 const EX = 4.30554;
 
 /**
+ * Bars of a legend image are 3pt wide and not shifted, whatever `bar width`
+ * and `bar shift` the plot has (behaviour AF1: a plot's `bar width=7pt`,
+ * `bar width=0.4`, `bar shift=2pt` all give 3pt bars centred on the point).
+ */
+const IMAGE_BAR_WIDTH = 3;
+
+/** The bars a bar handler draws for image points (base 0 of the image frame; behaviour U2, U7, AF1). */
+function handlerBars(points: readonly Point[], bar: NonNullable<LegendImagePlot["bar"]>, width: number): Point[][] {
+  const h = width / 2;
+  switch (bar.kind) {
+    case "ybar": return points.map((p) => [{ x: p.x - h, y: 0 }, { x: p.x + h, y: 0 }, { x: p.x + h, y: p.y }, { x: p.x - h, y: p.y }]);
+    case "xbar": return points.map((p) => [{ x: 0, y: p.y - h }, { x: p.x, y: p.y - h }, { x: p.x, y: p.y + h }, { x: 0, y: p.y + h }]);
+    case "ybar interval": case "xbar interval": {
+      // U7: interval i spans from p_i + shift·Δ − w·Δ/2 with width w·Δ; the last point closes the last interval.
+      const w = bar.relative ?? 1; const s = bar.intervalShift ?? 0.5;
+      const out: Point[][] = [];
+      for (let i = 0; i + 1 < points.length; i += 1) {
+        const a = points[i]!; const b = points[i + 1]!;
+        if (bar.kind === "ybar interval") {
+          const d = b.x - a.x; const l = a.x + s * d - (w * d) / 2; const r = l + w * d;
+          out.push([{ x: l, y: 0 }, { x: r, y: 0 }, { x: r, y: a.y }, { x: l, y: a.y }]);
+        } else {
+          const d = b.y - a.y; const lo = a.y + s * d - (w * d) / 2; const hi = lo + w * d;
+          out.push([{ x: 0, y: lo }, { x: a.x, y: lo }, { x: a.x, y: hi }, { x: 0, y: hi }]);
+        }
+      }
+      return out;
+    }
+    default: return [];
+  }
+}
+
+/**
  * `ybar legend`, `xbar legend` (manual axisdescription.tex): a bar plot of
  * (0cm, 0.8em) and (2 bar width, 0.6em) with `bar width=3pt, bar shift=0pt,
  * yshift=-0.2em`; bars start at 0 in the image's own frame (em, ex of the
  * normal 10pt font). `single ybar legend`: one 6pt bar at (0pt, 0.8em).
+ * The image is a plot with the plot's style: marks are drawn at every point
+ * (no `mark repeat`), bars are left out with `only marks` (behaviour AF2).
  */
-function barLegend(points: Array<{ x: number; y: number }>, width: number, vertical: boolean, shift: number): LegendImageGeometry {
+function barLegend(points: Array<{ x: number; y: number }>, width: number, vertical: boolean, shift: number, plot: LegendImagePlot): LegendImageGeometry {
+  const at = points.map((p) => ({ x: p.x, y: p.y + shift }));
+  const bars = handlerBars(points, { kind: vertical ? "ybar" : "xbar" }, width).map((poly) => poly.map((q) => ({ x: q.x, y: q.y + shift })));
   return {
-    pieces: points.map((p) => vertical
-      ? { kind: "rectangle" as const, from: { x: p.x - width / 2, y: shift }, to: { x: p.x + width / 2, y: p.y + shift } }
-      : { kind: "rectangle" as const, from: { x: 0, y: p.y + shift - width / 2 }, to: { x: p.x, y: p.y + shift + width / 2 } })
+    pieces: [
+      ...(plot.onlyMarks ? [] : [{ kind: "bars" as const, polygons: bars }]),
+      ...(plot.hasMarks ? [{ kind: "marks" as const, at }] : [])
+    ]
   };
 }
 
-const BAR_LEGEND_IMAGES: Record<string, (plot: { onlyMarks: boolean; hasMarks: boolean }) => LegendImageGeometry> = {
-  "ybar legend": () => barLegend([{ x: 0, y: 0.8 * EM }, { x: 6, y: 0.6 * EM }], 3, true, -0.2 * EM),
+const BAR_LEGEND_IMAGES: Record<string, (plot: LegendImagePlot) => LegendImageGeometry> = {
+  "ybar legend": (plot) => barLegend([{ x: 0, y: 0.8 * EM }, { x: 6, y: 0.6 * EM }], 3, true, -0.2 * EM, plot),
   // Measured (behaviour Z14): bars of 0.8em centred at y=-0.2em and 0.6em at y=2*bar width-0.2em,
   // i.e. the ybar coordinates with x and y exchanged.
-  "xbar legend": () => barLegend([{ x: 0.8 * EM, y: 0 }, { x: 0.6 * EM, y: 6 }], 3, false, -0.2 * EM),
-  "single ybar legend": () => barLegend([{ x: 0, y: 0.8 * EM }], 6, true, -0.2 * EM),
-  "single xbar legend": () => barLegend([{ x: 0.8 * EM, y: 0 }], 6, false, 0.2 * EX)
+  "xbar legend": (plot) => barLegend([{ x: 0.8 * EM, y: 0 }, { x: 0.6 * EM, y: 6 }], 3, false, -0.2 * EM, plot),
+  "single ybar legend": (plot) => barLegend([{ x: 0, y: 0.8 * EM }], 6, true, -0.2 * EM, plot),
+  "single xbar legend": (plot) => barLegend([{ x: 0.8 * EM, y: 0 }], 6, false, 0.2 * EX, plot)
 };
 
 /**
@@ -193,14 +241,15 @@ const BAR_LEGEND_IMAGES: Record<string, (plot: { onlyMarks: boolean; hasMarks: b
  * `legend image code` of each style, as geometry. Pluggable: a plot type
  * adds its kind here (e.g. `ybar legend` with the bar plots).
  */
-export const LEGEND_IMAGE_BUILDERS: Record<string, (plot: { onlyMarks: boolean; hasMarks: boolean }) => LegendImageGeometry> = {
+export const LEGEND_IMAGE_BUILDERS: Record<string, (plot: LegendImagePlot) => LegendImageGeometry> = {
   // `\draw[mark repeat=2,mark phase=2,#1] plot coordinates {(0cm,0cm) (0.3cm,0cm) (0.6cm,0cm)};`
-  "line legend": ({ onlyMarks, hasMarks }) => ({
-    pieces: [
-      ...(onlyMarks ? [] : [{ kind: "line" as const, points: [{ x: 0, y: 0 }, { x: 0.3 * CM, y: 0 }, { x: 0.6 * CM, y: 0 }] }]),
-      ...(hasMarks ? [{ kind: "marks" as const, at: [{ x: 0.3 * CM, y: 0 }] }] : [])
-    ]
-  }),
+  // With a bar handler in the plot style (`\addplot+[ybar]` in an axis without `ybar`) the three
+  // points are drawn as (zero-height) 3pt bars (behaviour AF1).
+  "line legend": ({ onlyMarks, hasMarks, bar }) => {
+    const points = [{ x: 0, y: 0 }, { x: 0.3 * CM, y: 0 }, { x: 0.6 * CM, y: 0 }];
+    const drawn: LegendImagePiece[] = onlyMarks ? [] : bar ? [{ kind: "bars", polygons: handlerBars(points, bar, IMAGE_BAR_WIDTH) }] : [{ kind: "line", points }];
+    return { pieces: [...drawn, ...(hasMarks ? [{ kind: "marks" as const, at: [{ x: 0.3 * CM, y: 0 }] }] : [])] };
+  },
   // `\draw[#1] (0cm,-0.1cm) rectangle (0.6cm,0.1cm);`
   "area legend": () => ({ pieces: [{ kind: "rectangle", from: { x: 0, y: -0.1 * CM }, to: { x: 0.6 * CM, y: 0.1 * CM } }] }),
   "empty legend": () => ({ pieces: [] }),
@@ -216,6 +265,11 @@ export function legendImageBox(geometry: LegendImageGeometry, stroked: boolean, 
     if (piece.kind === "line") {
       const xs = piece.points.map((p) => p.x); const ys = piece.points.map((p) => p.y);
       add({ minX: Math.min(...xs) - half, minY: Math.min(...ys) - half, maxX: Math.max(...xs) + half, maxY: Math.max(...ys) + half });
+    } else if (piece.kind === "bars") {
+      for (const poly of piece.polygons) {
+        const xs = poly.map((p) => p.x); const ys = poly.map((p) => p.y);
+        add({ minX: Math.min(...xs) - half, minY: Math.min(...ys) - half, maxX: Math.max(...xs) + half, maxY: Math.max(...ys) + half });
+      }
     } else if (piece.kind === "rectangle") {
       add({ minX: Math.min(piece.from.x, piece.to.x) - half, minY: Math.min(piece.from.y, piece.to.y) - half, maxX: Math.max(piece.from.x, piece.to.x) + half, maxY: Math.max(piece.from.y, piece.to.y) + half });
     } else if (markExtent) {

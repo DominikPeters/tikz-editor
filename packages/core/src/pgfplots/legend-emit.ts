@@ -229,7 +229,7 @@ export function emitLegend(host: LegendHost): LegendResult | null {
       const scale = (host.model.styles.get("every legend image post") ?? []).flatMap((list) => list.entries).reduce((f, entry) => (entry.kind === "kv" && entry.key.trim() === "scale" && Number.isFinite(Number(entry.valueRaw.trim())) ? f * Number(entry.valueRaw.trim()) : f), 1);
       const plainMarks = source.plot.mark === null ? null : host.marks(source.plot, pathStyle);
       const marks = plainMarks && scale !== 1 ? { ...plainMarks, primitives: plainMarks.primitives.map((primitive) => ({ ...primitive, segments: primitive.segments.map((segment) => scaleMarkSegment(segment, scale)) })) } : plainMarks;
-      const built = builder({ onlyMarks: source.plot.onlyMarks, hasMarks: marks !== null });
+      const built = builder({ onlyMarks: source.plot.onlyMarks, hasMarks: marks !== null, bar: source.plot.bar });
       const geometry = scale === 1 ? built : { pieces: built.pieces.map((piece) => scaleLegendPiece(piece, scale)) };
       const stroked = !!pathStyle.stroke && pathStyle.stroke !== "none";
       const extent = marks ? primitivesBox(marks.primitives) : null;
@@ -314,6 +314,11 @@ function imageElements(host: LegendHost, source: LegendImageSource, geometry: Le
       // The image is `\draw[<plot style>] plot coordinates {...}`: the plot's handler applies (b-const: jump mark mid).
       const commands: LocalCommand[] = plotHandlerCommands(piece.points.map((p) => ({ p: at(p), jump: false })), source.plot.handler, { tension: source.plot.tension, combBase: (q) => ({ x: q.x, y: o.y }) });
       out.push(host.path(source.sourceId, `legend-image:${cellId}:${String(n++)}`, pathStyle, source.span, commands));
+    } else if (piece.kind === "bars") {
+      if (piece.polygons.length === 0) continue;
+      out.push(host.path(source.sourceId, `legend-image:${cellId}:${String(n++)}`, pathStyle, source.span, piece.polygons.flatMap((poly): LocalCommand[] => [
+        ...poly.map((p, i): LocalCommand => ({ kind: i === 0 ? "M" : "L", to: at(p) })), { kind: "Z" }
+      ])));
     } else if (piece.kind === "rectangle") {
       const a = at(piece.from); const b = at(piece.to);
       out.push(host.path(source.sourceId, `legend-image:${cellId}:${String(n++)}`, pathStyle, source.span, [
@@ -346,6 +351,7 @@ function scaleLegendPiece(piece: LegendImagePiece, f: number): LegendImagePiece 
   switch (piece.kind) {
     case "line": return { kind: "line", points: piece.points.map(at) };
     case "rectangle": return { kind: "rectangle", from: at(piece.from), to: at(piece.to) };
+    case "bars": return { kind: "bars", polygons: piece.polygons.map((poly) => poly.map(at)) };
     case "marks": return { kind: "marks", at: piece.at.map(at) };
   }
 }

@@ -1252,6 +1252,8 @@ export function resolvePlotModel(axis: AxisModel, statement: AddPlotStatement, c
     if (key === "ybar stacked" || key === "xbar stacked") {
       plot.bar = { ...plot.bar, kind: key === "ybar stacked" ? "ybar" : "xbar" };
       plot.stack = key === "ybar stacked" ? "y" : "x";
+      // Behaviour AF1: the plot key, as the axis style (Z14), draws the `single ybar/xbar legend` image.
+      plot.legendImage = `single ${plot.bar.kind} legend`;
       return;
     }
     if (key === "bar width" || key === "bar shift") {
