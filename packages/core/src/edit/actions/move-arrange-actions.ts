@@ -882,7 +882,13 @@ function rewriteSingleTreeRootPlacement(
   }
 
   const insertionOffset = resolveTreeRootNodePlacementInsertionOffset(rootNode, source);
-  const inserted = replaceSourceSpan(source, { from: insertionOffset, to: insertionOffset }, tikz` at ${nextCoordinate}`);
+  // Before the text group: `\node {Root}` becomes `\node at (1,0) {Root}` (one space on each side).
+  const beforeText = insertionOffset < rootNode.span.to && source[insertionOffset] === "{";
+  const spaceBefore = /\s/u.test(source[insertionOffset - 1] ?? "");
+  const text = beforeText
+    ? (spaceBefore ? tikz`at ${nextCoordinate} ` : tikz` at ${nextCoordinate} `)
+    : tikz` at ${nextCoordinate}`;
+  const inserted = replaceSourceSpan(source, { from: insertionOffset, to: insertionOffset }, text);
   if (!inserted) {
     return { kind: "unsupported", reason: `Tree root ${elementId} placement already matches the requested position` };
   }

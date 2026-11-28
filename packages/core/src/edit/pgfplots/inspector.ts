@@ -10,7 +10,8 @@ import type { OptionEntry } from "../../options/types.js";
 import { PLOT_MARK_NAMES } from "../../semantic/path/plot-marks.js";
 import type { PgfplotsAxisEditInfo, SceneElement } from "../../semantic/types.js";
 import { owningAxisId, parseAxisPlotId } from "../../pgfplots/edit-ids.js";
-import { COLOR_CYCLE_LIST } from "../../pgfplots/model.js";
+import { COLOR_CYCLE_LIST, readLength } from "../../pgfplots/model.js";
+import { findGroupPlotStatement } from "./group-inspector.js";
 import { DEFAULT_HEIGHT, DEFAULT_WIDTH } from "../../pgfplots/layout.js";
 import { userText } from "../fragment.js";
 import { normalizeOptionKey } from "../option-key.js";
@@ -170,7 +171,8 @@ export function buildPgfplotsInspectorDescriptor(
     const plot = axis.body.find((item): item is AddPlotStatement => item.kind === "AddPlot" && item.id === elementId);
     return plot ? buildPlotDescriptor(source, axis, plot, elements, parseOptions) : null;
   }
-  return buildAxisDescriptor(axis, elementId, elements, source, parseOptions);
+  const group = axis.groupCell ? findGroupPlotStatement(parsed.figure.body, axis.groupCell.groupId) : null;
+  return buildAxisDescriptor(axis, elementId, elements, source, parseOptions, group?.options?.entries);
 }
 
 /** The inspector key of an Elements toggle (not an option key: the write goes through `applySetAxisElementAction`). */
@@ -229,7 +231,19 @@ function effectiveSizePlaceholders(info: PgfplotsAxisEditInfo | null): { width: 
   return { width: `${formatAuto(width)}pt`, height: `${formatAuto(height)}pt` };
 }
 
-function buildAxisDescriptor(axis: AxisStatement, elementId: string, elements: readonly SceneElement[], source: string, parseOptions: EditParseOptions): InspectorDescriptor {
+/**
+ * A group cell's size placeholder: the group's `width`/`height` as written (`5cm`) when that is
+ * the size the cell is drawn with, else the evaluated size in pt.
+ */
+function inheritedSizePlaceholder(groupEntries: readonly OptionEntry[] | undefined, key: "width" | "height", evaluated: string): string {
+  const written = authored(groupEntries, key);
+  if (written === null) return evaluated;
+  const pt = readLength(written);
+  const shown = readLength(evaluated);
+  return pt !== null && shown !== null && Math.abs(pt - shown) < 0.01 ? written : evaluated;
+}
+
+function buildAxisDescriptor(axis: AxisStatement, elementId: string, elements: readonly SceneElement[], source: string, parseOptions: EditParseOptions, groupEntries?: readonly OptionEntry[]): InspectorDescriptor {
   const entries = axis.options?.entries;
   const info = readAxisEditInfo(elements, axis.id);
   const id = axis.id;
@@ -245,7 +259,8 @@ function buildAxisDescriptor(axis: AxisStatement, elementId: string, elements: r
     return { kind: "enum", id: `pgfplots-${key.replace(/\s+/gu, "-")}`, label, value, options, write: write(id, key) };
   };
   const limits = info?.limits;
-  const size = effectiveSizePlaceholders(info);
+  const evaluatedSize = effectiveSizePlaceholders(info);
+  const size = { width: inheritedSizePlaceholder(groupEntries, "width", evaluatedSize.width), height: inheritedSizePlaceholder(groupEntries, "height", evaluatedSize.height) };
   const sections: InspectorSection[] = [
     buildElementsSection(source, axis, elements, parseOptions, enumOf("grid", "Grid", GRID_CHOICES, "none"), elementId === axis.id ? chartTypeProperty(source, axis.id, elements, parseOptions, "Chart type") : null),
     {

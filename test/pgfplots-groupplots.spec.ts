@@ -214,6 +214,18 @@ describe("groupplots: editing basics", () => {
     expect(buildPgfplotsInspectorDescriptor(GROUP, `${second!}:plot:1`, evaluate(GROUP).result.scene.elements)?.elementKind).toBe("plot");
   });
 
+  it("shows a cell's inherited width and height as the group writes them", () => {
+    const sizeFields = (source: string, id: string) => {
+      const props = buildPgfplotsInspectorDescriptor(source, id, evaluate(source).result.scene.elements)?.sections.flatMap((section) => section.properties) ?? [];
+      return Object.fromEntries(props.filter((p) => p.id === "pgfplots-width" || p.id === "pgfplots-height").map((p) => [p.id, p.kind === "text" ? p.placeholder : null]));
+    };
+    const [first] = cellIds(GROUP);
+    expect(sizeFields(GROUP, first!)).toEqual({ "pgfplots-width": "4cm", "pgfplots-height": "3cm" });
+    // A cell's own height wins; the width is still the group's.
+    const own = GROUP.replace("\\nextgroupplot[title=A", "\\nextgroupplot[height=5cm, title=A");
+    expect(sizeFields(own, cellIds(own)[0]!)).toMatchObject({ "pgfplots-width": "4cm" });
+  });
+
   it("refuses to move a cell, and moves the group by its first cell's at", () => {
     const [, second] = cellIds(GROUP);
     const refused = apply(GROUP, { kind: "moveElements", elementIds: [second], delta: { x: 10, y: 0 } });

@@ -378,6 +378,18 @@ describe("applyEditAction – moveElement", () => {
     expectPatchesReconstructSource(source, result);
   });
 
+  it("inserts a tree root's placement with one space on each side", () => {
+    for (const [root, expected] of [["\\node {Root}", "\\node at (1,0) {Root}"], ["\\node[draw]{Root}", "\\node[draw] at (1,0) {Root}"]] as const) {
+      const source = `\\begin{tikzpicture}\n${root}\n  child {node {A}};\n\\end{tikzpicture}`;
+      const semantic = evaluateTikzFigure(parseTikz(source, { recover: true }).figure, source);
+      const result = applyEditAction(source, semantic.editHandles, { kind: "moveElement", elementId: "path:0", delta: wp(cm(1), 0) });
+      expect(result.kind).toBe("success");
+      if (result.kind !== "success") return;
+      expect(result.newSource.split("\n")[1]).toBe(expected);
+      expectPatchesReconstructSource(source, result);
+    }
+  });
+
   it("moves tree roots incrementally from the root node position (not full-tree bounds center)", () => {
     const source = String.raw`\begin{tikzpicture}
   \path[grow=right,level distance=15mm,sibling distance=10mm]
