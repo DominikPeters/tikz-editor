@@ -193,7 +193,8 @@ function handlerBars(points: readonly Point[], bar: NonNullable<LegendImagePlot[
       const w = bar.relative ?? 1; const s = bar.intervalShift ?? 0.5;
       const out: Point[][] = [];
       for (let i = 0; i + 1 < points.length; i += 1) {
-        const a = points[i]!; const b = points[i + 1]!;
+        const a = points[i]; const b = points[i + 1];
+        if (!a || !b) continue;
         if (bar.kind === "ybar interval") {
           const d = b.x - a.x; const l = a.x + s * d - (w * d) / 2; const r = l + w * d;
           out.push([{ x: l, y: 0 }, { x: r, y: 0 }, { x: r, y: a.y }, { x: l, y: a.y }]);
