@@ -108,7 +108,7 @@ function disturbance(options: Options): void {
     const cases = fixtures.flatMap((f) => variants.map((variant, index) => ({ id: `${f.name}-v${index}`, body: f.body, variant })));
     // Positive controls: edits that must register as different, proving the check is sensitive.
     for (const [index, control] of [...POSITIVE_CONTROLS, ...INFO_VARIANTS].entries()) {
-      for (const f of fixtures) cases.push({ id: `${f.name}-c${index}`, body: f.body.replace(/\\end\{(axis|semilogxaxis|semilogyaxis|loglogaxis)\}/u, (end) => `${control.inject}${end}`), variant: BARE_VARIANT });
+      for (const f of fixtures) cases.push({ id: `${f.name}-c${index}`, body: f.body.replace(/\\end\{(axis|semilogxaxis|semilogyaxis|loglogaxis|groupplot)\}/u, (end) => `${control.inject}${end}`), variant: BARE_VARIANT });
     }
     const report = runCases(cases, engine, { ...options, noCache: true }, "disturbance");
     // Fully uninstrumented control: same fixture through the plain preamble.
@@ -187,7 +187,7 @@ ${lua ? String.raw`\pagewidth` : String.raw`\pdfpagewidth`}=\wd\plainbox
 ${lua ? String.raw`\pageheight` : String.raw`\pdfpageheight`}=\dimexpr\ht\plainbox+\dp\plainbox\relax
 \shipout\hbox{\box\plainbox}`).join("\n");
   const source = String.raw`\documentclass{article}
-\usepackage{pgfplots}
+\usepackage{pgfplots}${fixtures.some((f) => f.body.includes("\\begin{groupplot}")) ? "\n\\usepgfplotslibrary{groupplots}" : ""}
 \pgfplotsset{compat=1.18}
 \pagestyle{empty}
 \newsavebox\plainbox
@@ -280,7 +280,7 @@ function timing(options: Options): void {
  * (behaviour Z1): the mutations locate geometry through Tier 1, which is read in the
  * untransformed frame there (test/pgfplots-oracle-fixtures.spec.ts skips them too).
  */
-const MUTATION_SKIP = new Set(["picture-scale", "picture-xscale-rotate"]);
+const MUTATION_SKIP = new Set(["picture-scale", "picture-xscale-rotate", "group-picture-scale"]);
 
 function mutation(options: Options): void {
   const files = options.oracle ? [options.oracle] : listFixtures(FIXTURE_DIR, options.only).filter((f) => !MUTATION_SKIP.has(f.name)).map((f) => join(FIXTURE_DIR, `${f.name}.oracle.json`));
