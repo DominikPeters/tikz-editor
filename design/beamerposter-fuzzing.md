@@ -1,6 +1,8 @@
 # Fuzzing posters
 
-Status: design, 2026-11-27. Nothing implemented yet.
+Status: implemented 2026-11-27, except the fontspec-font change and the
+mutations for `.sty` images, watch paths, font ids and glyph defs (see
+"Implementation" at the end).
 
 The Beamer fuzzers cover slides only. Every generated document is an 8–20pt
 `beamer` deck at 4:3 or 16:9 with the default, Madrid or Boadilla theme, and
@@ -111,7 +113,7 @@ of them needs more reach, not a weaker check.
 
 The corpus posters are too slow and too unsupported to compare whole (see
 below). The simplified variants script
-(`artifacts/poster-compare/variants.py`) cuts each poster into a header-only
+(`scripts/poster-corpus/variants.py`) cuts each poster into a header-only
 frame, single columns and single blocks, which localizes mismatches. Two
 uses:
 
@@ -131,8 +133,9 @@ uses:
 ## Corpus findings, 2026-11-27
 
 All 36 locally compiled corpus posters, plus 276 simplified variants, were
-compared with LuaLaTeX (`artifacts/poster-compare/`: `prepare.py`,
-`variants.py`, `run.sh`, results in `out/`).
+compared with LuaLaTeX (the helpers are now `scripts/poster-corpus/`:
+`prepare.py`, `variants.py`, `run.sh`, `one.sh`, `summarize.py`; the corpus
+and the results stay in the ignored `artifacts/`).
 
 **Setup.** 14 posters did not reach a comparison as collected. Prepared
 copies change only the build: theme files from subfolders are copied next to
@@ -199,3 +202,141 @@ templates heavily, including ones the interpreter rejects (the fallback is
 where the worst bug is), generate indirect `beamerposter` loads, and use
 `beamercolorbox` in bodies. The metamorphic relation *inline theme* also
 covers indirect loads if the theme file loads `beamerposter`.
+
+## Implementation, 2026-11-27
+
+**Generator.** `scripts/lib/beamer-fuzz-poster.mjs`, reached through
+`generateBeamerFuzzCases({ profile: "poster" })`. A case is a plan (plain
+data, saved as `fixture.choices.poster`) and `materializePosterPlan(plan,
+options)` writes its source and project files; the metamorphic relations
+are materialization options (`inlineTheme`, `modes`, `splitInput`,
+`customSize`, `blockTemplates`/`blockKind`). Eleven families come first in
+every run, ordered by the corpus findings: rejected headline, local theme,
+indirect load, block families, mode noise, `\input` block, headline logo,
+body colour box, separator columns, nested colour theme, stock theme. Each
+document axis (size, orientation, scale, class size, theme) covers its values
+before sampling. Rejected headline forms: `\hskip`, `tikzpicture`,
+`\parbox`, `\vbox`, `\@ifundefined`. Block bodies are frame bodies of the
+broad profile's overlay-free families, images from `imageProduction`,
+display math and lists. Project files are named after the case
+(`beamerthemefz<seed>x<index>.sty`, `…c.sty`, `fz<seed>x<index>-block.tex`,
+`-pre.tex`), so one folder holds a whole run. `compare-beamer-fuzz.mjs`
+writes them beside the cases; `compare-beamer-priorities.mjs` now reads a
+case's project files through `comparatorProjectFiles` (factored out of
+`compare-beamer-frame.mjs`), so both sides see the same themes. Nightly:
+24 cases after the 45 slide cases (`tex-fuzz.yml`, `beamer-differential`).
+
+**Metamorphic relations.** `test/beamer-poster-relations.ts` (shared),
+`test/beamer-poster-metamorphic.spec.ts` (11 seeded posters, about 2 s). The
+comparison is a scene summary from `buildNativeBeamerPageTrace`: page size,
+image count, every text line with role, position and fonts, every traced
+rectangle and embedded picture; spans, ids, colours and diagnostics are left
+out. All five relations hold on today's tree for seed 20261127, including
+inline theme on the indirect-load case.
+
+**Mutations.** `test/beamer-poster-metamorphic-mutation.spec.ts` renders with
+a module graph of its own (`vi.doMock`) and checks that a control graph
+passes and each sabotage is caught by its relation:
+themes read after the main preamble (`resolveBeamerTheme`'s units
+reordered: inline theme), `\mode` bodies kept (`applyBeamerModes` as before
+the review: mode noise), and the normal-block gate (`interpretBlockTemplate`
+only with an interpreted normal pair: block family relabel). No hooks in
+`packages/` were needed. The other four review bugs (`.sty` images, watch
+paths, font ids, glyph defs) are app-side and not mutated yet; font ids need
+a fontspec font among the project files, which the poster fixtures do not
+have.
+
+**File changes.** `projectFileChanged` in `test/differential/compute-fuzz.ts`
+and `project-file-change` in `store-fuzz.ts` (only when
+`generateStoreOps(…, { projectFiles: true })`, so other runs replay
+unchanged). Project files live on a fake disk in `graphics-platform.ts`
+beside the controlled images; the op rewrites a theme, colour theme,
+`\input` file or SVG logo (a benign edit, sometimes any edit, sometimes the
+original back), calls the warm instance's `invalidateImageAssetPath`
+(App.tsx's handler) and renders. Cold renders are cached per disk state.
+The graphics bundle key fingerprints the asset cache generation, which a
+cold instance never advances, so both fuzzers normalize `image-assets:`
+keys; the bundle's entries are still compared. Fixtures:
+`posterFuzzDocument(20261127, 6)` and `(20261127, 3)`. Reach checks require
+changes and resolved images. Mutations: a no-op `invalidateProjectFilePath`
+is caught by both fuzzers.
+
+### Findings on 2026-11-27
+
+LuaLaTeX, `npm run compare:beamer-fuzz -- --profile poster --cases 12 --seed 20261127`
+(1 of 12 passes: separator columns), plus the rejected-headline cases of
+seeds 20261128–20261130 (`--generate-only`, then
+`compare-beamer-priorities.mjs --manifest … --cases <id>`):
+
+1. **Body `beamercolorbox`** is not drawn (`beamer-render-unsupported-flow-node`),
+   so in `[c]`/`[T]` columns the neighbouring columns shift 5–13pt
+   (6 of 12 cases). Known, being fixed.
+2. **Headline fallbacks:** a `tikzpicture` in the headline moves the
+   headline by 37pt and the body by 71pt, and the blocks' fills differ
+   (seed 20261128 case 0); a `\parbox` ("text beside a box") drops the
+   institute line, body 10–17pt off (20261129 case 4); a `\vbox` in the
+   Gemini-style columns headline has no diagnostic at all and puts the body
+   23–56pt off (20261130 case 0). `\hskip` and `\@ifundefined` now match.
+3. **Interpreted block templates** per family: 8–24pt vertical and 11pt
+   horizontal (20261127 case 3, plain/rule pairs for all three families);
+   a `rule` normal pair: 23pt (case 4).
+4. **Block bodies with display math, a list or an image** are 2.2–2.7pt
+   low from their first line, in posters whose headline and other blocks
+   match within 0.5pt (cases 1, 2, 6). Not reduced yet.
+5. **Logo in a `ht=5cm` bar headline:** body 25pt off (20261130 case 6).
+6. **Berlin** draws `\and` literally in the author (`AnnAuthor\andBobBuilder`
+   against TeX's `Ann Author, Bob Builder`; case 10).
+7. **False diagnostic:** `\setlength` inside a skipped `\mode<article>{…}` in
+   the main preamble reports `beamer-length-unsupported` (cases 2, 4, 11);
+   the length itself is not applied (the mode-noise relation holds).
+8. Cases with `\vfill` between blocks and `[c]` columns differ by 13–21pt
+   (cases 0, 9); not yet separated from items 1 and 4.
+
+Compute fuzz (`npx vitest run --maxWorkers=1 test/differential/compute-differential.spec.ts -t "project files"`,
+seeds 1500 and 1501 fail, 1502–1507 pass): **a drawing layer still to come
+on a poster, rendered after its `\input` file changes, has figure spans 16
+characters earlier than a cold render** (1838 against 1854). Two operations:
+`{"kind":"layer","doc":1,"root":"frame:0:overlay:0"}`, then
+`{"kind":"projectFileChanged","doc":1,"name":"fz20261127x3-block.tex","text":"\\begin{block}{Methods}\nFigure Alpha \\includegraphics[draft,width=19.80pt]{fuzz-images/photo.jpg} shows Omega.\n\\end{block}\n"}`
+on `[posterFuzzDocument(20261127, 6), posterFuzzDocument(20261127, 3)]`.
+Rewriting the file with its own text does not trigger it.
+
+Store fuzz with project-file changes: clean.
+
+**Corpus helpers** moved to `scripts/poster-corpus/` (paths relative to the
+repository; `prepare.py CORPUS [WORK]`, `variants.py [WORK]`,
+`run.sh LIST TAG [WORK]`; WORK defaults to `artifacts/poster-compare`).
+
+### Fixes, 2026-11-28
+
+- **Drawing layer after a project file change** (compute fuzz): the layer's
+  place is chosen by rendering the frame with and without it, and the frame
+  without it came from the deck session of the same source, prepared with
+  the old `\input` text. `compute.ts` now reuses the session only when its
+  resolver key (images and project files) is the graphics context's, and
+  layer preparations read the project files. Regression:
+  `compute-regressions.spec.ts`, "places a drawing layer still to come…".
+- **Masked inline flow** (compute fuzz, seed 1511): inline blocks and
+  columns, ambient text and block colours read the shared syntax index of
+  the frame's text, which after a broken `\end{columns}` is an incremental
+  parse depending on earlier renders and ignores the text-edit mask; the
+  exact reparse after a pause then kept those pages. `render.ts` passes the
+  preparation's own (masked) index to `prepareInlineFlow`,
+  `createBeamerAmbientText` and `createBeamerAmbientBlockTheme`. Regression:
+  "lays out inline blocks and columns from the preparation's own parse…".
+  Harness: the controlled-image check is skipped once a project file has
+  been edited (an edit may name a missing image). Seeds 1500–1515 pass.
+- **Finding 4** reduced to a default block with coloured title and body:
+  the editor put the body `.75ex(title font) − .75ex(text font)` too low
+  (1.61pt on a poster, 0.35pt on a slide), with display math, lists and
+  images only as carriers. `blocks.ts`: the title–body gap is the title
+  box's opening (surrounding font) plus closing (title font) separation.
+  Regression: `test/beamer-colored-block-gap.spec.ts` (LuaLaTeX baselines).
+- **Finding 8** after the column `\vfill` change and the fix above: cases
+  0 and 9 are now within 1.8pt and 0.35pt (from 13–21pt).
+
+LuaLaTeX rerun (`--cases 12 --seed 20261127`): **2 of 12 pass** (was 1):
+separator columns and the Berlin stock theme. Remaining: interpreted block
+templates (case 3, 7.6pt; case 4, 18.2pt), sub-point block shifts after an
+alertblock holding a TikZ picture (0.24pt, cases 1 and 6), 1–2.6pt in
+cases 0, 5, 11, and rectangle extents up to 10pt in cases 0 and 2.

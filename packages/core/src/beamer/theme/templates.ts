@@ -5,6 +5,7 @@ import { texLength } from "../../text/tex/coordinates.js";
 import { createBeamerTexTextFontProfile } from "./font.js";
 import { requireDefined } from "../../utils/invariants.js";
 import type {
+  BeamerInterpretedTemplate,
   BeamerChromeTemplatePlan,
   BeamerFrameChromePlan,
   BeamerFrameTemplateContext,
@@ -12,7 +13,8 @@ import type {
   BeamerThemeTemplateRef,
 } from "./types.js";
 import { planBeamerNavigationSymbols } from "./navigation-symbols.js";
-import { planFallbackHeadline, planInterpretedEdge } from "./template-chrome.js";
+import { interpretEdge, planFallbackHeadline } from "./template-chrome.js";
+import { beamerShortInsertText } from "./chrome-metadata.js";
 import { isBlankBeamerFrameHeading } from "../frame-headings.js";
 import { resolveBeamerThemeColor } from "./resolve.js";
 import {
@@ -174,6 +176,7 @@ export function planBeamerFrameChrome(
       ...offsetPrimitives(frameTitle.primitives, 0, headline.inset),
       ...footline.primitives,
     ],
+    ...(headline.diagnostics || footline.diagnostics ? { diagnostics: [...headline.diagnostics ?? [], ...footline.diagnostics ?? []] } : {}),
   };
 }
 
@@ -186,17 +189,32 @@ export function planBeamerFrameChrome(
 function planInterpretedHeadline(context: BeamerFrameTemplateContext): BeamerChromeTemplatePlan {
   const source = context.theme.interpreted?.templates.headline;
   if (!source) return emptyEdge();
-  const plan = planInterpretedEdge(context, source, "headline");
+  const { plan, failure } = interpretEdge(context, source, "headline");
   if (plan) return plan;
   const poster = typeof context.theme.options["poster-font-scale"] === "string" || typeof context.theme.options["poster-font-scale"] === "number";
-  if (source.fallback.id === "beamer/headline/none" || poster) return planFallbackHeadline(context);
-  return getPlanner(headlinePlanners, source.fallback)(context, source.fallback);
+  const fallback = source.fallback.id === "beamer/headline/none" || poster;
+  const drawn = fallback ? planFallbackHeadline(context, source) : getPlanner(headlinePlanners, source.fallback)(context, source.fallback);
+  return withLayoutFailure(drawn, source, "headline", failure,
+    fallback ? "draws its title, author and institute in the headline colors and fonts instead" : "draws the stock template in the theme's colors and fonts instead");
 }
 
 function planInterpretedFootline(context: BeamerFrameTemplateContext): BeamerChromeTemplatePlan {
   const source = context.theme.interpreted?.templates.footline;
   if (!source) return emptyFootline();
-  return planInterpretedEdge(context, source, "footline") ?? getPlanner(footlinePlanners, source.fallback)(context, source.fallback);
+  const { plan, failure } = interpretEdge(context, source, "footline");
+  if (plan) return plan;
+  return withLayoutFailure(getPlanner(footlinePlanners, source.fallback)(context, source.fallback), source, "footline", failure,
+    source.fallback.id === "beamer/footline/none" ? "draws no footline instead" : "draws the stock template in the theme's colors and fonts instead");
+}
+
+/** A template that passed the theme's check but failed on this frame's content says so (the static check reports the rest). */
+function withLayoutFailure(plan: BeamerChromeTemplatePlan, source: BeamerInterpretedTemplate, role: string, failure: string | null, instead: string): BeamerChromeTemplatePlan {
+  if (failure === null) return plan;
+  return { ...plan, diagnostics: [...plan.diagnostics ?? [], {
+    severity: "warning", code: "beamer-template-unsupported",
+    message: `This preview cannot lay out the ${role} template for this frame (${failure}); it ${instead}.`,
+    span: source.reportAt,
+  }] };
 }
 
 function planDefaultFrameTitle(
@@ -460,7 +478,8 @@ function planInfolinesFootline(
   const metadata = context.document.preamble.metadata;
   const author = metadata.author?.shortValue ?? metadata.author?.value;
   const institute = metadata.institute?.shortValue ?? metadata.institute?.value;
-  const authorText = (author?.value ?? "") + (institute?.value.trim() ? `~~(${institute.value})` : "");
+  // infolines: \insertshortauthor~~(\insertshortinstitute).
+  const authorText = beamerShortInsertText(author?.value ?? "") + (institute?.value.trim() ? `~~(${beamerShortInsertText(institute.value)})` : "");
   if (authorText) primitives.push({
     kind: "text", id: `${context.frame.id}:footline:author`, sourceSpan: author?.contentSpan ?? context.frame.span,
     bounds: { x: 0, y, width: third, height: paintHeight },

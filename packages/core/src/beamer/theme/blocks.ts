@@ -144,8 +144,11 @@ export function planBeamerBlockTemplate(
           // dimensions force TeX's 1pt \lineskip. Inside the vmode body,
           // an empty vbox establishes a fresh 13.6pt baseline after
           // \vskip-.25ex.
+          // The title box opens with `.75ex` of the surrounding font and
+          // closes with `.75ex` of the title font (\usebeamerfont* comes
+          // between them); the body's own `.75ex` cancels its \vskip-.75ex.
           titleBodyGapPt: defaultColored
-            ? 2 * titleColorSepPt - 0.5
+            ? titleTopSepPt + titleColorSepPt - 0.5
             : 1,
           bodyFirstBaselineSkipPt:
             context.theme.fonts["block-body"].lineHeightPt,

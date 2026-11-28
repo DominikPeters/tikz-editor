@@ -135,6 +135,14 @@ export function corpusGraphicsResolver(source, inputPath, assetDir) {
       // graphics.sty searches every directory for one extension before trying
       // the next; a dotted basename can still be extensionless.
       const candidates = extensions.flatMap((extension) => directories.map((directory) => resolve(directory, filename + extension)));
+      // epstopdf-base (loaded by graphicx through epstopdf-sys.cfg) uses an
+      // existing <name>-eps-converted-to.pdf for name.eps, tried last; as the app.
+      const epsBase = extname(filename).toLowerCase() === ".eps" ? filename.slice(0, -4) : extensions[0] === "" ? null : filename;
+      if (epsBase !== null) {
+        const converted = directories.map((directory) => resolve(directory, `${epsBase}-eps-converted-to.pdf`));
+        // An explicit name.eps is drawn from its converted PDF, never as EPS.
+        if (epsBase === filename) candidates.push(...converted); else candidates.unshift(...converted);
+      }
       const path = candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
       let resolution = { status: "missing" };
       if (/[\\#$]/u.test(filename)) resolution = { status: "unsupported", reason: "dynamic-filename" };

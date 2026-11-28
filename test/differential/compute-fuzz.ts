@@ -29,13 +29,15 @@ import { formatDocumentRootId, parseDocumentRootId } from "../../packages/core/s
 import { executeDocumentEdit } from "../../packages/app/src/edit-execution.js";
 import { beamerOverlayPicturesIn, scanBeamerDocument } from "../../packages/core/src/beamer/index.js";
 import { createBeamerSyntaxContext } from "../../packages/core/src/beamer/syntax.js";
-import { freshComputeModule, type ComputeModule } from "./compute-instances.js";
+import { freshComputeModule, notifyProjectFileChanged, type ComputeModule } from "./compute-instances.js";
 import { diffValues } from "./snapshot-diff.js";
 import { fragment } from "../fragment-helpers.js";
-import { fuzzGraphicsDocumentFileRef } from "./graphics-platform.js";
+import { fuzzGraphicsDocumentFileRef, fuzzProjectDiskKey, readFuzzProjectFile, resetFuzzProjectDisk, writeFuzzProjectFile } from "./graphics-platform.js";
+import { materializePosterPlan, generatePosterPlans } from "../../scripts/lib/beamer-fuzz-poster.mjs";
 import type { DocumentFileRef } from "../../packages/app/src/store/types.js";
 
-export type FuzzDocument = { label: string; source: string };
+/** `files`: the document's project files (themes, `\input` files, images) by name, on the fake disk beside it. */
+export type FuzzDocument = { label: string; source: string; files?: Readonly<Record<string, string>> };
 
 type Span = { from: number; to: number };
 export type TextEdit = { from: number; to: number; insert: string };
@@ -58,7 +60,9 @@ export type FuzzOp =
   /** A render is overtaken by an edit and the render of that edit. */
   | { kind: "race"; doc: number; edit: TextEdit; newerFirst: boolean }
   | { kind: "neighbors"; doc: number; abortAfterYields: number | null }
-  | { kind: "hover-prewarm"; doc: number; sourceId: string };
+  | { kind: "hover-prewarm"; doc: number; sourceId: string }
+  /** A project file is rewritten on disk and the watcher reports it (App.tsx's change listener), then the document renders. */
+  | { kind: "projectFileChanged"; doc: number; name: string; text: string };
 
 export type FuzzFailure = {
   opIndex: number;
@@ -113,7 +117,8 @@ function coldRequest(request: ComputeRequest): ComputeRequest {
 /** The reference result: a fresh module instance that has never seen another request. */
 export async function coldCompute(request: ComputeRequest): Promise<ComputeResponse> {
   const cold = coldRequest(request);
-  const key = JSON.stringify(cold);
+  // A cold render reads the project files as they are now.
+  const key = JSON.stringify([cold, fuzzProjectDiskKey()]);
   const cached = coldCache.get(key);
   if (cached) {
     coldCache.delete(key);
@@ -133,9 +138,13 @@ export async function coldCompute(request: ComputeRequest): Promise<ComputeRespo
  * identities of a run, not output.
  */
 function stripRunIdentities(text: string): string {
-  return text.includes("tex:") || text.includes("|sm:")
+  const stripped = text.includes("tex:") || text.includes("|sm:")
     ? text.replace(/\btex:\d+\b/gu, "tex:*").replace(/\|sm:[0-9a-z]+/gu, "|sm:*")
     : text;
+  // A graphics bundle's key fingerprints the asset cache's generation, which
+  // every file change advances (image-asset-cache.ts) and a cold instance has
+  // never advanced. The bundle's entries are compared in full.
+  return stripped.includes("image-assets:") ? stripped.replace(/image-assets:fnv1a32:[0-9a-f]+:\d+/gu, "image-assets:*") : stripped;
 }
 
 /**
@@ -187,6 +196,8 @@ type DocState = {
   dragViewBox: SvgViewBox | null;
   /** The snapshot the app shows for this document. */
   shown: SessionSnapshot | null;
+  /** Names of the document's project files, with their starting text. */
+  projectFiles: Readonly<Record<string, string>>;
 };
 
 let requestCounter = 0;
@@ -304,6 +315,9 @@ class Mismatch extends Error {
 
 export async function runOps(documents: readonly FuzzDocument[], ops: readonly FuzzOp[], warmFactory: WarmModuleFactory = freshComputeModule,
   trace?: (line: string) => void): Promise<FuzzRunResult> {
+  resetProjectFiles(documents);
+  // An edited project file may name an image that is not there, legitimately.
+  const startingFiles = fuzzProjectDiskKey();
   const warm = await warmFactory();
   const reach: FuzzReach = {};
   const docs = documents.map((document, index) => initialDocState(document, index));
@@ -320,7 +334,7 @@ export async function runOps(documents: readonly FuzzDocument[], ops: readonly F
     recordReach(reach, actual.snapshot);
     if (request.source.includes("fuzz-images/")) {
       const svg = actual.snapshot.deck?.activeFrame?.svg ?? actual.snapshot.svg?.svg ?? "";
-      if (/data-tex-includegraphics-status="(?:missing|unsupported)"/u.test(svg)) throw new Mismatch("image-assets", request, ["Controlled image was unresolved"]);
+      if (fuzzProjectDiskKey() === startingFiles && /data-tex-includegraphics-status="(?:missing|unsupported)"/u.test(svg)) throw new Mismatch("image-assets", request, ["Controlled image was unresolved"]);
       count(reach, "graphics:resolved", (svg.match(/<image\b/gu) ?? []).length);
     }
     const incremental = actual.snapshot.incremental;
@@ -478,6 +492,13 @@ export async function runOps(documents: readonly FuzzDocument[], ops: readonly F
           count(reach, "deck:prewarm");
           break;
         }
+        case "projectFileChanged": {
+          // The watcher's debounced handler, then the render its refresh token schedules.
+          notifyProjectFileChanged(warm, writeFuzzProjectFile(op.name, op.text));
+          count(reach, "project-file:changed");
+          await render(doc, `project file ${op.name} changed`);
+          break;
+        }
         case "hover-prewarm": {
           if (isDeckSource(doc.source)) break;
           await warm.computeSnapshot({ ...requestFor(doc), kind: "prewarm", changedSourceIds: [op.sourceId], trigger: "drag-element",
@@ -545,10 +566,34 @@ function isDeckSource(source: string): boolean {
   return /\\documentclass(\[[^\]]*\])?\{beamer\}/u.test(source);
 }
 
+function resetProjectFiles(documents: readonly FuzzDocument[]): void {
+  resetFuzzProjectDisk(documents.flatMap((document) => Object.entries(document.files ?? {})));
+}
+
+/**
+ * A generated poster (scripts/lib/beamer-fuzz-poster.mjs) with a local theme
+ * that loads a colour theme and draws an SVG logo from the project, and a
+ * block in an `\input` file: each kind of project file a change can touch.
+ */
+export function posterFuzzDocument(seed: number, index: number): FuzzDocument {
+  const plan = generatePosterPlans({ seed, cases: index + 1 })[index];
+  const themed = plan.local ? plan : { ...plan, theme: "local", local: { headline: { form: "stack" as const, rejected: null, logo: true }, footline: true,
+    nestedColor: true, modes: false, switchForm: false, indirectLoad: false, blockTemplates: { block: "rule" as const }, defineBefore: false, defineAfter: false } };
+  const local = { ...themed.local!, nestedColor: true, headline: { ...themed.local!.headline, logo: true, rejected: null } };
+  const { source, files } = materializePosterPlan({ ...themed, local, inputBlock: themed.inputBlock ?? 0 });
+  const logo = `${plan.themeName}-logo.svg`;
+  const theme = `beamertheme${plan.themeName}.sty`;
+  return { label: `poster seed ${seed} case ${index}`, source, files: { ...files,
+    [theme]: files[theme].replace("fuzz-images/pattern.png", logo),
+    [logo]: `<svg xmlns="http://www.w3.org/2000/svg" width="80pt" height="40pt"><rect width="80" height="40" fill="#cc3300"/></svg>\n` } };
+}
+
 function initialDocState(document: FuzzDocument, index: number): DocState {
+  const projectFiles = document.files ?? {};
   return {
     documentId: `doc-${index}`,
-    fileRef: fuzzGraphicsDocumentFileRef(document.source),
+    fileRef: fuzzGraphicsDocumentFileRef(document.source, Object.keys(projectFiles).length > 0),
+    projectFiles,
     source: document.source,
     revision: 0,
     root: null,
@@ -561,6 +606,21 @@ function initialDocState(document: FuzzDocument, index: number): DocState {
     dragViewBox: null,
     shown: null
   };
+}
+
+/**
+ * A rewrite of one of the document's project files: a number nudged or a
+ * letter typed (benign, so the theme stays readable), now and then any edit,
+ * or the file's starting text back.
+ */
+function projectFileChange(doc: DocState, index: number, rng: () => number, profile: Profile): FuzzOp | null {
+  const names = Object.keys(doc.projectFiles).sort();
+  if (names.length === 0) return null;
+  const name = pick(names, rng);
+  const current = readFuzzProjectFile(name) ?? doc.projectFiles[name];
+  if (current !== doc.projectFiles[name] && chance(rng, 0.25)) return { kind: "projectFileChanged", doc: index, name, text: doc.projectFiles[name] };
+  const edit = chance(rng, profile.wild / 2) ? randomTextEdit(current, rng) : benignTextEdit(current, rng);
+  return { kind: "projectFileChanged", doc: index, name, text: current.slice(0, edit.from) + edit.insert + current.slice(edit.to) };
 }
 
 function shownDiagnostics(snapshot: SessionSnapshot): ComputeResponse["diagnostics"] {
@@ -855,6 +915,10 @@ async function generateOp(docs: DocState[], rng: () => number, focus: Focus, pro
     if (command) return { kind: "edit", doc: index, origin: "edit-command", render: true, changedSourceIds: null, ...command };
   }
   focus.drag = null;
+  if (Object.keys(doc.projectFiles).length > 0 && !view.mask && chance(rng, 0.15)) {
+    const change = projectFileChange(doc, index, rng, profile);
+    if (change) return change;
+  }
   const roll = rng();
 
   if (view.mask) {
@@ -928,6 +992,7 @@ async function generateOp(docs: DocState[], rng: () => number, focus: Focus, pro
  */
 export async function generateOps(documents: readonly FuzzDocument[], seed: number, steps: number): Promise<FuzzOp[]> {
   const rng = makeRng(seed);
+  resetProjectFiles(documents);
   const docs = documents.map((document, index) => initialDocState(document, index));
   const ops: FuzzOp[] = [];
   const focus: Focus = { doc: 0 };
@@ -977,6 +1042,9 @@ function advanceModel(docs: DocState[], op: FuzzOp): void {
       break;
     case "mask":
       doc.mask = op.span && op.span.to <= doc.source.length && op.span.from < op.span.to ? op.span : null;
+      break;
+    case "projectFileChanged":
+      writeFuzzProjectFile(op.name, op.text);
       break;
     case "render":
     case "aborted-render":

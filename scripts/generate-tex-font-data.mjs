@@ -86,7 +86,11 @@ const COMMON_PROSE_CODES = [
   ...Array.from({ length: 0x80 }, (_, index) => 0x0100 + index),
   // Frequently cited UTF-8 examples just beyond Extended-A: E/e with tilde.
   0x1ebc, 0x1ebd,
+  // Romanian S/s and T/t with comma below (Latin Extended-B).
+  0x0218, 0x0219, 0x021a, 0x021b,
   0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026,
+  // Dagger and double dagger: affiliation and footnote marks.
+  0x2020, 0x2021,
 ];
 const DEFAULT_OTF_GLYPHS = [
   ...["Light", "LightItalic", "Regular", "Italic"].map(face => ({

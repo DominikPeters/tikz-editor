@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { generateOps, longDeck, runOps, type FuzzDocument } from "./compute-fuzz.js";
+import { generateOps, longDeck, posterFuzzDocument, runOps, type FuzzDocument } from "./compute-fuzz.js";
 import { freshComputeModule, type ModuleMock } from "./compute-instances.js";
 
 // Each sabotage breaks one shortcut the way a real bug would. The fuzzer must
@@ -14,9 +14,28 @@ const deck = [fixture("differential/mixed-deck.tex")];
 const long = [longDeck(fixture("differential/mixed-deck.tex"), 25)];
 const layers = [fixture("beamer/overlay-pictures-fidelity/pictures.tex"), fixture("beamer/overlay-pictures-fidelity/drawing-layer-tikzlayer.tex")];
 
-type Sabotage = { name: string; documents: FuzzDocument[]; mocks: ModuleMock[] };
+const posters = [posterFuzzDocument(20261127, 6), posterFuzzDocument(20261127, 3)];
+
+/** `seeds`: generator seeds to try (default 7001–7006). */
+type Sabotage = { name: string; documents: FuzzDocument[]; mocks: ModuleMock[]; seeds?: number[]; caughtBy?: RegExp };
 
 const SABOTAGES: Sabotage[] = [
+  {
+    // The watcher's change event must reach the project-file text cache.
+    name: "a project file change leaves its cached text in place",
+    documents: posters,
+    // Seeds whose runs pass unsabotaged on 2026-11-27 (1500 and 1501 hit a
+    // known drawing-layer bug after an \input change; design/beamerposter-fuzzing.md).
+    seeds: [1502, 1503, 1504],
+    caughtBy: /^project file /u,
+    mocks: [{
+      path: "../../packages/app/src/project-files.js",
+      factory: async (importOriginal) => {
+        const original = await importOriginal() as typeof import("../../packages/app/src/project-files.js");
+        return { ...original, invalidateProjectFilePath: (() => {}) as typeof original.invalidateProjectFilePath };
+      }
+    }]
+  },
   {
     name: "SVG reuse keeps the old markup of changed elements",
     documents: tikz,
@@ -119,11 +138,12 @@ describe("compute differential fuzzer catches sabotaged shortcuts", () => {
   for (const sabotage of SABOTAGES) {
     it(sabotage.name, async () => {
       let caught = false;
-      for (let seed = 1; seed <= 6 && !caught; seed += 1) {
-        const ops = await generateOps(sabotage.documents, 7000 + seed, 24);
+      for (const seed of sabotage.seeds ?? [7001, 7002, 7003, 7004, 7005, 7006]) {
+        const ops = await generateOps(sabotage.documents, seed, 24);
         const result = await runOps(sabotage.documents, ops, () => freshComputeModule(sabotage.mocks));
         if (result.failure?.what === "threw" && process.env.COMPUTE_FUZZ_VERBOSE) console.log(result.failure.differences[0]);
-        caught = result.failure != null && result.failure.what !== "threw";
+        caught = result.failure != null && result.failure.what !== "threw" && (sabotage.caughtBy?.test(result.failure.what) ?? true);
+        if (caught) break;
       }
       expect(caught).toBe(true);
     }, 600_000);

@@ -382,37 +382,12 @@ async function main() {
 }
 
 /**
- * Compare one frame while optionally reusing a caller-prepared document.
- * Theme matrix runs provide one prepared document for every deck/variant
- * pair; the standalone CLI leaves preparation to this function.
+ * The project files TeX finds next to the document (local themes, `\\input`
+ * files) and its fontspec fonts, as the renderer's `projectFiles` option;
+ * undefined when the document uses none.
  */
-export async function compareBeamerFrame(options, runtime = {}) {
-  if (!options.inputPath) {
-    throw new Error("Provide inputPath.");
-  }
-  const source = runtime.source ?? applyBeamerThemeVariant(
-    readFileSync(options.inputPath, "utf8"),
-    options.themeVariant
-  );
-  const deckName = basename(options.inputPath, extname(options.inputPath));
-  const variantSlug = beamerThemeVariantSlug(options.themeVariant);
-  const runName = slugify(
-    options.name ??
-      `${deckName}-${variantSlug}-frame-${String(options.frameNumber).padStart(3, "0")}`
-  );
-  const runDir = join(options.outDir, runName);
-  mkdirSync(runDir, { recursive: true });
-  const materializedInput = join(runDir, "input.tex");
-  writeFileSync(materializedInput, source, "utf8");
-
-  const coreRenderer = runtime.coreRenderer ?? await loadCoreRenderer();
-  const assetDir = join(runDir, "native-assets");
-  mkdirSync(assetDir, { recursive: true });
-  const graphicsInput = options.sourceDir ? join(options.sourceDir, basename(options.inputPath)) : options.inputPath;
-  const graphicsResolver = runtime.graphicsResolver ?? corpusGraphicsResolver(source, graphicsInput, assetDir).resolver;
-  const { computerModernTexMetricProvider } = coreRenderer;
+export async function comparatorProjectFiles(coreRenderer, source, projectDir) {
   // Local theme files next to the document, as TeX finds them.
-  const projectDir = options.sourceDir ?? dirname(options.inputPath);
   const projectFileTexts = coreRenderer.collectBeamerProjectFiles
     ? await coreRenderer.collectBeamerProjectFiles(source, async name => {
       const path = join(projectDir, name);
@@ -446,10 +421,44 @@ export async function compareBeamerFrame(options, runtime = {}) {
       for (const name of request.names) if (!fontIds.has(name)) fontIds.set(name, id);
     }
   }
-  const projectFiles = projectFileTexts.size > 0 || fontIds.size > 0
+  return projectFileTexts.size > 0 || fontIds.size > 0
     ? { ...coreRenderer.createBeamerProjectFiles(projectFileTexts, createHash("sha256").update(JSON.stringify([...projectFileTexts, ...fontIds])).digest("hex")),
       fontId: name => fontIds.get(name) ?? null }
     : undefined;
+}
+
+/**
+ * Compare one frame while optionally reusing a caller-prepared document.
+ * Theme matrix runs provide one prepared document for every deck/variant
+ * pair; the standalone CLI leaves preparation to this function.
+ */
+export async function compareBeamerFrame(options, runtime = {}) {
+  if (!options.inputPath) {
+    throw new Error("Provide inputPath.");
+  }
+  const source = runtime.source ?? applyBeamerThemeVariant(
+    readFileSync(options.inputPath, "utf8"),
+    options.themeVariant
+  );
+  const deckName = basename(options.inputPath, extname(options.inputPath));
+  const variantSlug = beamerThemeVariantSlug(options.themeVariant);
+  const runName = slugify(
+    options.name ??
+      `${deckName}-${variantSlug}-frame-${String(options.frameNumber).padStart(3, "0")}`
+  );
+  const runDir = join(options.outDir, runName);
+  mkdirSync(runDir, { recursive: true });
+  const materializedInput = join(runDir, "input.tex");
+  writeFileSync(materializedInput, source, "utf8");
+
+  const coreRenderer = runtime.coreRenderer ?? await loadCoreRenderer();
+  const assetDir = join(runDir, "native-assets");
+  mkdirSync(assetDir, { recursive: true });
+  const graphicsInput = options.sourceDir ? join(options.sourceDir, basename(options.inputPath)) : options.inputPath;
+  const graphicsResolver = runtime.graphicsResolver ?? corpusGraphicsResolver(source, graphicsInput, assetDir).resolver;
+  const { computerModernTexMetricProvider } = coreRenderer;
+  const projectDir = options.sourceDir ?? dirname(options.inputPath);
+  const projectFiles = runtime.preparedDocument ? undefined : await comparatorProjectFiles(coreRenderer, source, projectDir);
   const preparedDocument = runtime.preparedDocument ??
     coreRenderer.prepareBeamerDocument(source, projectFiles ? { projectFiles } : {});
   const framePages = runtime.framePages ?? await preparedDocument.renderFramePages({

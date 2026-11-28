@@ -56,19 +56,39 @@ export function applyBeamerFontDeclaration(font: BeamerThemeFont, declaration: B
     Number(explicit[2]) > 0 && Number.isFinite(Number(explicit[2]))) {
     result.sizePt = Number(explicit[1]); result.lineHeightPt = Number(explicit[2]);
   }
-  if (declaration.values.series === "\\bfseries") result.series = "bold";
-  if (declaration.values.series === "\\mdseries") result.series = "medium";
-  const shapes: Readonly<Partial<Record<string, BeamerThemeFont["shape"]>>> = {
-    "\\itshape": "italic", "\\slshape": "slanted", "\\scshape": "small-caps", "\\upshape": "upright",
-  };
-  const shape = shapes[declaration.values.shape ?? ""];
-  if (shape) result.shape = shape;
-  const families: Readonly<Partial<Record<string, BeamerThemeFont["family"]>>> = {
-    "\\rmfamily": "serif", "\\sffamily": "sans", "\\ttfamily": "monospace",
-  };
-  const family = families[declaration.values.family ?? ""];
-  if (family) result.family = family;
+  Object.assign(result, beamerFontCodeEffect(declaration.values));
   return result;
+}
+
+const FONT_CODE_FAMILIES: Readonly<Partial<Record<string, BeamerThemeFont["family"]>>> = {
+  rmfamily: "serif", sffamily: "sans", ttfamily: "monospace",
+};
+const FONT_CODE_SERIES: Readonly<Partial<Record<string, BeamerThemeFont["series"]>>> = { bfseries: "bold", mdseries: "medium" };
+const FONT_CODE_SHAPES: Readonly<Partial<Record<string, BeamerThemeFont["shape"]>>> = {
+  itshape: "italic", slshape: "slanted", scshape: "small-caps", upshape: "upright",
+};
+
+/**
+ * The family, series and shape a `\setbeamerfont` declaration selects.
+ * `\usebeamerfont` runs the stored `size`, `shape`, `series` and `family`
+ * values as font code, in that order, before `\selectfont`
+ * (beamerbasefont.sty), so `series=\rmfamily` switches the family and a
+ * later key overrides an earlier one.
+ */
+export function beamerFontCodeEffect(values: Readonly<Record<string, string>>): Partial<Pick<BeamerThemeFont, "family" | "series" | "shape">> {
+  const effect: Partial<Pick<BeamerThemeFont, "family" | "series" | "shape">> = {};
+  for (const key of ["size", "shape", "series", "family"] as const) {
+    for (const match of (values[key] ?? "").matchAll(/\\([A-Za-z@]+)/gu)) {
+      const name = match[1] ?? "";
+      const family = FONT_CODE_FAMILIES[name];
+      const series = FONT_CODE_SERIES[name];
+      const shape = FONT_CODE_SHAPES[name];
+      if (family) effect.family = family;
+      if (series) effect.series = series;
+      if (shape) effect.shape = shape;
+    }
+  }
+  return effect;
 }
 
 /** The stock framesubtitle font inherits its face from frametitle, keeping its own size. */
@@ -77,10 +97,11 @@ export function applyBeamerFontRoleDeclaration(state: {
   fontRoleOverrides?: ResolvedBeamerTheme["fontRoleOverrides"];
 }, declaration: BeamerFontDeclaration, classSize: BeamerFontSizeProfile): void {
   state.fonts[declaration.role] = applyBeamerFontDeclaration(state.fonts[declaration.role], declaration, classSize);
+  const effect = beamerFontCodeEffect(declaration.values);
   const fields = ["family", "series", "shape"] as const;
   const own = state.fontRoleOverrides?.[declaration.role] ?? [];
   state.fontRoleOverrides = { ...state.fontRoleOverrides,
-    [declaration.role]: [...new Set([...own, ...fields.filter(field => declaration.values[field] !== undefined)])] };
+    [declaration.role]: [...new Set([...own, ...fields.filter(field => declaration.values[field] !== undefined || effect[field] !== undefined)])] };
   if (declaration.role === "frame-title") {
     const overrides = state.fontRoleOverrides["frame-subtitle"] ?? [];
     const child = { ...state.fonts["frame-subtitle"] };

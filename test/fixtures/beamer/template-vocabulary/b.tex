@@ -1,0 +1,48 @@
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=60,height=40,scale=1.0]{beamerposter}
+\usepackage{ragged2e,calc}
+\newlength{\mylength}
+\setbeamercolor{headline}{fg=white,bg=blue!50!black}
+\setbeamercolor{title in headline}{fg=yellow}
+\setbeamercolor{block title}{fg=white,bg=red!70!black}
+\setbeamercolor{block body}{fg=black,bg=red!10}
+\setbeamertemplate{headline}{
+  \begin{beamercolorbox}[wd=\textwidth]{headline}
+     \vskip2em\centering
+     \parbox{\linewidth}{\normalbaselines\centering\usebeamercolor{title in headline}\color{fg}{\bfseries\rmfamily\huge\inserttitle\par}}%
+     \vskip1em
+     {\large\insertinstitute\par}
+     \vskip2em
+  \end{beamercolorbox}
+}
+\setbeamertemplate{block begin}{
+  \setlength{\mylength}{\textwidth+2ex}%
+  \vskip2ex
+  \begin{beamercolorbox}[ht=2.8ex,dp=2ex, wd=\mylength, center,rounded=false,shadow=false,leftskip=1cm,colsep*=0ex]{block title}%
+    \usebeamerfont*{block title}\centering \insertblocktitle
+  \end{beamercolorbox}\vskip-9pt%
+  {\ifbeamercolorempty[bg]{block body}{}{\nointerlineskip\vskip-0.5ex}}%
+  \usebeamerfont{block body}%
+  \begin{beamercolorbox}[rounded=false,shadow=false,center,wd=\textwidth,]{block body}%
+    \ifbeamercolorempty[bg]{block body}\vbox{}%
+  \begin{minipage}{0.96\textwidth}\vbox{}%
+  \justify
+}
+\setbeamertemplate{block end}{
+  \end{minipage}
+  \end{beamercolorbox}
+}
+\title{A probe title with enough words to wrap over more than a single line in the parbox of the headline}
+\institute{The Institute \hskip 2cm Another Place}
+\begin{document}
+\begin{frame}[t]
+\begin{block}{First block}
+One short body paragraph for the probe.
+\end{block}
+\begin{block}{Second block}
+A body with enough words to wrap over more than one line so that the extent matters for the next block below it, and enough more words to be sure.
+
+A second paragraph.
+\end{block}
+\end{frame}
+\end{document}

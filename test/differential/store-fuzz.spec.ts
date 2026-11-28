@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FuzzDocument } from "./compute-fuzz.js";
+import { posterFuzzDocument, type FuzzDocument } from "./compute-fuzz.js";
 import { describeStoreFailure, generateStoreOps, runStoreOps, shrinkStoreOps, type StoreOp } from "./store-fuzz.js";
 
 // Scale with STORE_FUZZ_CASES / STORE_FUZZ_STEPS / STORE_FUZZ_SEED.
@@ -18,6 +18,9 @@ const DOCUMENT_SETS: FuzzDocument[][] = [
   [fixture("multi-figure-paper.tex")],
   [fixture("differential/mixed-deck.tex"), fixture("multi-figure-basic.tex")]
 ];
+
+// Posters whose theme, colour theme, \input block and SVG logo change on disk.
+const POSTERS = [posterFuzzDocument(20261127, 6), posterFuzzDocument(20261127, 3)];
 
 // Injected storage failures are logged by the store; keep the output readable.
 beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
@@ -45,6 +48,21 @@ describe("store fuzzing", () => {
       }
     }
     if (process.env.STORE_FUZZ_VERBOSE) console.log(counts);
+  }, 900_000);
+
+  it("settles on a cold render after project files change under open posters", async () => {
+    const counts: Record<string, number> = {};
+    for (let index = 0; index < 2; index += 1) {
+      const seed = SEED * 1000 + 500 + index;
+      const ops = generateStoreOps(seed, STEPS, { projectFiles: true });
+      const result = await runStoreOps(POSTERS, ops);
+      for (const [key, value] of Object.entries(result.counts)) counts[key] = (counts[key] ?? 0) + value;
+      if (result.failure) {
+        const shrunk = await shrinkStoreOps(POSTERS, ops);
+        throw new Error(describeStoreFailure(POSTERS, seed, shrunk.ops, shrunk.failure));
+      }
+    }
+    expect(counts["project-file:changed"] ?? 0, "the fuzzer changed no project file").toBeGreaterThan(0);
   }, 900_000);
 });
 

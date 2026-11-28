@@ -196,8 +196,8 @@ describe("native TeX text styling", () => {
     const ir = parseSimpleTexParagraphIr(source);
     expect(ir.unsupportedCommand).toBe(false);
     expect(ir.nodes.filter((node) => node.kind === "raisebox")).toMatchObject([
-      { relativeLiftEm: 0.45, childFontScale: 0.7, content: "2" },
-      { relativeLiftEm: -0.2, childFontScale: 0.7, content: "2" },
+      { script: "superscript", content: "2" },
+      { script: "subscript", content: "2" },
     ]);
     expect(ir.nodes).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "mbox", command: "underline", content: "under" }),

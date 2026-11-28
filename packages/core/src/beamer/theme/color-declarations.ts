@@ -6,7 +6,7 @@ import { parseOptionListRaw } from "../../options/parse.js";
 import type { OptionEntry } from "../../options/types.js";
 import { readTexBalancedDelimited } from "../../parser/tex-lexical.js";
 import { resolveColorToCss, resolveDefineColorModel } from "../../semantic/style/colors.js";
-import { beamerControlSequencesIn, beamerOptionalArgumentAfter, beamerRequiredArgumentAfter, beamerSourceValueTokens, createBeamerSyntaxContext } from "../syntax.js";
+import { beamerControlSequencesIn, beamerOptionalArgumentAfter, beamerOverlayArgumentAfter, beamerRequiredArgumentAfter, beamerSourceValueTokens, createBeamerSyntaxContext, type BeamerSyntaxContext } from "../syntax.js";
 import type { BeamerDelimitedSourceValue, BeamerDocumentModel } from "../types.js";
 import { preambleCommandScope } from "../preamble-edit-context.js";
 import type { BeamerThemeColor, ResolvedBeamerThemeColor } from "./types.js";
@@ -28,8 +28,11 @@ export function scanBeamerColorDeclarations(document: BeamerDocumentModel, span:
     const argument = beamerRequiredArgumentAfter(context, at, limit);
     return argument ? { ...argument, value: beamerSourceValueTokens(context, argument).replace(/\s+/gu, " ") } : null;
   };
+  const templateBodies = beamerTemplateBodySpans(context, span);
   for (const command of beamerControlSequencesIn(context, span)) {
     if (!names.has(command.name) || document.preamble.macroDefinitions.some(definition => definition.span.from <= command.from && definition.span.to >= command.to)) continue;
+    // Template code runs when the template is used, through the interpreter; it declares nothing here.
+    if (templateBodies.some(body => body.from <= command.from && command.to <= body.to)) continue;
     const commandSpan = { from: command.from, to: command.to };
     if (!scoped && preambleCommandScope(document, commandSpan, context) !== "top-level") {
       events.push(colorDiagnostic(commandSpan, "beamer-color-scoped-declaration", "Grouped preamble color declarations are not supported in this preview."));
@@ -69,6 +72,40 @@ export function scanBeamerColorDeclarations(document: BeamerDocumentModel, span:
     }
   }
   return events;
+}
+
+const TEMPLATE_COMMANDS = new Set(["setbeamertemplate", "defbeamertemplate", "addtobeamertemplate"]);
+
+/**
+ * The argument lists of `\setbeamertemplate`, `\defbeamertemplate` and
+ * `\addtobeamertemplate` after the template name: code stored in a template
+ * (and the arguments of a predefined template choice), not run in the preamble.
+ */
+export function beamerTemplateBodySpans(context: BeamerSyntaxContext, span: Span): Span[] {
+  const spans: Span[] = [];
+  for (const command of beamerControlSequencesIn(context, span)) {
+    if (!TEMPLATE_COMMANDS.has(command.name)) continue;
+    let cursor = beamerOverlayArgumentAfter(context, command.to, span.to)?.span.to ?? command.to;
+    const name = beamerRequiredArgumentAfter(context, cursor, span.to);
+    if (!name) continue;
+    cursor = name.span.to;
+    const take = (kind: "optional" | "required"): boolean => {
+      const argument = kind === "optional" ? beamerOptionalArgumentAfter(context, cursor, span.to) : beamerRequiredArgumentAfter(context, cursor, span.to);
+      if (argument) cursor = argument.span.to;
+      return argument !== null;
+    };
+    if (command.name === "addtobeamertemplate") { take("required"); take("required"); }
+    else if (command.name === "defbeamertemplate") {
+      // {predefined name}[arity][default]{body}[action]{action body}
+      take("required"); while (take("optional")); take("required");
+      if (take("optional")) take("required");
+    } else if (take("optional")) {
+      // A predefined choice: further options and its arguments follow.
+      while (take("optional") || take("required"));
+    } else take("required");
+    spans.push({ from: name.span.to, to: cursor });
+  }
+  return spans;
 }
 
 function colorDiagnostic(span: Span, code: string, message: string): Extract<BeamerColorDeclarationEvent, { kind: "color-diagnostic" }> {

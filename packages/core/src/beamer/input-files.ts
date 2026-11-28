@@ -61,7 +61,56 @@ export function findBeamerInputUses(text: string, from = 0, to = text.length): {
   return uses;
 }
 
-function inLineComment(text: string, index: number): boolean {
+const PACKAGE_PATTERN = /\\(?:usepackage|RequirePackage)(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}/gu;
+
+/**
+ * `\usepackage{a,b}` and `\RequirePackage` uses in a span of text, outside
+ * comments, with the names TeX looks up as `name.sty`. beamerposter is
+ * implemented natively and never read from the project.
+ */
+export function findBeamerPackageUses(text: string, from = 0, to = text.length): { span: Span; names: string[] }[] {
+  const uses: { span: Span; names: string[] }[] = [];
+  if (!/\\(?:usepackage|RequirePackage)(?![A-Za-z@])/u.test(text.slice(from, to))) return uses;
+  for (const match of text.slice(from, to).matchAll(PACKAGE_PATTERN)) {
+    const start = from + match.index;
+    if (inLineComment(text, start)) continue;
+    const names = (match[1] ?? "").split(",").map(name => name.replace(/%[^\n]*/gu, "").trim())
+      .filter(name => /^[A-Za-z0-9_./-]+$/u.test(name) && !name.startsWith("/") && name !== "beamerposter");
+    uses.push({ span: { from: start, to: start + match[0].length }, names });
+  }
+  return uses;
+}
+
+/** The project file TeX reads for `\usepackage{name}`. */
+export function beamerPackageFileName(name: string): string {
+  return `${name}.sty`;
+}
+
+// What a local package must do for its text to be read into the effective
+// preamble: configure Beamer, define colours or load beamerposter. Bundled
+// copies of general packages (xkeyval.sty next to a poster) are left alone.
+const BEAMER_PACKAGE_CONTENT = /\\(?:setbeamer(?:color|font|template|size|covered)|addtobeamertemplate|defbeamertemplate|use(?:color|font|inner|outer)?theme|definecolor|colorlet)(?![A-Za-z@])|\{\s*beamerposter\s*\}/u;
+
+/** A local package's text as TeX reads it, if it is one the effective preamble includes. */
+export function readBeamerLocalPackage(files: BeamerProjectFiles | undefined, name: string): { file: string; text: string } | null {
+  if (!files) return null;
+  const file = beamerPackageFileName(name);
+  const text = files.readText(file);
+  if (text === null || !BEAMER_PACKAGE_CONTENT.test(text)) return null;
+  return { file, text: textBeforeEndInput(text) };
+}
+
+/** `\endinput` stops reading the file at the end of its line. */
+function textBeforeEndInput(text: string): string {
+  for (const match of text.matchAll(/\\endinput(?![A-Za-z@])/gu)) {
+    if (inLineComment(text, match.index)) continue;
+    const lineEnd = text.indexOf("\n", match.index);
+    return text.slice(0, lineEnd < 0 ? text.length : lineEnd);
+  }
+  return text;
+}
+
+export function inLineComment(text: string, index: number): boolean {
   const lineStart = text.lastIndexOf("\n", index - 1) + 1;
   for (let cursor = lineStart; cursor < index; cursor += 1) {
     const char = text[cursor];
@@ -379,9 +428,10 @@ export function buildBeamerEffectivePreamble(
 ): BeamerEffectivePreamble | null {
   const preambleEnd = document.preamble.span.to;
   const preamble = source.slice(0, preambleEnd);
-  const hasInputs = files !== undefined && findBeamerInputUses(preamble).some(use => readBeamerInputFile(files, use.name) !== null);
+  const hasInputs = files !== undefined && (findBeamerInputUses(preamble).some(use => readBeamerInputFile(files, use.name) !== null) ||
+    findBeamerPackageUses(preamble).some(use => use.names.some(name => readBeamerLocalPackage(files, name) !== null)));
   let mapped: MappedText = createIdentityMappedText(preamble);
-  if (hasInputs) mapped = expandInputs(preamble, 0, files, 0);
+  if (hasInputs) mapped = expandInputs(preamble, 0, files, 0, new Set());
   const bindings = collectMacroBindings(collectContextDefinitions(mapped.text));
   const acting = [...bindings.entries()].some(([name, binding]) => PREAMBLE_ACTION.test(binding.kind === "text" ? binding.value : binding.body) && macroUsedOutsideDefinition(mapped.text, name));
   if (!hasInputs && !acting) return null;
@@ -410,17 +460,41 @@ function macroUsedOutsideDefinition(text: string, name: string): boolean {
   return false;
 }
 
-function expandInputs(text: string, offset: number, files: BeamerProjectFiles | undefined, depth: number): MappedText {
+/**
+ * `\input` files in place of their uses, and local packages (each read once,
+ * as LaTeX loads a package once) right after the command that loads them.
+ */
+function expandInputs(text: string, offset: number, files: BeamerProjectFiles | undefined, depth: number, packages: Set<string>): MappedText {
   const owner = (span: Span) => ({ from: span.from + offset, to: span.to + offset });
   const parts: MappedText[] = [];
   let cursor = 0;
-  for (const use of findBeamerInputUses(text)) {
-    const file = depth < INPUT_DEPTH ? readBeamerInputFile(files, use.name) : null;
-    if (!file) continue;
-    parts.push(createIdentityMappedText(text.slice(cursor, use.span.from), offset + cursor));
-    // Lines of the file end like TeX's: a trailing end of line is a space.
-    const inner = expandInputs(file.text.replace(/\n$/u, ""), 0, files, depth + 1);
-    parts.push(depth === 0 ? ownMapped(inner, owner(use.span)) : inner, createGeneratedMappedText("\n", "input file", owner(use.span)));
+  const uses = [
+    ...findBeamerInputUses(text).map(use => ({ span: use.span, input: use.name, packages: [] as string[] })),
+    ...findBeamerPackageUses(text).map(use => ({ span: use.span, input: null, packages: use.names })),
+  ].sort((left, right) => left.span.from - right.span.from);
+  for (const use of uses) {
+    if (depth >= INPUT_DEPTH) break;
+    if (use.input !== null) {
+      const file = readBeamerInputFile(files, use.input);
+      if (!file) continue;
+      parts.push(createIdentityMappedText(text.slice(cursor, use.span.from), offset + cursor));
+      // Lines of the file end like TeX's: a trailing end of line is a space.
+      const inner = expandInputs(file.text.replace(/\n$/u, ""), 0, files, depth + 1, packages);
+      parts.push(depth === 0 ? ownMapped(inner, owner(use.span)) : inner, createGeneratedMappedText("\n", "input file", owner(use.span)));
+      cursor = use.span.to;
+      continue;
+    }
+    const read = use.packages.filter(name => !packages.has(name)).flatMap(name => {
+      const file = readBeamerLocalPackage(files, name);
+      return file ? [file] : [];
+    });
+    if (read.length === 0) continue;
+    parts.push(createIdentityMappedText(text.slice(cursor, use.span.to), offset + cursor));
+    for (const file of read) {
+      packages.add(file.file.replace(/\.sty$/u, ""));
+      const inner = expandInputs(`\n${file.text.replace(/\n$/u, "")}`, 0, files, depth + 1, packages);
+      parts.push(depth === 0 ? ownMapped(inner, owner(use.span)) : inner, createGeneratedMappedText("\n", "package file", owner(use.span)));
+    }
     cursor = use.span.to;
   }
   parts.push(createIdentityMappedText(text.slice(cursor), offset + cursor));

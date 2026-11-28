@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ComputeRequest } from "../../packages/app/src/compute.js";
 import { applyEditAction } from "../../packages/core/src/edit/actions.js";
-import { coldCompute, compareResponses, longDeck, longFigure } from "./compute-fuzz.js";
+import { coldCompute, compareResponses, longDeck, longFigure, runOps } from "./compute-fuzz.js";
 import { freshComputeModule } from "./compute-instances.js";
 import { fragment } from "../fragment-helpers.js";
 
@@ -249,6 +249,71 @@ describe("exact deck parses", () => {
     expect(paused.snapshot.deck?.exactParse).toBe(true);
     expect(compareResponses(await coldCompute(request("d", broken, 1)), paused)).toEqual([]);
   });
+
+  it("places a drawing layer still to come against the project files as they now are", async () => {
+    // The layer's place is chosen by rendering the frame with and without it.
+    // After an \input file changed, the frame without it came from the deck
+    // session prepared with the old file, so every place seemed to move text.
+    const block = (text: string) => String.raw`\begin{block}{Methods}
+${text}
+\end{block}
+`;
+    const deck = { label: "input block", source: String.raw`\documentclass{beamer}
+\usepackage{tikz}
+\begin{document}
+\begin{frame}[t]
+\begin{columns}[t]
+\begin{column}{.45\textwidth}
+\input{fzregression-block}
+\end{column}
+\end{columns}
+\end{frame}
+\end{document}
+`, files: { "fzregression-block.tex": block("Alpha.") } };
+    const result = await runOps([deck], [
+      { kind: "layer", doc: 0, root: "frame:0:overlay:0" },
+      { kind: "projectFileChanged", doc: 0, name: "fzregression-block.tex", text: block("Alpha and Omega, now long enough to fill a second line and then a third line of the block.") }
+    ]);
+    expect(result.failure?.differences ?? []).toEqual([]);
+    expect(result.reach["project-file:changed"]).toBe(1);
+  }, 60_000);
+
+  it("lays out inline blocks and columns from the preparation's own parse under a text-edit mask", async () => {
+    // Inline flow, ambient text and block colours read the shared index of
+    // the frame's text: after a broken \end{columns} that index is an
+    // incremental parse that depends on what was rendered before, and it
+    // ignores the mask. A pause then reparsed exactly but kept those pages.
+    const source = String.raw`\documentclass{beamer}
+\usepackage{tikz}
+\newcommand{\separatorcolumn}{\begin{column}{.02\textwidth}\end{column}}
+\begin{document}
+\begin{frame}[t]
+\begin{columns}[t]
+\separatorcolumn
+\begin{column}{.45\textwidth}
+\input{fzmask-block}
+\begin{exampleblock}{Results}
+\begin{columns}[onlytextwidth,T]\begin{column}{0.32\textwidth}\raggedleft Alpha is feasible.\end{column}\begin{column}{0.62\textwidth}Neighbor\end{column}\end{columns}
+\end{exampleblock}
+\end{column}
+\separatorcolumn
+\begin{column}{.45\textwidth}
+\begin{block}{Background}Text\end{block}
+\end{column}
+\separatorcolumn
+\end{columns}
+\end{frame}
+\end{document}
+`;
+    const broken = source.indexOf("\\end{columns}\n\\end{exampleblock}") + "\\end{co".length;
+    const inner = source.indexOf("\\begin{column}{0.32") + 6;
+    const deck = { label: "masked inline columns", source, files: { "fzmask-block.tex": "\\begin{block}{Methods}\nAlpha.\n\\end{block}\n" } };
+    const result = await runOps([deck], [
+      { kind: "edit", doc: 0, edit: { from: broken, to: broken, insert: "^" }, origin: "source-editor", changedSourceIds: null, drag: false, render: true, note: "source typing" },
+      { kind: "mask", doc: 0, span: { from: inner, to: inner + 12 } }
+    ]);
+    expect(result.failure?.differences ?? []).toEqual([]);
+  }, 60_000);
 
   it("keeps the rendered pages when the fresh parse has the same structure", async () => {
     const warm = await freshComputeModule();

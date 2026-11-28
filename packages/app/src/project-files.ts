@@ -1,7 +1,8 @@
 import "./harfbuzz-loader";
 import {
-  beamerFontFileRequests, beamerInputFileRequests, beamerThemeFileName, buildRuntimeTexFont, collectBeamerProjectFiles, createBeamerProjectFiles,
-  loadRuntimeHarfBuzz, registerRuntimeTexFont, registerRuntimeTexFontTransfer, scanBeamerDocument,
+  LATEXMK_RC_FILE_NAMES, beamerDocumentLoadsLocalPackages, beamerFontFileRequests, beamerInputFileRequests, beamerPackageFileRequests, beamerThemeFileName,
+  buildRuntimeTexFont, collectBeamerProjectFiles, createBeamerProjectFiles, latexmkTexInputs, loadRuntimeHarfBuzz, registerRuntimeTexFont,
+  registerRuntimeTexFontTransfer, scanBeamerDocument, texSearchFolders,
   type BeamerProjectFiles, type RuntimeTexFontData, type RuntimeTexFontTransfer,
 } from "@tikz-editor/core/beamer";
 import { runtimeTexFontFileId } from "@tikz-editor/core/text/tex/fonts/runtime-registry";
@@ -38,31 +39,102 @@ const NONE: PreparedProjectFiles = { files: undefined, entries: [], fonts: [], f
 
 /** Whether a document may load project files at all; callers skip the asynchronous step otherwise. */
 export function documentUsesProjectFiles(source: string): boolean {
-  return THEME_USE.test(source) || FONTSPEC.test(source) || INPUT_USE.test(source);
+  return THEME_USE.test(source) || FONTSPEC.test(source) || INPUT_USE.test(source) || beamerDocumentLoadsLocalPackages(source);
 }
 
 export const NO_PROJECT_FILES = NONE;
+
+/** The document folder's search path: folder prefixes ("" is the folder itself) in TeX's order, and the rc files looked for. */
+export type TexSearchPath = { readonly prefixes: readonly string[]; readonly dependencies: readonly string[] };
+
+export const DOCUMENT_FOLDER_ONLY: TexSearchPath = { prefixes: [""], dependencies: [] };
+
+// Expanded `dir//` folders by rc file path and text; the listing is not watched.
+const searchPathCache = new Map<string, readonly string[]>();
+
+/**
+ * The folders TeX searches for the document's files when it is built with
+ * latexmk (which Overleaf runs): TEXINPUTS from the `.latexmkrc` or
+ * `latexmkrc` in the document's folder. kpathsea's `dir//` searches the
+ * folder's subfolders too, as deep as `listDirectories` lists them.
+ */
+export async function prepareTexSearchPath(params: {
+  readonly resolvePath: (name: string) => string | null;
+  readonly readLocalAsset: ((path: string) => Promise<LocalAssetReadResult>) | undefined;
+  readonly listDirectories?: ((directory: string) => Promise<readonly string[]>) | undefined;
+}): Promise<TexSearchPath> {
+  const { readLocalAsset } = params;
+  if (!readLocalAsset) return DOCUMENT_FOLDER_ONLY;
+  const dependencies: string[] = [];
+  let rc: { path: string; text: string } | null = null;
+  for (const name of LATEXMK_RC_FILE_NAMES) {
+    const path = params.resolvePath(name);
+    if (path === null) continue;
+    dependencies.push(path);
+    const text = await readCachedText(path, readLocalAsset);
+    if (text !== null) { rc = { path, text }; break; }
+  }
+  const components = rc ? latexmkTexInputs(rc.text) : null;
+  if (!rc || !components) return { prefixes: [""], dependencies };
+  const key = `${rc.path}\u0000${rc.text}`;
+  const cached = searchPathCache.get(key);
+  if (cached) return { prefixes: cached, dependencies };
+  const prefixes: string[] = [];
+  for (const folder of texSearchFolders(components)) {
+    prefixes.push(folder.path);
+    if (!folder.recursive || !params.listDirectories) continue;
+    const directory = params.resolvePath(folder.path === "" ? "." : folder.path);
+    if (directory === null) continue;
+    const below = await params.listDirectories(directory).catch(() => []);
+    prefixes.push(...[...below].sort().map(sub => `${folder.path}${sub.replace(/[\\/]+$/u, "")}/`));
+  }
+  const unique = [...new Set(prefixes)];
+  searchPathCache.set(key, unique);
+  return { prefixes: unique, dependencies };
+}
+
+async function readCachedText(path: string, readLocalAsset: (path: string) => Promise<LocalAssetReadResult>): Promise<string | null> {
+  if (textCache.has(path)) return textCache.get(path) ?? null;
+  const result = await readLocalAsset(path);
+  const text = result.status === "ok" ? decodeUtf8Base64(result.bytesBase64) : null;
+  textCache.set(path, text);
+  return text;
+}
+
+/** Names kpathsea does not search along the path: absolute ones and those starting with `./` or `../`. */
+function searchesPath(name: string): boolean {
+  return !/^(?:\/|[A-Za-z]:[\\/]|\.\.?[\\/])/u.test(name);
+}
+
+/** The file names to try for a TeX name, in the search path's order. */
+function searchCandidates(name: string, prefixes: readonly string[]): string[] {
+  return searchesPath(name) ? prefixes.map(prefix => `${prefix}${name}`) : [name];
+}
 
 export async function prepareBeamerProjectFiles(params: {
   readonly source: string;
   readonly resolvePath: (name: string) => string | null;
   readonly readLocalAsset: ((path: string) => Promise<LocalAssetReadResult>) | undefined;
   readonly findFont?: ((names: readonly string[], byFileName: boolean) => Promise<string | null>) | undefined;
+  /** Folder prefixes TeX searches, from `prepareTexSearchPath`; the document's folder alone by default. */
+  readonly searchPrefixes?: readonly string[];
 }): Promise<PreparedProjectFiles> {
   const { readLocalAsset } = params;
-  if (!readLocalAsset || (!THEME_USE.test(params.source) && !FONTSPEC.test(params.source) && !INPUT_USE.test(params.source))) return NONE;
+  if (!readLocalAsset || !documentUsesProjectFiles(params.source)) return NONE;
   const dependencies = new Set<string>();
+  const prefixes = params.searchPrefixes ?? [""];
   const read = async (name: string): Promise<string | null> => {
-    const path = params.resolvePath(name);
-    if (path === null) return null;
-    dependencies.add(path);
-    if (textCache.has(path)) return textCache.get(path) ?? null;
-    const result = await readLocalAsset(path);
-    const text = result.status === "ok" ? decodeUtf8Base64(result.bytesBase64) : null;
-    textCache.set(path, text);
-    return text;
+    for (const candidate of searchCandidates(name, prefixes)) {
+      const path = params.resolvePath(candidate);
+      if (path === null) continue;
+      dependencies.add(path);
+      const text = await readCachedText(path, readLocalAsset);
+      if (text !== null) return text;
+    }
+    return null;
   };
-  const collected = THEME_USE.test(params.source) || INPUT_USE.test(params.source) ? await collectBeamerProjectFiles(params.source, read) : new Map<string, string>();
+  const collected = THEME_USE.test(params.source) || INPUT_USE.test(params.source) || beamerDocumentLoadsLocalPackages(params.source)
+    ? await collectBeamerProjectFiles(params.source, read) : new Map<string, string>();
   const entries = [...collected].sort(([left], [right]) => left.localeCompare(right));
   const fonts = await loadProjectFonts(params, collected, readLocalAsset, dependencies);
   if (collected.size === 0 && fonts.names.size === 0) return dependencies.size === 0 ? NONE : { ...NONE, dependencies: [...dependencies] };
@@ -145,13 +217,17 @@ export function beamerProjectFilesCacheKey(entries: readonly (readonly [string, 
  * themes, `\input` files, fonts) is known once they are read, from the
  * preparation's `dependencies`.
  */
-export function beamerProjectFileWatchPaths(source: string, resolvePath: (name: string) => string | null): string[] {
-  if (!THEME_USE.test(source) && !FONTSPEC.test(source) && !INPUT_USE.test(source)) return [];
+export function beamerProjectFileWatchPaths(source: string, resolvePath: (name: string) => string | null, searchPrefixes: readonly string[] = [""]): string[] {
+  if (!documentUsesProjectFiles(source)) return [];
   const names = scanBeamerDocument(source).preamble.themes.flatMap(use => use.name.value.split(",")
     .map(name => name.trim()).filter(name => /^[A-Za-z0-9_-]+$/u.test(name))
     .map(name => beamerThemeFileName(use.kind, name)));
   names.push(...beamerInputFileRequests(source).flat());
-  return [...new Set([...new Set(names)].flatMap(name => resolvePath(name) ?? []))];
+  if (beamerDocumentLoadsLocalPackages(source)) {
+    const end = source.search(/\\begin\s*\{document\}/u);
+    names.push(...beamerPackageFileRequests(end < 0 ? source : source.slice(0, end)).flat());
+  }
+  return [...new Set([...new Set(names)].flatMap(name => searchCandidates(name, searchPrefixes).flatMap(candidate => resolvePath(candidate) ?? [])))];
 }
 
 export function invalidateProjectFilePath(path: string): void {

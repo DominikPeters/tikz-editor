@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { coldCompute, compareResponses, describeFailure, generateOps, longDeck, longFigure, runOps, shrinkOps, type FuzzDocument, type FuzzOp, type FuzzReach } from "./compute-fuzz.js";
+import { coldCompute, compareResponses, describeFailure, generateOps, longDeck, longFigure, posterFuzzDocument, runOps, shrinkOps, type FuzzDocument, type FuzzOp, type FuzzReach } from "./compute-fuzz.js";
 import type { EditHandle } from "../../packages/core/src/semantic/types.js";
 import { worldPoint } from "../../packages/core/src/coords/points.js";
 import { pt } from "../../packages/core/src/coords/scalars.js";
@@ -14,6 +14,8 @@ const STEPS = Number(process.env.COMPUTE_FUZZ_STEPS ?? 24);
 const SEED = Number(process.env.COMPUTE_FUZZ_SEED ?? 1);
 
 const fixture = (path: string): FuzzDocument => ({ label: path, source: readFileSync(`test/fixtures/${path}`, "utf8") });
+
+const POSTERS = [posterFuzzDocument(20261127, 6), posterFuzzDocument(20261127, 3)];
 
 const DOCUMENT_SETS: FuzzDocument[][] = [
   [fixture("differential/node-graph.tex")],
@@ -28,7 +30,9 @@ const DOCUMENT_SETS: FuzzDocument[][] = [
   [fixture("beamer/overlay_conformance_beamer.tex")],
   [longDeck(fixture("differential/mixed-deck.tex"), 25)],
   [longDeck(fixture("beamer/overlay-pictures-fidelity/drawing-layer-tikzlayer.tex"), 12)],
-  [longFigure(fixture("differential/node-graph.tex"), 12)]
+  [longFigure(fixture("differential/node-graph.tex"), 12)],
+  // Posters with project files: a local theme and its colour theme, an \input block, an SVG logo.
+  POSTERS
 ];
 
 // Shortcuts the default budget must reach; without them a clean run means little.
@@ -80,6 +84,23 @@ describe("compute differential fuzzing", () => {
         ? { ...handle, curveEdit: { ...handle.curveEdit, operationItemId: "wrong-operation" } } : handle)
     ]) expect(compareResponses(expected, actual).length).toBeGreaterThan(0);
   });
+
+  it("matches a cold render after project files change under an open poster", async () => {
+    const reach: FuzzReach = {};
+    for (let index = 0; index < 2; index += 1) {
+      const seed = SEED * 1000 + 500 + index;
+      const ops = await generateOps(POSTERS, seed, STEPS);
+      const result = await runOps(POSTERS, ops);
+      for (const [key, value] of Object.entries(result.reach)) reach[key] = (reach[key] ?? 0) + value;
+      if (result.failure) {
+        const shrunk = await shrinkOps(POSTERS, ops);
+        throw new Error(describeFailure(POSTERS, seed, shrunk.ops, shrunk.failure));
+      }
+    }
+    if (process.env.COMPUTE_FUZZ_VERBOSE) console.log(reach);
+    expect(reach["project-file:changed"] ?? 0, "the fuzzer changed no project file").toBeGreaterThan(0);
+    expect(reach["graphics:resolved"] ?? 0, "the posters drew no image").toBeGreaterThan(0);
+  }, 600_000);
 
   it("matches a cold render after every request the app would send", async () => {
     const reach: FuzzReach = {};

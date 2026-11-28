@@ -52,7 +52,7 @@ export type PreparedBlock = {
   packageBox?: { plan: TcolorboxPlan; geometry: TcolorboxGeometry };
   /** A block laid out from the theme's `block begin` and `block end` templates. */
   interpreted?: {
-    fills: readonly { x: number; y: number; width: number; height: number; color: string }[];
+    fills: readonly { x: number; y: number; width: number; height: number; color: string; radius?: number }[];
     bodyX: number;
     bodyWidth: number;
     titleColor: string;

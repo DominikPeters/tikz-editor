@@ -78,7 +78,8 @@ describe("active App asset watch ownership", () => {
     expect(active.watched()).toEqual(["/tmp/app-watch-save-as/new/active.svg"]);
     await act(async () => useEditorStore.getState().dispatch({ type: "CODE_EDITED", source: source.replace("active.svg", "next") }));
     // Watch every supported graphics.sty candidate, including uppercase names.
-    expect(active.watched()).toEqual(["JPEG", "JPG", "PDF", "PNG", "jpeg", "jpg", "pdf", "png", "svg"].map((extension) => `/tmp/app-watch-save-as/new/next.${extension}`));
+    // The last candidate is epstopdf's output for next.eps.
+    expect(active.watched()).toEqual(["-eps-converted-to.pdf", ".JPEG", ".JPG", ".PDF", ".PNG", ".jpeg", ".jpg", ".pdf", ".png", ".svg"].map((suffix) => `/tmp/app-watch-save-as/new/next${suffix}`));
     await act(async () => useEditorStore.getState().dispatch({ type: "CODE_EDITED", source: plain }));
     expect(active.watched()).toEqual([]);
   });

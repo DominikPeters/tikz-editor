@@ -6783,7 +6783,7 @@ function resolveMathSymbolParts(
 }
 
 /** A new math version supplies both glyphs and the font parameters used by the box. */
-function boldMathVersion(profile: TexMathFontProfile, baseAtPt: TexLength): TexMathFontProfile {
+export function boldMathVersion(profile: TexMathFontProfile, baseAtPt: TexLength): TexMathFontProfile {
   return {
     ...profile,
     resolveMathFont: request => resolveBoldMathFont(profile, request.family, request.style,

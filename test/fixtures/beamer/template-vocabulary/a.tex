@@ -1,0 +1,70 @@
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=60,height=40,scale=1.0]{beamerposter}
+\setbeamercolor{headline}{fg=white,bg=blue!50!black}
+\setbeamercolor{title in headline}{fg=yellow}
+\setbeamercolor{author in headline}{fg=white}
+\setbeamercolor{footline}{fg=black,bg=gray!20}
+\setbeamercolor{block title}{fg=white,bg=red!70!black}
+\setbeamercolor{block body}{fg=black,bg=red!10}
+\makeatletter
+\def\probe@footerleft{Left foot}
+\setbeamertemplate{headline}{
+  \leavevmode
+  \begin{beamercolorbox}[wd=\paperwidth]{headline}
+    \vspace{2ex}\\
+    \begin{columns}[T]
+      \begin{column}{.05\paperwidth}
+      \end{column}
+      \begin{column}{.7\paperwidth}
+        \vskip2ex
+        \raggedleft
+        \usebeamercolor{title in headline}{\color{fg}\textbf{\LARGE{\inserttitle}}\\[1ex]}
+        \usebeamercolor{author in headline}{\color{fg}\large{\insertauthor}\\[1ex]}
+      \end{column}
+      \begin{column}{.2\paperwidth}
+      \end{column}
+    \end{columns}
+    \vspace{2ex}
+  \end{beamercolorbox}
+  \begin{beamercolorbox}[wd=\paperwidth]{block title}
+    \rule{0pt}{4pt}
+  \end{beamercolorbox}
+}
+\setbeamertemplate{footline}{
+  \begin{beamercolorbox}[vmode]{footline}
+    \centering
+    \vspace{2ex}
+    \hspace{0.025\paperwidth}
+    \@ifundefined{probe@footerleft}{}{\probe@footerleft}
+    \hfill
+    \@ifundefined{probe@footerright}{Nothing right}{\probe@footerright}
+    \hspace{0.025\paperwidth}
+    \vspace{1.75ex}
+  \end{beamercolorbox}
+}
+\setbeamertemplate{block begin}{
+  \vskip.75ex
+  \begin{beamercolorbox}[leftskip=1cm,colsep*=.75ex]{block title}%
+    \usebeamerfont*{block title}\insertblocktitle
+  \end{beamercolorbox}%
+  {\ifbeamercolorempty[bg]{block body}{}{\nointerlineskip\vskip-0.5pt}}%
+  \usebeamerfont{block body}%
+  \begin{beamercolorbox}[colsep*=.75ex,sep=.75ex,vmode]{block body}%
+    \ifbeamercolorempty[bg]{block body}{\vskip-.25ex}{\vskip-.75ex}\vbox{}%
+}
+\setbeamertemplate{block end}{
+  \end{beamercolorbox}\vskip\smallskipamount
+}
+\makeatother
+\title{A probe title with several words \vspace{0.3cm}\\ and a second line}
+\author{Ann Author \and Bob Builder}
+\begin{document}
+\begin{frame}[t]
+\begin{block}{First block}
+One short body paragraph for the probe.
+\end{block}
+\begin{block}{Second block}
+A body with enough words to wrap over more than one line so that the extent matters for the next block below it.
+\end{block}
+\end{frame}
+\end{document}

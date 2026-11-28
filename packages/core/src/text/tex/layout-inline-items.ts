@@ -17,6 +17,8 @@ import type {
 import type { ResolvedTexFont, TexMetricProvider } from "./fonts/types.js";
 import {
   defaultTexMathFontProfile,
+  luaLatexDefaultMathFontProfile,
+  texTextScriptMetrics,
   type TexMathFontFamily,
   type TexMathFontProfile,
 } from "./math/font-profile.js";
@@ -50,6 +52,8 @@ import {
   type TexSpaceGlueProfile,
 } from "./ir.js";
 import { roundTexPt } from "./fonts/units.js";
+/** Plain TeX and LaTeX set `\\scriptspace` to 0.5pt. */
+const TEX_SCRIPT_SPACE_PT = 0.5;
 import {
   offsetTexHBoxLocalX,
   texHBoxLocalX,
@@ -327,8 +331,12 @@ export interface TexMathDisplayAlignment {
 }
 
 export interface TexMathBoxProvider {
+  /** The math fonts the boxes use; text super/subscripts read their shifts from it. */
+  readonly fontProfile?: TexMathFontProfile;
   readonly getInlineMathBox: (params: {
     readonly atPt?: TexLength;
+    /** `\boldmath` in force: the bold math version. */
+    readonly mathVersion?: "bold";
     readonly source: string;
     readonly content: string;
     readonly delimiter: "dollar" | "paren";
@@ -669,6 +677,7 @@ export function simpleTexSegmentToLayoutItems(
     if (token.kind === "math") {
       const box = mathBoxProvider?.getInlineMathBox({
         atPt: token.fontState.sizePt ?? atPt,
+        ...(token.fontState.mathVersion !== undefined ? { mathVersion: token.fontState.mathVersion } : {}),
         source: token.text,
         content: token.content ?? "",
         delimiter: token.delimiter ?? "dollar",
@@ -850,6 +859,7 @@ export function simpleTexSegmentToLayoutItems(
         ...(token.boxDepth !== undefined ? { boxDepth: token.boxDepth } : {}),
         fontState: token.fontState,
         ...(token.childFontScale !== undefined ? { childFontScale: token.childFontScale } : {}),
+        ...(token.script !== undefined ? { script: token.script } : {}),
         atPt,
         metricProvider,
         spaceGlueProfile,
@@ -1762,6 +1772,8 @@ function texRaiseBoxFromInlineNodes(params: {
   readonly boxDepth?: TexLength;
   readonly fontState: SimpleTexFontState;
   readonly childFontScale?: number;
+  /** `\textsuperscript`/`\textsubscript`: replaces `childFontScale` and adds the script shift to `lift`. */
+  readonly script?: "superscript" | "subscript";
   readonly atPt: TexLength;
   readonly metricProvider: TexMetricProvider;
   readonly spaceGlueProfile: TexSpaceGlueProfile;
@@ -1772,12 +1784,19 @@ function texRaiseBoxFromInlineNodes(params: {
   readonly listProfile?: TexListLayoutProfile;
   readonly tabularProfile?: TexTabularLayoutProfile;
 }): TexMathBox | null {
-  const childFontState = params.childFontScale === undefined
+  const surroundingSizePt = params.fontState.sizePt ?? params.atPt;
+  // latex.ltx \@textsuperscript: \sbox0{\fontsize\sf@size...}, raised by
+  // max(\Umathsupshiftup, \dp0+\Umathsupbottommin), then \nobreak\hskip\scriptspace.
+  const scriptMetrics = params.script === undefined ? null
+    : texTextScriptMetrics(params.mathBoxProvider?.fontProfile ?? luaLatexDefaultMathFontProfile, texLength(surroundingSizePt));
+  const childFontState = scriptMetrics
+    ? { ...params.fontState, sizePt: texLength(roundTexPt(scriptMetrics.scriptSizePt)) }
+    : params.childFontScale === undefined
     ? params.fontState
     : {
         ...params.fontState,
         sizePt: texLength(roundTexPt(
-          (params.fontState.sizePt ?? params.atPt) * params.childFontScale
+          surroundingSizePt * params.childFontScale
         )),
       };
   const innerItems = simpleTexInlineTokensToLayoutItems({
@@ -1804,7 +1823,13 @@ function texRaiseBoxFromInlineNodes(params: {
   if (!body) {
     return null;
   }
-  const lift = roundTexPt(params.lift);
+  const scriptShift = !scriptMetrics ? 0
+    : params.script === "superscript"
+      ? Math.max(scriptMetrics.supShiftUp, body.depth + scriptMetrics.supBottomMin)
+      : -Math.max(scriptMetrics.subShiftDown, body.height - scriptMetrics.subTopMax);
+  const lift = roundTexPt(params.lift + scriptShift);
+  // \scriptspace (0.5pt) follows the script, unbreakably.
+  const width = texLength(roundTexPt(body.width + (scriptMetrics ? TEX_SCRIPT_SPACE_PT : 0)));
   const naturalHeight = texLength(roundTexPt(Math.max(0, body.height + lift)));
   const naturalDepth = texLength(roundTexPt(Math.max(0, body.depth - lift)));
   const height = texLength(roundTexPt(params.boxHeight ?? naturalHeight));
@@ -1813,7 +1838,7 @@ function texRaiseBoxFromInlineNodes(params: {
   const hlist: TexMathHList = {
     kind: "math-hlist",
     style: "text",
-    width: body.width,
+    width,
     height,
     depth,
     sourceSpan,
@@ -1840,7 +1865,7 @@ function texRaiseBoxFromInlineNodes(params: {
     sourceEnd: params.sourceEnd,
     contentStart: params.contentStart,
     contentEnd: params.contentEnd,
-    width: body.width,
+    width,
     height,
     depth,
     caretStops: texMBoxCaretStops(
@@ -1848,13 +1873,13 @@ function texRaiseBoxFromInlineNodes(params: {
       params.sourceEnd,
       params.contentStart,
       params.contentEnd,
-      body.width
+      width
     ),
     constructRanges: [{
       sourceStart: params.sourceStart,
       sourceEnd: params.sourceEnd,
       xStart: texHBoxX(0),
-      xEnd: texHBoxX(body.width),
+      xEnd: texHBoxX(width),
     }],
     hlist,
     fontProfile: texMBoxFontProfile(params.metricProvider, params.textFontProfile),
@@ -2058,6 +2083,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
     if (token.kind === "math") {
       const box = params.mathBoxProvider?.getInlineMathBox({
         atPt: token.fontState.sizePt ?? params.atPt,
+        ...(token.fontState.mathVersion !== undefined ? { mathVersion: token.fontState.mathVersion } : {}),
         source: token.text,
         content: token.content ?? "",
         delimiter: token.delimiter ?? "dollar",
@@ -2229,6 +2255,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
         ...(token.boxDepth !== undefined ? { boxDepth: token.boxDepth } : {}),
         fontState: token.fontState,
         ...(token.childFontScale !== undefined ? { childFontScale: token.childFontScale } : {}),
+        ...(token.script !== undefined ? { script: token.script } : {}),
         atPt: params.atPt,
         metricProvider: params.metricProvider,
         spaceGlueProfile: params.spaceGlueProfile,

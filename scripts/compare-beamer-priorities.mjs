@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compareBeamerFrame, loadCoreRenderer, rasterizePdfPage, rasterizeSvg } from "./compare-beamer-frame.mjs";
+import { comparatorProjectFiles, compareBeamerFrame, loadCoreRenderer, rasterizePdfPage, rasterizeSvg } from "./compare-beamer-frame.mjs";
 import { buildNativeBeamerPageTrace } from "./lib/beamer-frame-compare.mjs";
 import { corpusGraphicsResolver } from "./lib/beamer-corpus.mjs";
 import { priorityManifestFailures, priorityFidelityFailures, priorityOracleFailures, unsupportedCodeFailures } from "./lib/beamer-priority-contracts.mjs";
@@ -142,7 +142,9 @@ async function main(argv) {
     const inputPath = join(fixtureRoot, fixture.file);
     if (!documents.has(inputPath)) {
       const source = readFileSync(inputPath, "utf8");
-      documents.set(inputPath, { source, prepared: core.prepareBeamerDocument(source) });
+      // Local themes and `\input` files beside the case (poster fuzz cases), as TeX finds them.
+      const projectFiles = await comparatorProjectFiles(core, source, dirname(inputPath));
+      documents.set(inputPath, { source, prepared: core.prepareBeamerDocument(source, projectFiles ? { projectFiles } : {}) });
     }
     const { source, prepared } = documents.get(inputPath);
     const result = { id: fixture.id, kind, fixture, status: "passed", failures: [], snapshots: [] };

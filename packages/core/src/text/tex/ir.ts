@@ -95,6 +95,8 @@ export const SIMPLE_TEX_FONT_DECLARATION_NAMES = [
   "sc",
   "tt",
   "em",
+  "boldmath",
+  "unboldmath",
 ] as const;
 export type SimpleTexFontDeclarationName = (typeof SIMPLE_TEX_FONT_DECLARATION_NAMES)[number];
 export type SimpleTexQuoteEnvironmentName = "quote" | "quotation";
@@ -157,6 +159,8 @@ export interface SimpleTexFontState {
   /** CSS color normalized from the xcolor spelling in the source. */
   readonly color?: string;
   readonly tabularRegisters?: TexTabularRegisters;
+  /** `\boldmath` (`\mathversion{bold}`): math in the group uses the bold version. */
+  readonly mathVersion?: "bold";
 }
 
 interface SimpleTexSourceRange {
@@ -408,10 +412,15 @@ export interface SimpleTexRaiseBoxNode extends SimpleTexSourceRange {
   readonly kind: "raisebox";
   readonly text: string;
   readonly lift: TexHBoxOffsetY;
-  /** Lift relative to the surrounding text size, used by text super/subscripts. */
+  /** Lift relative to the surrounding text size. */
   readonly relativeLiftEm?: number;
   /** Child font scale relative to the surrounding text size. */
   readonly childFontScale?: number;
+  /**
+   * `\textsuperscript`/`\textsubscript`: the content is set at `\sf@size`
+   * and shifted by the text-style math parameters (latex.ltx).
+   */
+  readonly script?: "superscript" | "subscript";
   readonly boxHeight?: TexLength;
   readonly boxDepth?: TexLength;
   readonly content: string;
@@ -640,6 +649,7 @@ export interface SimpleTexToken {
   readonly lift?: TexHBoxOffsetY;
   readonly relativeLiftEm?: number;
   readonly childFontScale?: number;
+  readonly script?: "superscript" | "subscript";
   readonly boxHeight?: TexLength;
   readonly boxDepth?: TexLength;
   readonly lineLeading?: string;
@@ -1834,7 +1844,8 @@ function scanSimpleTexIrNodes(
           sourceStart,
           sourceEnd: sourceOffset + paragraphCommand.end,
         });
-        index = paragraphCommand.end;
+        // A control word: the spaces after it are skipped, as after font declarations.
+        index = skipSimpleTexControlWordSpaces(text, paragraphCommand.end);
         continue;
       }
       const relaxEnd = scanSimpleTexControlWord(text, index, "relax");
@@ -2460,9 +2471,9 @@ function scanSimpleTexProseControl(
     };
   }
 
-  for (const [name, relativeLiftEm] of [
-    ["textsuperscript", 0.45],
-    ["textsubscript", -0.2],
+  for (const [name, script] of [
+    ["textsuperscript", "superscript"],
+    ["textsubscript", "subscript"],
   ] as const) {
     const commandEnd = scanSimpleTexControlWord(text, start, name);
     if (commandEnd === null) {
@@ -2487,8 +2498,7 @@ function scanSimpleTexProseControl(
         kind: "raisebox",
         text: text.slice(start, groupEnd),
         lift: texHBoxOffsetY(0),
-        relativeLiftEm,
-        childFontScale: 0.7,
+        script,
         sourceStart,
         sourceEnd: sourceOffset + groupEnd,
         content: text.slice(contentStart, contentEnd),
@@ -3398,6 +3408,7 @@ function scanSimpleTexHorizontalSkip(
       end,
     };
   }
+  if (command.name === "hskip" || command.name === "kern") return scanSimpleTexPrimitiveSkip(text, start, commandEnd, sourceOffset, command.name);
   if (command.name !== "hspace") return null;
   let cursor = commandEnd;
   const star = text[cursor] === "*";
@@ -3424,6 +3435,40 @@ function scanSimpleTexHorizontalSkip(
   return {
     node: { kind: "hskip", text: text.slice(start, groupEnd), width, ...(star ? { star: true as const } : {}), sourceStart, sourceEnd: sourceOffset + groupEnd },
     end: groupEnd,
+  };
+}
+
+const TEX_PRIMITIVE_DIMEN = String.raw`[+-]?\s*(?:\d+(?:[.,]\d*)?|[.,]\d+)\s*(?:true\s*)?(?:pt|bp|cm|mm|in|pc|dd|cc|sp|em|ex)`;
+const TEX_PRIMITIVE_SKIP = new RegExp(String.raw`^\s*(${TEX_PRIMITIVE_DIMEN})(?:\s*plus\s*(?:([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+))\s*(fil{1,3})|${TEX_PRIMITIVE_DIMEN}))?(?:\s*minus\s*${TEX_PRIMITIVE_DIMEN})?(?:\s|(?![A-Za-z]))`, "u");
+
+/**
+ * The primitives `\hskip <glue>` and `\kern <dimen>` with a literal
+ * dimension. Finite stretch and shrink are read and dropped (the line
+ * breaker sees the natural width); `plus <n>fil` is infinite stretch.
+ */
+function scanSimpleTexPrimitiveSkip(
+  text: string,
+  start: number,
+  commandEnd: number,
+  sourceOffset: number,
+  name: "hskip" | "kern"
+): { node: SimpleTexHorizontalSkipNode; end: number } | null {
+  const match = TEX_PRIMITIVE_SKIP.exec(text.slice(commandEnd));
+  if (!match) return null;
+  if (name === "kern" && /plus|minus/u.test(match[0])) return null;
+  const width = parseTexDimensionExpression((match[1] ?? "").replace(/\s+/gu, "").replace(",", "."));
+  if (!width) return null;
+  // One optional space after the dimension belongs to it (the match ends with it).
+  const end = commandEnd + match[0].length;
+  const order = match[3] === undefined ? undefined : match[3].length - 2;
+  return {
+    node: {
+      kind: "hskip", text: text.slice(start, end), width,
+      ...(name === "kern" ? { kern: true as const } : {}),
+      ...(order === 1 || order === 2 || order === 3 ? { infiniteStretch: { coefficient: Number((match[2] ?? "1").replace(/\s+/gu, "")), order } } : {}),
+      sourceStart: sourceOffset + start, sourceEnd: sourceOffset + end,
+    },
+    end,
   };
 }
 
@@ -6358,6 +6403,7 @@ export function simpleTexInlineNodesToTokens(
         lift: node.lift,
         ...(node.relativeLiftEm !== undefined ? { relativeLiftEm: node.relativeLiftEm } : {}),
         ...(node.childFontScale !== undefined ? { childFontScale: node.childFontScale } : {}),
+        ...(node.script !== undefined ? { script: node.script } : {}),
         ...(node.boxHeight !== undefined ? { boxHeight: node.boxHeight } : {}),
         ...(node.boxDepth !== undefined ? { boxDepth: node.boxDepth } : {}),
         sourceStart: node.sourceStart,
@@ -6601,6 +6647,13 @@ export function simpleTexFontStateForDeclaration(
   }
   if (command === "tt") {
     return { ...defaultSimpleTexFontState, family: "typewriter", ...(current.baselineSkipPt !== undefined ? { baselineSkipPt: current.baselineSkipPt } : {}), ...(current.emphasisStyle !== undefined ? { emphasisStyle: current.emphasisStyle } : {}), ...(current.tabularRegisters !== undefined ? { tabularRegisters: current.tabularRegisters } : {}) };
+  }
+  if (command === "boldmath") {
+    return { ...current, mathVersion: "bold" };
+  }
+  if (command === "unboldmath") {
+    const { mathVersion: _mathVersion, ...rest } = current;
+    return rest;
   }
   if (command === "em") {
     return {

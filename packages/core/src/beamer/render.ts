@@ -1,4 +1,7 @@
 import { createBeamerAmbientBlockTheme } from "./ambient-block-theme.js";
+import { beamerTitleInsertMapped } from "./theme/chrome-metadata.js";
+import { presentationModePreamble } from "./theme/resolve.js";
+import { templateFontUnits } from "./theme/template-machine.js";
 import { beamerItemActionCommitsParagraph } from "./item-actions.js";
 import { projectBeamerInlineFlow, beamerBoxesClearingPendingItemLabels } from "./inline-flow.js";
 import { matchTexSyntaxEnvironments } from "../text/tex/syntax-index.js";
@@ -155,6 +158,7 @@ import {
   TemplateUnsupported,
   type TemplatePaint,
 } from "./theme/index.js";
+import { interpretBodyColorBox, interpretedFillMarkup, isBodyColorBox } from "./body-colorbox.js";
 import { documentWithPresentationTheme, planPresentationThemeSwitch } from "./theme-switch.js";
 import type {
   BeamerFrameChromePlan,
@@ -367,7 +371,10 @@ function createBeamerRenderContext(
   const theme = effective ? { ...resolvedTheme, diagnostics: resolvedTheme.diagnostics.map(diagnostic => ({ ...diagnostic, span: effective.toDocument(diagnostic.span) })) } : resolvedTheme;
   const dateBindings = beamerDateBindings(document, syntaxContext);
   const preambleFont = { ...theme.fonts["normal-text"], ...beamerClassNormalSize(theme) };
-  const scannedLengths = scanBeamerLengthRegisters(preambleDocument, { em: preambleFont.sizePt, ex: fontXHeightPt(preambleFont) }, preambleSyntax);
+  // Lengths are assigned as presentation mode reads the preamble: what \mode skips is not executed.
+  const modePreamble = presentationModePreamble(preambleDocument);
+  const lengthDocument = modePreamble === preambleDocument ? preambleDocument : withBeamerProjectFiles(modePreamble, options.projectFiles);
+  const scannedLengths = scanBeamerLengthRegisters(lengthDocument, { em: preambleFont.sizePt, ex: fontXHeightPt(preambleFont) }, lengthDocument === preambleDocument ? preambleSyntax : undefined);
   const lengths = effective ? { ...scannedLengths, diagnostics: scannedLengths.diagnostics.map(diagnostic => ({ ...diagnostic, span: effective.toDocument(diagnostic.span) })) } : scannedLengths;
   const posterBindings = beamerPosterMacroBindings(scanBeamerPoster(preambleDocument, preambleSyntax));
   const pointMacroBindings = new Map<number, ReadonlyMap<string, MacroBinding>>();
@@ -675,7 +682,8 @@ async function renderBeamerFrameStep(params: {
   diagnostics.push(...includeGraphicsDiagnostics(source, frame.bodySpan));
   const inheritedMacroDeclarations = [...macroBindings.values()].some(binding => /\\(?:newcommand|renewcommand|providecommand|def|let)\b/u.test(binding.kind === "text" ? binding.value : binding.body));
   const references: BeamerReferenceContext = {
-    ambientTextAt: createBeamerAmbientText(source),
+    // The render's own index (masked, from this preparation), not the shared one of the text.
+    ambientTextAt: createBeamerAmbientText(source, { source, syntax: context.syntax }),
     compilationDate: context.compilationDate,
     tocSections: document.sections,
     currentSectionId: frame.sectionId,
@@ -701,7 +709,7 @@ async function renderBeamerFrameStep(params: {
     }),
   };
   references.inlineFlow = [];
-  references.blockThemeAt = createBeamerAmbientBlockTheme(source, offset => references.scopedTheme?.at(offset) ?? theme);
+  references.blockThemeAt = createBeamerAmbientBlockTheme(source, offset => references.scopedTheme?.at(offset) ?? theme, { source, syntax: context.syntax });
   references.frameLayout = { paperHeight: page.page.height, textHeight: page.page.height,
     plain: frame.options?.plain ?? false, metadata };
   const metadataMeasurements: { value: NonNullable<BeamerFrameModel["title"]>; role: BeamerThemeFontRole; width: number }[] = [];
@@ -759,7 +767,7 @@ async function renderBeamerFrameStep(params: {
   for (const request of metadataMeasurements) {
     const { scopedTheme: _scopedTheme, ...headerReferences } = references;
     const font = theme.fonts[request.role];
-    await prepareInlineFlow({ source, frame: { ...frame, bodySpan: request.value.contentSpan },
+    await prepareInlineFlow({ source, syntax: context.syntax, frame: { ...frame, bodySpan: request.value.contentSpan },
       bodyIr: { ...bodyIr, children: [], span: request.value.contentSpan },
       theme: { ...theme, fonts: { ...theme.fonts, "normal-text": font, "block-body": font } },
       references: headerReferences, macroBindings, textWidth: page.textArea.width, paperWidth: page.page.width,
@@ -769,6 +777,7 @@ async function renderBeamerFrameStep(params: {
     });
   }
   if (metadataMeasurements.length) chrome = planChrome();
+  diagnostics.push(...chrome.diagnostics ?? []);
   const extractedPictures = new Set<number>();
   const collectExtracted = (nodes: readonly (BeamerFrameBodyNode | BeamerColumnFlowNode)[]): void => {
     for (const node of nodes) {
@@ -837,7 +846,7 @@ async function renderBeamerFrameStep(params: {
   const bodyModelBuilder = createSvgModelBuilder();
   references.frameLayout = { paperHeight: page.page.height, textHeight: page.page.height - chrome.headlineInset - chrome.bottomInset,
     plain: frame.options?.plain ?? false, metadata };
-  await prepareInlineFlow({ source, frame, bodyIr, theme, references, macroBindings,
+  await prepareInlineFlow({ source, syntax: context.syntax, frame, bodyIr, theme, references, macroBindings,
     textWidth: availableContentBounds.width, paperWidth: page.page.width, leftSidebarWidth: page.frameArea.x,
     overlays: bodyIr.overlays, step, diagnostics,
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}),
@@ -1005,7 +1014,7 @@ async function renderBeamerFrameStep(params: {
         });
       } else if (placement.item.kind === "vertical-space") {
         const item = placement.item;
-        spacing.push({ command: item.node.command, sourceSpan: item.node.span, sizePt: item.height,
+        if (item.node.command !== "vfill") spacing.push({ command: item.node.command, sourceSpan: item.node.span, sizePt: item.height,
           ...(item.relativeUnitPt !== undefined ? { relativeUnitPt: item.relativeUnitPt } : {}),
           bounds: { x: availableContentBounds.x, y: frameBlockTop + placement.contentTop,
             width: availableContentBounds.width, height: item.height } });
@@ -1568,10 +1577,12 @@ async function prepareInlineFlow(params: {
   textWidth: number; paperWidth: number; leftSidebarWidth: number; overlays: BeamerOverlayModel;
   step: number; diagnostics: Diagnostic[]; graphicsResolver?: DocumentGraphicsResolver; work?: BeamerRenderWork;
   resolvePendingLabels?: boolean;
+  /** The preparation's index of `source` (with its text-edit masks); the shared index can be an older incremental parse. */
+  syntax?: TexSyntaxIndex;
 }): Promise<void> {
   params.references.inlineFlowItemLabels ??= new Map();
   params.references.inlineFlowLabelState ??= { revision: 0 };
-  const context = createBeamerSyntaxContext(params.source);
+  const context = params.syntax ? { source: params.source, syntax: params.syntax } : createBeamerSyntaxContext(params.source);
   const extracted = new Set<number>();
   const collect = (nodes: readonly (BeamerFrameBodyNode | BeamerColumnFlowNode)[]) => {
     for (const node of nodes) {
@@ -1711,7 +1722,7 @@ async function prepareFrameFlow(params: {
         ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}),
         colorResolver: beamerAlertColorResolver(nodeTheme),
         paperWidth: params.paperWidth,
-        ...(params.paragraphStyle !== undefined ? { paragraphStyle: params.paragraphStyle } : {}),
+        ...(params.paragraphStyle !== undefined ? { paragraphStyle: result.length === 0 ? params.paragraphStyle : withoutLeadingSkip(params.paragraphStyle) } : {}),
       }));
       if (paragraph) {
         result.push(paragraph);
@@ -2109,8 +2120,9 @@ function prepareFrameParagraph(params: {
     },
   });
   const style = params.paragraphStyle;
+  const skipped = style ? withParagraphSkip(overprintMapped, style.parskipPt, params.node.span) : overprintMapped;
   const paragraph = layoutParagraph({
-    mapped: style ? withParagraphSkip(overprintMapped, style.parskipPt, params.node.span) : overprintMapped,
+    mapped: style?.leadingSkipPt ? concatMappedText([createGeneratedMappedText(`\\hspace*{${style.leadingSkipPt}pt}`, "Beamer block template space", params.node.span), skipped]) : skipped,
     sourceSpan: params.node.span,
     paragraphId: params.node.id,
     role: "body",
@@ -2383,7 +2395,16 @@ function suppressCenteredTikzTopGlueAfterNormalDisplay(
   };
 }
 
-type BlockParagraphStyle = { parskipPt: number; alignment: "left" | "center" | "right"; justify: boolean; listDepth: number; labelPending: boolean };
+type BlockParagraphStyle = {
+  parskipPt: number; alignment: "left" | "center" | "right"; justify: boolean; listDepth: number; labelPending: boolean;
+  /** A block template that leaves its paragraph open with a space: the first paragraph starts with it. */
+  leadingSkipPt?: number;
+};
+
+function withoutLeadingSkip(style: BlockParagraphStyle): BlockParagraphStyle {
+  const { leadingSkipPt: _leadingSkipPt, ...rest } = style;
+  return rest;
+}
 
 async function prepareBlock(params: Parameters<typeof prepareBlockWithTheme>[0]): Promise<PreparedBlock | null> {
   const theme = ambientTextTheme(params.references.blockThemeAt?.(params.node.span.from) ?? params.references.scopedTheme?.at(params.node.span.from) ?? params.theme,
@@ -2408,7 +2429,9 @@ async function prepareBlockWithTheme(params: {
   work?: BeamerRenderWork;
 }): Promise<PreparedBlock | null> {
   if (params.node.kind === "block" && params.node.packageBox === "tcolorbox") return prepareTcolorbox(params);
-  const interpreted = params.node.kind === "block" ? interpretBlockTemplate({
+  const colorBox = params.node.kind === "block" && params.node.packageBox === "beamercolorbox";
+  const interpretBlock = colorBox ? interpretBodyColorBox : interpretBlockTemplate;
+  const interpreted = params.node.kind === "block" ? interpretBlock({ node: params.node, source: params.source,
     theme: params.theme, environment: params.node.environment, metadata: params.references.frameLayout?.metadata ?? {},
     owner: params.node.span, width: params.width, paperWidth: params.paperWidth, paperHeight: params.references.frameLayout?.paperHeight ?? 0,
     registers: params.references.lengthRegisters, title: { value: params.node.title.value, from: params.node.title.contentSpan.from },
@@ -2496,10 +2519,11 @@ async function prepareBlockWithTheme(params: {
     textWidth: params.width,
     columnWidth: params.width,
   });
-  if (!title) {
+  // A colour box has no title.
+  if (!title && !colorBox) {
     return null;
   }
-  const theoremBodyFont =
+  const theoremBodyFont = colorBox ? params.theme.fonts["normal-text"] :
     params.node.kind === "theorem" &&
     params.node.theoremStyle === "plain" &&
     params.node.theoremTemplate !== "normal-font"
@@ -2510,21 +2534,24 @@ async function prepareBlockWithTheme(params: {
       : params.theme.fonts[plan.bodyFontRole];
   // Markers are sized in em of the list's own font, which for a block is its body font.
   const themeWithBodyFont: ResolvedBeamerTheme = { ...params.theme, fonts: { ...params.theme.fonts, "normal-text": theoremBodyFont } };
-  const layoutBody = (node: BeamerParagraphBodyNode, paragraphId: string) => {
+  const layoutBody = (node: BeamerParagraphBodyNode, paragraphId: string, leadingSkip?: number) => {
     const bodyProjection = projectBeamerOverlayText(
       createIdentityMappedText(params.source.slice(node.span.from, node.span.to), node.span.from),
       node.span,
       params.overlays,
       params.step
     );
+    const skipped = interpreted ? withParagraphSkip(bodyProjection.mapped, interpreted.slot.parskip, node.span) : bodyProjection.mapped;
+    // A block template that leaves its paragraph open with a space: the body's first line starts with it.
+    const mapped = leadingSkip ? concatMappedText([createGeneratedMappedText(`\\hspace*{${leadingSkip}pt}`, "Beamer block template space", node.span), skipped]) : skipped;
     return layoutParagraph({
-        mapped: interpreted ? withParagraphSkip(bodyProjection.mapped, interpreted.slot.parskip, node.span) : bodyProjection.mapped,
+        mapped,
         sourceSpan: node.span,
         paragraphId,
         role: "block-body",
         bounds: { x: 0, y: 0, width: bodyWidth, height: 0 },
         font: theoremBodyFont,
-        mathFont: params.theme.fonts[plan.bodyFontRole],
+        mathFont: colorBox ? theoremBodyFont : params.theme.fonts[plan.bodyFontRole],
         colorResolver: beamerAlertColorResolver(params.theme),
         alignment: interpreted?.slot.alignment ?? "left",
         ...(interpreted?.slot.justify ? { justify: true } : {}),
@@ -2542,11 +2569,21 @@ async function prepareBlockWithTheme(params: {
   // Keep supported block bodies in one paragraph so their list/display glue
   // stays in the shared text layout. Split only around opaque environments.
   const onlyChild = params.node.children.length === 1 ? params.node.children[0] : null;
-  const body = onlyChild?.kind === "paragraph"
-    ? layoutBody(onlyChild, `${params.node.id}:body`)
+  // Text (not a list, display or vertical command) first: it continues a paragraph the template left open.
+  const firstChild = params.node.children[0];
+  const bodyStartsWithText = firstChild?.kind === "paragraph" && !/^(?:\s|%[^\n]*\n)*(?:\\begin\s*\{(?:itemize|enumerate|description|center|flushleft|flushright|quote|quotation|verse|list|trivlist|equation\*?|align\*?|gather\*?|multline\*?|figure|table|minipage|tabular)\}|\\\[|\$\$|\\par(?![A-Za-z@])|\\vspace|\\vskip|\\(?:small|med|big)skip|$)/u
+    .test(params.source.slice(firstChild.span.from, firstChild.span.to));
+  // The template left its paragraph open: the line end after `\begin{block}{title}` is a space
+  // in it too (LuaLaTeX: two interword spaces before a body that follows the header on the next line).
+  const headerGap = firstChild ? params.source.slice(params.node.title.span.to, firstChild.span.from) : "";
+  const leadingSkip = !bodyStartsWithText || interpreted?.slot.leadingSkip === undefined || /\n[ \t]*\n/u.test(headerGap) ? undefined
+    : interpreted.slot.leadingSkip + (/^\s/u.test(headerGap) && !/%/u.test(headerGap) ? templateFontUnits(interpreted.slot.font).space : 0);
+  // A colour box's body is frame material: it takes the frame's flow.
+  const body = onlyChild?.kind === "paragraph" && !colorBox
+    ? layoutBody(onlyChild, `${params.node.id}:body`, leadingSkip)
     : null;
   let bodyFlow: PreparedBlock["bodyFlow"] = null;
-  if (!body && params.node.children.some(child => child.kind !== "paragraph" && child.kind !== "unsupported")) {
+  if (!body && (colorBox || params.node.children.some(child => child.kind !== "paragraph" && child.kind !== "unsupported"))) {
     const flow = await prepareFrameFlow({ source: params.source, children: params.node.children,
       textWidth: bodyWidth, paperWidth: params.paperWidth, leftSidebarWidth: params.leftSidebarWidth,
       ...requireDefined(params.references.frameLayout, "Expected the enclosing frame geometry"),
@@ -2555,7 +2592,8 @@ async function prepareBlockWithTheme(params: {
       macroBindings: params.macroBindings, references: params.references, overlays: params.overlays, step: params.step,
       ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}),
       ...(params.work !== undefined ? { work: params.work } : {}),
-      ...(interpreted ? { paragraphStyle: { parskipPt: interpreted.slot.parskip, alignment: interpreted.slot.alignment, justify: interpreted.slot.justify, listDepth: interpreted.slot.listDepth, labelPending: interpreted.slot.labelPending } } : {}),
+      ...(interpreted ? { paragraphStyle: { parskipPt: interpreted.slot.parskip, alignment: interpreted.slot.alignment, justify: interpreted.slot.justify, listDepth: interpreted.slot.listDepth, labelPending: interpreted.slot.labelPending,
+        ...(leadingSkip ? { leadingSkipPt: leadingSkip } : {}) } } : {}),
     });
     const positioned = positionPreparedFrameFlow(flow, theoremBodyFont.lineHeightPt, 0, 0, interpreted?.slot.parskip ?? 0);
     const first = positioned.items[0];
@@ -2571,7 +2609,7 @@ async function prepareBlockWithTheme(params: {
       const visibility = resolveBeamerOverlaySpanVisibility(params.overlays, child.span, params.step);
       if (visibility === "removed") continue;
       if (child.kind === "paragraph") {
-        const paragraph = onlyChild ? null : layoutBody(child, `${child.id}:body`);
+        const paragraph = onlyChild ? null : layoutBody(child, `${child.id}:body`, child === firstChild ? leadingSkip : undefined);
         if (paragraph) {
           flow.push({
             kind: "paragraph", visibility, node: child, paragraph,
@@ -2622,16 +2660,16 @@ async function prepareBlockWithTheme(params: {
   const bodyExtent = body ? (plan.style === "default"
     ? paragraphMaterialExtent(body) + trailingScopedBeamerListSkip(createIdentityMappedText(params.source.slice(params.node.bodySpan.from, params.node.bodySpan.to), params.node.bodySpan.from), params.references, theoremBodyFont, body)
     : paragraphLineExtent(body)) : (bodyFlow?.extent ?? 0) - terminalBodySkip;
-  const titleLine = title.layout.report.lines[0];
+  const titleLine = title?.layout.report.lines[0];
   // The title template packs its paragraph into a vbox, whose reference is
   // the last baseline. A wrapped title contributes every line to its height.
   // The in-margin template instead uses a vtop referenced by the first line.
-  const titleDepth = plan.style === "inmargin" ? Number(titleLine?.descent ?? 0) : paragraphEndingMaterialDepth(title);
-  const titleAscent = plan.style === "inmargin"
+  const titleDepth = !title ? 0 : plan.style === "inmargin" ? Number(titleLine?.descent ?? 0) : paragraphEndingMaterialDepth(title);
+  const titleAscent = !title ? 0 : plan.style === "inmargin"
     ? Number(titleLine?.ascent ?? firstLineBaselineOffset(title))
     : paragraphMaterialExtent(title) - titleDepth;
   const geometry = plan.geometry;
-  if (plan.style === "inmargin") {
+  if (plan.style === "inmargin" && title) {
     const titleFirstBaseline = firstLineBaselineOffset(title);
     const bodyFirstBaseline = firstBody ? firstLineBaselineOffset(firstBody) : 0;
     const hboxHeight = Math.max(titleFirstBaseline, bodyFirstBaseline);
@@ -2705,16 +2743,16 @@ async function prepareBlockWithTheme(params: {
     try {
       const laidOut = interpreted.layout({ extent: bodyExtent, endingDepth: bodyEndingDepth, baselineSkip: firstBodyBaselineSkip,
         firstHeight: firstBodyHeight ?? (firstFlowItem?.kind === "columns" ? firstFlowItem.box.height : firstFlowItem?.kind === "tikzpicture" ? firstFlowItem.boxHeight : 0),
-        startsInVerticalMode: firstFlowItem?.kind === "columns" || firstFlowItem?.kind === "block" });
+        startsInVerticalMode: firstFlowItem?.kind === "columns" || firstFlowItem?.kind === "block", startsWithText: bodyStartsWithText });
       const titlePaint = laidOut.paint.find((paint): paint is Extract<TemplatePaint, { kind: "text" }> => paint.kind === "text");
       const fills = laidOut.paint.filter((paint): paint is Extract<TemplatePaint, { kind: "fill" }> => paint.kind === "fill")
-        .map(paint => ({ x: paint.x, y: paint.y, width: paint.w, height: paint.h, color: paint.color }));
+        .map(paint => ({ x: paint.x, y: paint.y, width: paint.w, height: paint.h, color: paint.color, ...(paint.radius ? { radius: paint.radius } : {}) }));
       const laidTitle = titlePaint?.laid;
-      if (laidTitle) {
+      if (laidTitle || colorBox) {
         return {
-          node: params.node, interpreted: { fills, bodyX: laidOut.slot.x, bodyWidth: laidOut.slot.width, titleColor: titlePaint.color, bodyColor: interpreted.slot.color },
+          node: params.node, interpreted: { fills, bodyX: laidOut.slot.x, bodyWidth: laidOut.slot.width, titleColor: titlePaint?.color ?? interpreted.slot.color, bodyColor: interpreted.slot.color },
           plan: { ...plan, geometry: { ...plan.geometry, beforeSkipPt: 0, afterSkipPt: 0, outerBleedPt: 0, shadowExtentPt: 0, boxBottomSkipPt: 0, bodyBottomRaisePt: 0 } },
-          width: params.width, title: laidTitle, body, bodyFlow, titleXOffset: titlePaint.x, titleTop: titlePaint.y,
+          width: params.width, title: laidTitle ?? null, body, bodyFlow, titleXOffset: titlePaint?.x ?? 0, titleTop: titlePaint?.y ?? 0,
           titleAscent: 0, titleDepth: 0, titleBackgroundHeight: 0, bodyBackgroundTop: laidOut.slot.y, bodyParagraphTop: laidOut.slot.y,
           bodyBackgroundHeight: 0, backgroundTop: 0, backgroundBottom: laidOut.height, naturalHeight: laidOut.height,
           flowBoxHeight: laidOut.firstHeight, endingDepth: laidOut.endingDepth,
@@ -2723,6 +2761,12 @@ async function prepareBlockWithTheme(params: {
     } catch (error) {
       if (!(error instanceof TemplateUnsupported)) throw error;
     }
+  }
+  // A colour box is never drawn as a Beamer block.
+  if (colorBox) {
+    params.diagnostics.push({ severity: "warning", code: "beamer-colorbox-unsupported", span: params.node.span,
+      message: "This beamercolorbox's options are not supported in this preview." });
+    return null;
   }
   const bodyBoxHeight = bodyBaselineInset + bodyExtent - bodyEndingDepth;
   const titleBodyInterline = params.theme.fonts[plan.bodyFontRole].lineHeightPt - (geometry.titleExtraHeightPt > 0 ? 0 : titleDepth) - bodyBoxHeight;
@@ -2840,7 +2884,7 @@ async function emitPreparedBlock(params: {
     emitPreparedTcolorbox(params);
     return;
   }
-  if (!block.title) return;
+  if (!block.title && !block.interpreted) return;
   const geometry = block.plan.geometry;
   const outerBounds = {
     x: params.x - geometry.outerBleedPt,
@@ -2905,7 +2949,7 @@ async function emitPreparedBlock(params: {
     elementId: null,
     markup: overlayVisibilityMarkup(
       block.interpreted
-        ? block.interpreted.fills.map(fill => rectMarkup({ x: params.x + fill.x, y: params.y + fill.y, width: fill.width, height: fill.height }, fill.color)).join("")
+        ? block.interpreted.fills.map(fill => interpretedFillMarkup(fill, params.x, params.y)).join("")
         : blockChromeMarkup({
           block,
           x: params.x,
@@ -2917,44 +2961,48 @@ async function emitPreparedBlock(params: {
     ),
   });
 
-  const titleX = params.x + block.titleXOffset;
-  const titleY = params.y + block.titleTop;
-  if (params.visibility === "hidden") {
-    block.title.layout.visibility = "hidden";
-    block.title.layout.hiddenSourceSpans = [block.node.span];
-  }
-  positionParagraphLayout(
-    block.title.layout,
-    svgPoint(pt(titleX), pt(titleY))
-  );
-  params.paragraphs.push(block.title.layout);
-  params.items.push({
-    id: block.title.layout.paragraphId,
-    kind: "text",
-    sourceSpan: block.title.layout.sourceSpan,
-    bounds: block.title.layout.bounds,
-    parentId: block.node.id,
-    paragraphId: block.title.layout.paragraphId,
-    ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
-  });
-  params.modelBuilder.addPart({
-    basePartId: block.title.layout.paragraphId,
-    sourceId: block.title.layout.paragraphId,
-    elementId: null,
-    markup: overlayVisibilityMarkup(
-      paragraphMarkup(
-        block.title.svgBody,
-        titleX,
-        titleY,
-        block.interpreted?.titleColor ?? titleColor.fg ?? textColor(params.theme, "normal text")
+  // A colour box has no title.
+  const title = block.title;
+  if (title) {
+    const titleX = params.x + block.titleXOffset;
+    const titleY = params.y + block.titleTop;
+    if (params.visibility === "hidden") {
+      title.layout.visibility = "hidden";
+      title.layout.hiddenSourceSpans = [block.node.span];
+    }
+    positionParagraphLayout(
+      title.layout,
+      svgPoint(pt(titleX), pt(titleY))
+    );
+    params.paragraphs.push(title.layout);
+    params.items.push({
+      id: title.layout.paragraphId,
+      kind: "text",
+      sourceSpan: title.layout.sourceSpan,
+      bounds: title.layout.bounds,
+      parentId: block.node.id,
+      paragraphId: title.layout.paragraphId,
+      ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
+    });
+    params.modelBuilder.addPart({
+      basePartId: title.layout.paragraphId,
+      sourceId: title.layout.paragraphId,
+      elementId: null,
+      markup: overlayVisibilityMarkup(
+        paragraphMarkup(
+          title.svgBody,
+          titleX,
+          titleY,
+          block.interpreted?.titleColor ?? titleColor.fg ?? textColor(params.theme, "normal text")
+        ),
+        params.visibility
       ),
-      params.visibility
-    ),
-  });
+    });
+  }
 
   const bodyX = params.x + (block.interpreted?.bodyX ?? 0);
   const bodyWidth = block.interpreted?.bodyWidth ?? block.width;
-  const childIds = [block.title.layout.paragraphId];
+  const childIds = block.title ? [block.title.layout.paragraphId] : [];
   const paragraphCount = block.body ? 1 : (block.bodyFlow?.items.filter(p => p.item.kind === "paragraph").length ?? 0);
   const emitBody = (entry: { paragraph: LaidParagraph; top: number; visibility: "visible" | "hidden" }, bodyIndex: number) => {
     const body = entry.paragraph;
@@ -3452,7 +3500,7 @@ async function emitPreparedColumns(params: {
       }
       if (flowItem.kind === "paragraph" || flowItem.kind === "block" || flowItem.kind === "columns") flowY += flowItem.leadingSkipPt ?? 0;
       if (flowItem.kind === "vertical-space") {
-        params.spacing.push({ command: flowItem.node.command, sourceSpan: flowItem.node.span,
+        if (flowItem.node.command !== "vfill") params.spacing.push({ command: flowItem.node.command, sourceSpan: flowItem.node.span,
           sizePt: flowItem.height, ...(flowItem.relativeUnitPt !== undefined ? { relativeUnitPt: flowItem.relativeUnitPt } : {}),
           bounds: { x, y: flowY, width: preparedColumn.width, height: flowItem.height } });
         flowY += flowItem.height;
@@ -3672,11 +3720,12 @@ async function prepareColumnContent(params: {
         // \addvspace replaces T's negative -1ex lastskip before applying the
         // box skip. The column's \leavevmode has already cleared minipage mode.
         prepared.leadingSkipPt = spacing.beforePt + (flow.length === 0 && column.alignment === "T" && !prepared.block.packageBox.plan.noBeforeAfter ? fontXHeightPt(bodyFont) : 0);
-      } else if ((previousDepth != null || (flow.length === 0 && column.alignment !== "T" && prepared.kind === "block")) &&
+      } else if ((previousDepth != null || (flow.length === 0 && column.alignment !== "T" && prepared.kind === "block" && !isBodyColorBox(prepared.block.node))) &&
           (prepared.kind === "block" || paragraphNeedsInterline)) {
         // column's \leavevmode starts an empty line before a leading block's
         // \par. Its depth is zero, so normal baseline glue precedes the first
         // title box. T columns clear that depth with \nointerlineskip instead.
+        // A leading colour box has no \par: it is that line's only box.
         const nextHeight = prepared.kind === "block"
           ? prepared.block.flowBoxHeight : paragraphStartingMaterialHeight(prepared.paragraph);
         const interline = bodyFont.lineHeightPt - (previousDepth ?? 0) - nextHeight;
@@ -3883,6 +3932,13 @@ async function prepareColumnFlowNode(params: {
         placeholder,
         height: placeholder.height,
       };
+    }
+    if (node.kind === "paragraph" && paragraphFillWeights(paragraph).materialless) {
+      // Only vertical glue (`\vfill` between blocks): a column is a minipage
+      // at its natural height, so the glue adds its natural size and no
+      // box, baselineskip or \prevdepth change (checked against LuaLaTeX).
+      const height = paragraphMaterialExtent(paragraph);
+      return { kind: "vertical-space", visibility, node: { kind: "vertical-space", id: node.id, span: node.span, command: "vfill", starred: false }, height };
     }
     return {
       kind: "paragraph",
@@ -4216,7 +4272,7 @@ function measureColumnVerticalBox(
   // Its empty first line gives a top-aligned minipage zero height; the block
   // follows below that reference. Ordinary prose shares the initial line.
   const first = flow[0];
-  const firstReference = first?.kind === "columns" || (first?.kind === "block" && !first.block.packageBox) ||
+  const firstReference = first?.kind === "columns" || (first?.kind === "block" && !first.block.packageBox && !isBodyColorBox(first.block.node)) ||
     (first?.kind === "paragraph" && first.startsWithVerticalEnvironment)
     ? 0 : firstFlowReferenceFromTop(flow);
   return {
@@ -4240,7 +4296,8 @@ function firstFlowReferenceFromTop(
       return offset + item.height;
     }
     if (item.kind === "block") {
-      return offset + item.height;
+      // A colour box's reference is its baseline.
+      return offset + (isBodyColorBox(item.block.node) ? item.block.flowBoxHeight : item.height);
     }
     if (item.kind === "columns") return offset + item.box.height;
     const firstLine = item.paragraph.layout.report.lines[0];
@@ -5275,6 +5332,7 @@ function mappedTemplateText(primitive: Extract<
   { kind: "text" }
 >): MappedText {
   if (primitive.source.kind === "mapped") {
+    if (primitive.source.insert) return beamerTitleInsertMapped(primitive.source.value, primitive.source.insert);
     return createIdentityMappedText(
       primitive.source.value.value,
       primitive.source.value.contentSpan.from
@@ -5293,7 +5351,7 @@ function measureVerticalSpace(
   registers?: BeamerLengthRegisters
 ): { height: number; relativeUnitPt?: number } {
   if (node.command !== "vspace") {
-    return { height: { smallskip: 3, medskip: 6, bigskip: 12 }[node.command] };
+    return { height: { smallskip: 3, medskip: 6, bigskip: 12, vfill: 0 }[node.command] };
   }
   const dimension = parseTexDimensionExpression(node.value.value);
   if (!dimension && registers) {

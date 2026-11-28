@@ -482,3 +482,35 @@ function mathStyleScale(style: TexMathStyle): number {
   }
   return 1;
 }
+
+/** What LaTeX's `\textsuperscript` and `\textsubscript` read from the math fonts at a text size. */
+export interface TexTextScriptMetrics {
+  /** `\sf@size`: fontmath.ltx's declared script size, else 0.7 of the text size. */
+  readonly scriptSizePt: TexLength;
+  /** `\Umathsupshiftup\textstyle`: sup2 of the text-size symbol font. */
+  readonly supShiftUp: TexLength;
+  /** `\Umathsupbottommin\textstyle`: a quarter of its x-height. */
+  readonly supBottomMin: TexLength;
+  /** `\Umathsubshiftdown\textstyle`: sub1. */
+  readonly subShiftDown: TexLength;
+  /** `\Umathsubtopmax\textstyle`: four fifths of the x-height. */
+  readonly subTopMax: TexLength;
+}
+
+/**
+ * LuaTeX derives these text-style parameters from a TFM symbol font's
+ * fontdimens (5 x-height, 14 sup2, 16 sub1); latex.ltx's pdfTeX branch of
+ * `\textsuperscript@offset` uses the same quantities.
+ */
+export function texTextScriptMetrics(profile: TexMathFontProfile, atPt: TexLength): TexTextScriptMetrics {
+  const symbols = profile.resolveMathFont({ family: "symbols", style: "text", baseAtPt: atPt });
+  const dimen = (name: string) => (symbols.data.fontdimen[name] ?? 0) * symbols.atPt;
+  const xHeight = Math.abs(dimen("xheight"));
+  return {
+    scriptSizePt: profile.resolveMathStyleAtPt("script", atPt),
+    supShiftUp: texLength(dimen("sup2")),
+    supBottomMin: texLength(xHeight / 4),
+    subShiftDown: texLength(dimen("sub1")),
+    subTopMax: texLength(xHeight * 4 / 5),
+  };
+}

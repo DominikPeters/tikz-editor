@@ -1,12 +1,14 @@
 import { matchTexSyntaxEnvironments } from "../text/tex/syntax-index.js";
-import { beamerControlSequencesIn, beamerRequiredArgumentAfter, beamerOptionalArgumentAfter, createBeamerSyntaxContext } from "./syntax.js";
+import { beamerControlSequencesIn, beamerRequiredArgumentAfter, beamerOptionalArgumentAfter, createBeamerSyntaxContext, type BeamerSyntaxContext } from "./syntax.js";
 
 const declarations = new Set("tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge rmfamily sffamily ttfamily bfseries mdseries itshape upshape slshape normalfont centering raggedleft raggedright".split(" "));
 
 /** Formatting declarations still active at a structural split. The generic
  * paragraph frontend executes them itself when no split occurs. */
-export function createBeamerAmbientText(source: string) {
-  const context = createBeamerSyntaxContext(source);
+export function createBeamerAmbientText(source: string, syntaxContext?: BeamerSyntaxContext) {
+  // A render passes its own index: the shared one of the same text can be an
+  // older incremental parse, and a text-edit mask changes the structure.
+  const context = syntaxContext ?? createBeamerSyntaxContext(source);
   const environments = [...matchTexSyntaxEnvironments(context.syntax).values()];
   const storedOptions = new Set(environments.filter(env => env.name === "tcolorbox").flatMap(env => {
     const options = beamerOptionalArgumentAfter(context, env.begin.span.to, source.length);

@@ -1,4 +1,5 @@
 import type { Diagnostic } from "../../diagnostics/types.js";
+import type { BeamerTitleInsert } from "./chrome-metadata.js";
 import type { Span } from "../../ast/types.js";
 import type { MappedText } from "../../text/source-map.js";
 import type { TemplateParagraphMeasure, TemplateParagraphRequest } from "./template-machine.js";
@@ -202,6 +203,21 @@ export type BeamerInterpretedTemplate = {
   fallback: BeamerThemeTemplateRef;
   /** The first construct outside the vocabulary, found when the theme was resolved. */
   unsupported?: string;
+  /**
+   * `\addtobeamertemplate` material, oldest first: each one's `before` goes
+   * in front of everything so far and its `after` behind it.
+   */
+  additions?: readonly BeamerTemplateAddition[];
+};
+
+/** One `\addtobeamertemplate{name}{before}{after}`. */
+export type BeamerTemplateAddition = {
+  before: string;
+  after: string;
+  /** Offsets of `before` and `after` in the main document, when they are its text. */
+  beforeOffset: number | null;
+  afterOffset: number | null;
+  span: Span;
 };
 
 /** Text whose definitions (macros, lengths) the interpreter runs before laying out a template. */
@@ -231,6 +247,8 @@ export type BeamerTemplateTextSource =
   | {
       kind: "mapped";
       value: BeamerDelimitedSourceValue;
+      /** A title-page field: typeset as this insert does (`\inst`, `\and`). */
+      insert?: BeamerTitleInsert;
     }
   | {
       /** Interpreted template text, with its own source mapping. */
@@ -365,6 +383,8 @@ export type BeamerTemplatePrimitive =
 export type BeamerChromeTemplatePlan = {
   inset: number;
   primitives: BeamerTemplatePrimitive[];
+  /** What could not be drawn as the template says, found while laying it out for this frame. */
+  diagnostics?: Diagnostic[];
 };
 
 export type BeamerFrameChromePlan = {
@@ -373,6 +393,7 @@ export type BeamerFrameChromePlan = {
   frameTitleInset: number;
   bottomInset: number;
   primitives: BeamerTemplatePrimitive[];
+  diagnostics?: Diagnostic[];
 };
 
 /**

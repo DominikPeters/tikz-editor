@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
@@ -12,14 +13,53 @@ const pdf = readFileSync(resolve(directory, "fuzz-images/pages.pdf"));
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const pdfHash = hash(pdf);
 
-export function fuzzGraphicsDocumentFileRef(source: string): DocumentFileRef | null {
-  return source.includes("fuzz-images/") ? { kind: "file", name: "main.tex", provider: "desktop-fs", path: resolve(directory, "main.tex") } : null;
+export function fuzzGraphicsDocumentFileRef(source: string, hasProjectFiles = false): DocumentFileRef | null {
+  return source.includes("fuzz-images/") || hasProjectFiles ? { kind: "file", name: "main.tex", provider: "desktop-fs", path: resolve(directory, "main.tex") } : null;
+}
+
+/**
+ * Project files (local themes, `\input` files, images) of fuzzed documents,
+ * held in memory beside the controlled images: the documents' folder is the
+ * graphics fixture folder, so `fuzz-images/` resolves from disk and these
+ * from here. Names are unique per document (the poster generator names them
+ * after the case). A change goes through `writeFuzzProjectFile`.
+ */
+const projectDisk = new Map<string, { bytes: Buffer }>();
+
+export function fuzzProjectFilePath(name: string): string {
+  return resolve(directory, name);
+}
+
+/** Replace every project file with `files` (a run's starting state). */
+export function resetFuzzProjectDisk(files: readonly (readonly [string, string])[]): void {
+  projectDisk.clear();
+  for (const [name, text] of files) writeFuzzProjectFile(name, text);
+}
+
+export function writeFuzzProjectFile(name: string, text: string): string {
+  const path = fuzzProjectFilePath(name);
+  projectDisk.set(path, { bytes: Buffer.from(text, "utf8") });
+  return path;
+}
+
+export function readFuzzProjectFile(name: string): string | null {
+  return projectDisk.get(fuzzProjectFilePath(name))?.bytes.toString("utf8") ?? null;
+}
+
+/** Identifies the files' contents, for caches of renders that read them. */
+export function fuzzProjectDiskKey(): string {
+  if (projectDisk.size === 0) return "";
+  const digest = createHash("sha256");
+  for (const [path, file] of [...projectDisk].sort(([left], [right]) => left.localeCompare(right))) digest.update(path).update("\0").update(file.bytes).update("\0");
+  return digest.digest("hex");
 }
 
 /** Exercise the app's real path lookup, byte decoding and resource caches. */
 export function graphicsFuzzPlatform(previous: EditorPlatform): EditorPlatform {
   return { ...previous, id: `${previous.id}:controlled-graphics`, files: { ...previous.files, readLocalAsset: async path => {
     if (!resolve(path).startsWith(directory.replace(/[\\/]+$/u, "") + sep)) return await previous.files?.readLocalAsset?.(path) ?? { status: "missing", path };
+    const project = projectDisk.get(resolve(path));
+    if (project) return { status: "ok", path, bytesBase64: project.bytes.toString("base64"), size: project.bytes.length, revision: hash(project.bytes) };
     if (!existsSync(path)) return { status: "missing", path };
     const bytes = readFileSync(path);
     return { status: "ok", path, bytesBase64: bytes.toString("base64"), size: bytes.length, revision: hash(bytes) };

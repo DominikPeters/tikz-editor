@@ -1,0 +1,57 @@
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=60,height=40,scale=1.0]{beamerposter}
+\setbeamercolor{headline}{fg=white,bg=blue!50!black}
+\setbeamercolor{block title}{fg=blue!60!black,bg=white}
+\setbeamercolor{block body}{fg=black,bg=white}
+\setbeamerfont{block title}{size=\large,series=\bfseries}
+\makeatletter
+\newlength{\probe@rule}
+\setlength{\probe@rule}{3pt}
+\setbeamertemplate{headline}{
+  \leavevmode
+  \begin{beamercolorbox}[wd=\paperwidth]{headline}
+    \vskip1ex
+    \hspace{1cm}%
+    \begin{minipage}[t]{0.25\paperwidth}
+      \raggedright Left part\par with two lines
+    \end{minipage}%
+    \hfill
+    \begin{minipage}{0.4\paperwidth}
+      \centering\usebeamerfont{title}\inserttitle
+    \end{minipage}%
+    \hfill
+    \begin{minipage}[b][4cm][c]{0.2\paperwidth}
+      \raggedleft Right part
+    \end{minipage}%
+    \hspace{1cm}
+    \vskip1ex
+    \vbox{\hrule height 2pt}
+    \vtop{\hsize=10cm Top aligned text in a vtop\par second}
+    \vskip1ex
+  \end{beamercolorbox}
+}
+\NewDocumentCommand \probe@block {m} {
+    \begin{beamercolorbox}{#1 title}
+        \usebeamerfont*{#1 title}
+        \vbox{}\vskip 0.2ex
+        \MakeUppercase{\insertblocktitle}\par
+        \vskip 1ex
+        {\usebeamercolor{#1 title} \color{fg} \hrule height \probe@rule}
+        \vskip 1ex
+    \end{beamercolorbox}
+    \usebeamerfont*{#1 text}
+}
+\setbeamertemplate{block begin}{\probe@block{block}}
+\setbeamertemplate{block end}{\vspace{2ex}}
+\makeatother
+\title{A probe \texorpdfstring{title}{t} in the middle}
+\begin{document}
+\begin{frame}[t]
+\begin{block}{First block}
+One short body paragraph for the probe.
+\end{block}
+\begin{block}{Second block}
+A body with enough words to wrap over more than one line so that the extent matters for the next block below it.
+\end{block}
+\end{frame}
+\end{document}

@@ -132,7 +132,8 @@ export function parseBeamerFrameBody(
       tokens,
       index,
       overlays,
-      theoremOccurrences
+      theoremOccurrences,
+      frame.bodySpan.from
     );
     if (unsupportedEndIndex >= 0) {
       pushTextNode(source, { from: cursor, to: token.span.from }, frame.id, children);
@@ -154,6 +155,7 @@ export function parseBeamerFrameBody(
         token.name !== "flushleft" &&
         token.name !== "flushright" &&
         token.name !== "tcolorbox" &&
+        token.name !== "beamercolorbox" &&
         !isProofEnvironment(token.name) &&
         !theoremOccurrences.has(token.span.from) &&
         !isBlockEnvironment(token.name))
@@ -174,7 +176,7 @@ export function parseBeamerFrameBody(
       }
       if (ancestor.name === "Group" && ancestor.from < token.span.from && !overlays.commands.some(command => command.branches.some(branch => branch.span.from === ancestor.from && branch.span.to === ancestor.to))) group = { from: ancestor.from, to: ancestor.to };
     }
-    if (group && !textContainer && (token.name === "columns" || isBlockEnvironment(token.name))) {
+    if (group && !textContainer && (token.name === "columns" || token.name === "beamercolorbox" || isBlockEnvironment(token.name))) {
       pushTextNode(source, { from: cursor, to: group.from }, frame.id, children);
       const bodySpan = { from: group.from + 1, to: group.to - 1 };
       const nested = parseBeamerFrameBody({ ...params, frame: { ...frame, id: `${frame.id}:group:${group.from}`, span: group, bodySpan } });
@@ -817,6 +819,7 @@ function parseBlock(params: {
     nodeIndex,
     diagnostics,
   } = params;
+  if (begin.name === "beamercolorbox") return parseColorBox(params);
   if (begin.name === "tcolorbox") {
     const options = beamerOptionalArgumentAfter(context, begin.span.to, end.span.from) ?? undefined;
     const parsed = parseTcolorboxOptions(context.source, options, begin.span);
@@ -884,6 +887,31 @@ function parseBlock(params: {
     title: fallbackTitle,
     bodySpan,
     children,
+  };
+}
+
+/**
+ * `\begin{beamercolorbox}[options]{role}` in vertical mode: a box of the
+ * role's colours around its own vertical flow (beamerbasecolor.sty). The
+ * renderer lays the box out with the template interpreter.
+ */
+function parseColorBox(params: Parameters<typeof parseBlock>[0]): BeamerBlockBodyNode | BeamerUnsupportedBodyNode {
+  const { context, ownerId, begin, end, nodeIndex, diagnostics } = params;
+  const options = beamerOptionalArgumentAfter(context, begin.span.to, end.span.from) ?? undefined;
+  const role = beamerRequiredArgumentAfter(context, options?.span.to ?? begin.span.to, end.span.from);
+  const id = `${ownerId}:colorbox:${nodeIndex}`;
+  const span = { from: begin.span.from, to: end.span.to };
+  if (!role) {
+    const message = "A beamercolorbox requires a colour role argument.";
+    diagnostics.push({ severity: "error", code: "beamer-colorbox-missing-role", message, span: begin.span });
+    return { kind: "unsupported", id, span, message };
+  }
+  const bodySpan = { from: role.span.to, to: end.span.from };
+  return {
+    kind: "block", packageBox: "beamercolorbox", environment: "block", id, span, beginSpan: begin.span, endSpan: end.span,
+    ...(options !== undefined ? { options } : {}), colorRole: role,
+    title: { span: { from: role.span.to, to: role.span.to }, contentSpan: { from: role.span.to, to: role.span.to }, value: "" },
+    bodySpan, children: parseBlockContent(context, bodySpan, id, params.overlays, params.theoremOccurrences),
   };
 }
 
@@ -1156,7 +1184,8 @@ function parseColumnFlow(
       tokens,
       index,
       overlays,
-      theoremOccurrences
+      theoremOccurrences,
+      bodySpan.from
     );
     if (endIndex < 0) {
       continue;
@@ -1194,6 +1223,7 @@ function parseColumnFlow(
       (
         !isProofEnvironment(token.name) &&
         token.name !== "tcolorbox" &&
+        token.name !== "beamercolorbox" &&
         !theoremOccurrences.has(token.span.from) &&
         !isBlockEnvironment(token.name)
       )
@@ -1454,7 +1484,8 @@ function findUnsupportedEnvironmentEndIndex(
   tokens: readonly BeamerEnvironmentBoundary[],
   index: number,
   overlays: BeamerOverlayModel,
-  theoremOccurrences: ReadonlyMap<number, BeamerTheoremOccurrence>
+  theoremOccurrences: ReadonlyMap<number, BeamerTheoremOccurrence>,
+  ownerFrom: number
 ): number {
   const begin = requireArrayValue(tokens, index);
   if (begin.kind === "begin" && begin.name === "lstlisting" && !isInsideNativeTextFlow(context, begin.span.from, overlays)) {
@@ -1463,6 +1494,16 @@ function findUnsupportedEnvironmentEndIndex(
     const raw = context.source.slice(begin.span.from, requireArrayValue(tokens, endIndex).span.to);
     const projected = projectBeamerPreformatted(createIdentityMappedText(raw, begin.span.from), context.source, []);
     return projected.text === raw ? endIndex : -1;
+  }
+  // Inside a paragraph the box is an inline hbox, which the flow does not lay out.
+  if (begin.kind === "begin" && begin.name === "beamercolorbox" && !isInsideNativeTextFlow(context, begin.span.from, overlays)) {
+    const endIndex = matchingEnvironmentEnd(tokens, index);
+    const previous = index > 0 ? requireArrayValue(tokens, index - 1) : null;
+    let from = Math.max(ownerFrom, previous && previous.span.to <= begin.span.from ? previous.span.to : 0);
+    // An `\input` before the box is structural (its file is parsed where it
+    // is used), not paragraph text that would make the box inline.
+    for (const input of directBeamerVirtualUses(context.syntax, { from, to: begin.span.from }, "input")) from = Math.max(from, input.invocation.to);
+    return endIndex >= 0 && pictureSharesParagraph(context.source, from, begin.span.from, begin.span.from, begin.span.from) ? endIndex : -1;
   }
   if (
     begin.kind !== "begin" ||

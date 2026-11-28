@@ -41,6 +41,7 @@ import type {
   TexMathSourceSpan,
 } from "./ir.js";
 import {
+  boldMathVersion,
   layoutTexMathList,
   offsetTexMathHListItem,
   resolveDefaultTexMathFontProfileForList,
@@ -104,8 +105,9 @@ export function createTexDerivedInlineMathBoxProvider(
     boxes: new TexWeightedLruCache(256, 4 * 1024 * 1024, { version: texGlyphOutlineGeneration }),
   };
   return {
+    ...(configuredFontProfile ? { fontProfile: configuredFontProfile } : {}),
     getInlineMathBox: (params) => {
-      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg);
+      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg, params.mathVersion);
     },
     getDisplayMathBox: (params) => {
       return getMathBox(params, "display", getCache(), configuredFontProfile, params.atPt ?? baseAtPt);
@@ -133,7 +135,8 @@ function getMathBox(
   cache: MathBoxCaches,
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
-  renderSvg = true
+  renderSvg = true,
+  mathVersion?: "bold"
 ): TexMathBox | null {
   const requestedLabel = params.displayLabel ? {
     ...params.displayLabel,
@@ -143,7 +146,7 @@ function getMathBox(
   // Final projections include every source/label field. Structured keys also
   // prevent a colon in label/content text from aliasing another request.
   const key = JSON.stringify([
-    style, baseAtPt, params.baselineSkip ?? null, params.delimiter, params.source, params.content,
+    style, baseAtPt, mathVersion ?? null, params.baselineSkip ?? null, params.delimiter, params.source, params.content,
     sourceNumberKey(params.sourceStart), sourceNumberKey(params.sourceEnd),
     sourceNumberKey(params.contentStart), sourceNumberKey(params.contentEnd),
     params.targetWidth === undefined ? null : sourceNumberKey(params.targetWidth),
@@ -157,7 +160,7 @@ function getMathBox(
   if (cached !== undefined) {
     return cached;
   }
-  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt);
+  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt, mathVersion);
   if (!layout) {
     cache.boxes.set(key, null, key.length * 2 + 64);
     return null;
@@ -230,14 +233,16 @@ function getMathBoxLayout(
   params: { readonly baselineSkip?: TexLength; readonly delimiter: string; readonly content: string; readonly contentStart: number },
   style: "text" | "display",
   configuredFontProfile: TexMathFontProfile | undefined,
-  baseAtPt: TexLength
+  baseAtPt: TexLength,
+  mathVersion?: "bold"
 ): MathBoxLayout | null {
   // The node engine creates a provider for each paragraph build. Copying/freezing a reusable
   // relative graph cost more than parsing/layout for repeated formulas in the
   // benchmark catalog. Exact final boxes still reuse their complete metadata.
   const parsed = parseMathBoxContent(params, style);
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) return null;
-  const fontProfile = displayFontProfile(configuredFontProfile ?? resolveDefaultTexMathFontProfileForList(parsed.list), params.baselineSkip);
+  const versionProfile = configuredFontProfile ?? resolveDefaultTexMathFontProfileForList(parsed.list);
+  const fontProfile = displayFontProfile(mathVersion === "bold" ? boldMathVersion(versionProfile, baseAtPt) : versionProfile, params.baselineSkip);
   const laidOut = layoutTexMathList(parsed.list, { style, fontProfile, baseAtPt });
   if (!laidOut.supported) return null;
   return { list: parsed.list, hlist: laidOut.hlist, fontProfile };

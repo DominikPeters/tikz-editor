@@ -102,7 +102,7 @@ jobs:
   beamer-differential:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 2 * * *'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -133,6 +133,12 @@ jobs:
       - run: npm run build
       - name: Seeded Beamer, TikZ and overlay differential comparisons
         run: npm run compare:beamer-fuzz -- --cases 45 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly
+      # One-frame beamerposter documents with generated local themes, \input
+      # files and rejected headline templates (design/beamerposter-fuzzing.md).
+      # Runs even when the slide comparison above finds mismatches.
+      - name: Seeded beamerposter differential comparisons
+        if: ${{ !cancelled() }}
+        run: npm run compare:beamer-fuzz -- --profile poster --cases 24 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly-poster
       - uses: actions/upload-artifact@v4
         if: always()
         with:

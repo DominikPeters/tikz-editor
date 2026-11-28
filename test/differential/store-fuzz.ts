@@ -35,8 +35,10 @@ import type { EditAction } from "../../packages/core/src/edit/actions.js";
 import { PT_PER_CM } from "../../packages/core/src/edit/format.js";
 import type { ComputeRequest, SessionSnapshot } from "../../packages/app/src/compute.js";
 import type { DocumentFileRef, EditorAction, EditorState, FileRevision } from "../../packages/app/src/store/types.js";
+import type { EditorPlatform } from "../../packages/app/src/platform/types.js";
 import { decideLinkedFileRefresh, revisionForText, revisionsMatch, sameDocumentFileRef, type LinkedTextReadResult, type LinkedTextWriteResult } from "../../packages/app/src/linked-file-sync.js";
 import { benignTextEdit, coldCompute, makeRng, randomTextEdit, singleEdit, snapshotForOutputComparison, type FuzzDocument } from "./compute-fuzz.js";
+import { fuzzProjectFilePath, graphicsFuzzPlatform, readFuzzProjectFile, resetFuzzProjectDisk, writeFuzzProjectFile } from "./graphics-platform.js";
 import type { ModuleMock } from "./compute-instances.js";
 import * as glyphOutlines from "../../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import { diffValues } from "./snapshot-diff.js";
@@ -44,7 +46,9 @@ import { fragment } from "../fragment-helpers.js";
 
 export type StoreOpKind =
   | "type" | "action" | "drag" | "drag-start" | "drag-end" | "patches" | "undo" | "redo" | "undo-redo" | "render-now" | "compute" | "deliver" | "drop" | "settle"
-  | "switch" | "open" | "close" | "root" | "step" | "save-start" | "save-finish" | "external-write" | "refresh" | "storage-fault";
+  | "switch" | "open" | "close" | "root" | "step" | "save-start" | "save-finish" | "external-write" | "refresh" | "storage-fault"
+  /** A project file (theme, `\input` file, image) of a document changes on disk and the watcher reports it. */
+  | "project-file-change";
 
 export type StoreOp = { kind: StoreOpKind; r: [number, number, number, number] };
 
@@ -59,6 +63,10 @@ type Render = { request: ComputeRequest; controller: AbortController; response: 
 type Harness = {
   store: Store;
   compute: typeof import("../../packages/app/src/compute.js");
+  /** App.tsx's file-change handler in this store's module graph. */
+  invalidateAssetPath: (path: string) => void;
+  /** Project files of the documents that have them, with their starting text. */
+  projectFiles: Readonly<Record<string, string>>;
   storage: { map: Map<string, string>; failing: boolean; lastSaveOk: boolean; savesThisOp: number };
   /** The app's single-flight scheduler: one render running, at most one queued. */
   scheduler: { running: Render | null; queued: ComputeRequest | null };
@@ -78,9 +86,11 @@ async function createHarness(documents: readonly FuzzDocument[], mocks: readonly
   vi.doMock(GLYPH_OUTLINES, () => glyphOutlines);
   for (const mock of mocks) vi.doMock(mock.path, mock.factory as never);
   const storage = { map: new Map<string, string>(), failing: false, lastSaveOk: true, savesThisOp: 0 };
+  const projectFiles = Object.assign({}, ...documents.map((document) => document.files ?? {})) as Record<string, string>;
+  const hasProjectFiles = Object.keys(projectFiles).length > 0;
   try {
     const { setActiveEditorPlatform } = await import("../../packages/app/src/platform/current.js");
-    setActiveEditorPlatform({
+    const platform: EditorPlatform = {
       id: "test",
       persistence: {
         load: (key) => storage.map.get(key) ?? null,
@@ -94,18 +104,23 @@ async function createHarness(documents: readonly FuzzDocument[], mocks: readonly
           storage.map.set(key, value);
         }
       }
-    });
+    };
+    // Documents with project files read them, and the controlled images, from
+    // the fake disk beside them, as the cold reference does.
+    setActiveEditorPlatform(hasProjectFiles ? graphicsFuzzPlatform(platform) : platform);
     const { useEditorStore } = await import("../../packages/app/src/store/store.js");
     const compute = await import("../../packages/app/src/compute.js");
+    const { invalidateImageAssetPath } = await import("../../packages/app/src/image-asset-cache.js");
     const store = useEditorStore as unknown as Store;
     const initial = store.getState().activeDocumentId;
     for (const document of documents) store.getState().dispatch({ type: "NEW_DOCUMENT", source: document.source, title: document.label });
     store.getState().dispatch({ type: "CLOSE_DOCUMENT", documentId: initial });
-    const harness: Harness = { store, compute, storage, scheduler: { running: null, queued: null }, saves: [], disk: new Map(), diskClock: 0, gesture: null, requestCounter: 0 };
+    const harness: Harness = { store, compute, invalidateAssetPath: invalidateImageAssetPath, projectFiles, storage, scheduler: { running: null, queued: null }, saves: [], disk: new Map(), diskClock: 0, gesture: null, requestCounter: 0 };
     // The documents are files on disk, as when opened from the file system.
-    for (const doc of Object.values(store.getState().documents)) {
+    for (const [index, doc] of Object.values(store.getState().documents).entries()) {
       if (!doc) throw new Error("Undefined document session in fuzz state");
-      const path = `/fuzz/${doc.id}.tex`;
+      // A document with project files lives in their folder.
+      const path = Object.keys(documents[index]?.files ?? {}).length > 0 ? fuzzProjectFilePath(`${doc.id}.tex`) : `/fuzz/${doc.id}.tex`;
       const revision = nextDiskRevision(harness, doc.source);
       harness.disk.set(path, { source: doc.source, revision, history: new Set([doc.source]) });
       store.getState().dispatch({ type: "MARK_DOCUMENT_SAVED", documentId: doc.id, savedSource: doc.source,
@@ -311,9 +326,12 @@ async function checkSettledRender(harness: Harness): Promise<string[]> {
 }
 
 function stripRunIdentities(text: string): string {
-  return text.includes("tex:") || text.includes("|sm:")
+  const stripped = text.includes("tex:") || text.includes("|sm:")
     ? text.replace(/\btex:\d+\b/gu, "tex:*").replace(/\|sm:[0-9a-z]+/gu, "|sm:*")
     : text;
+  // The graphics bundle key fingerprints the asset cache's generation, which a
+  // file change advances and a cold instance never has (compute-fuzz.ts).
+  return stripped.includes("image-assets:") ? stripped.replace(/image-assets:fnv1a32:[0-9a-f]+:\d+/gu, "image-assets:*") : stripped;
 }
 
 // ── Edit commands and their targets ─────────────────────────────────────────
@@ -391,6 +409,7 @@ function changeWithin(before: string, after: string, target: { from: number; to:
 
 /** `mocks` replace modules of the store under test (vi.doMock paths, relative to compute-instances.ts's directory). */
 export async function runStoreOps(documents: readonly FuzzDocument[], ops: readonly StoreOp[], mocks: readonly ModuleMock[] = []): Promise<{ failure: StoreFailure | null; counts: Record<string, number> }> {
+  resetFuzzProjectDisk(documents.flatMap((document) => Object.entries(document.files ?? {})));
   const harness = await createHarness(documents, mocks);
   const counts: Record<string, number> = {};
   const count = (key: string) => { counts[key] = (counts[key] ?? 0) + 1; };
@@ -608,6 +627,19 @@ export async function runStoreOps(documents: readonly FuzzDocument[], ops: reado
         case "storage-fault":
           harness.storage.failing = r[0] < 0.5;
           break;
+        case "project-file-change": {
+          const names = Object.keys(harness.projectFiles).sort();
+          if (names.length === 0) break;
+          const name = names[Math.floor(r[0] * names.length)];
+          const current = readFuzzProjectFile(name) ?? harness.projectFiles[name];
+          const edit = benignTextEdit(current, makeRng(Math.floor(r[1] * 2 ** 31)));
+          const text = r[2] < 0.2 ? harness.projectFiles[name] : current.slice(0, edit.from) + edit.insert + current.slice(edit.to);
+          harness.invalidateAssetPath(writeFuzzProjectFile(name, text));
+          count("project-file:changed");
+          // The asset refresh token changes the compute input: the app renders again.
+          schedule(harness, r[3] < 0.5);
+          break;
+        }
       }
     } catch (error) {
       return fail("threw", [String(error instanceof Error ? error.stack : error)]);
@@ -624,13 +656,15 @@ const WEIGHTS: [StoreOpKind, number][] = [
   ["save-finish", 3], ["external-write", 2], ["refresh", 3], ["storage-fault", 2]
 ];
 
-export function generateStoreOps(seed: number, steps: number): StoreOp[] {
+/** `projectFiles`: also change the documents' project files (their weight is added only then, so other runs replay unchanged). */
+export function generateStoreOps(seed: number, steps: number, { projectFiles = false }: { projectFiles?: boolean } = {}): StoreOp[] {
   const rng = makeRng(seed);
-  const total = WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
+  const weights: [StoreOpKind, number][] = projectFiles ? [...WEIGHTS, ["project-file-change", 6]] : WEIGHTS;
+  const total = weights.reduce((sum, [, weight]) => sum + weight, 0);
   const ops: StoreOp[] = [];
   for (let step = 0; step < steps; step += 1) {
     let roll = rng() * total;
-    const kind = WEIGHTS.find(([, weight]) => (roll -= weight) < 0)?.[0] ?? "type";
+    const kind = weights.find(([, weight]) => (roll -= weight) < 0)?.[0] ?? "type";
     ops.push({ kind, r: [rng(), rng(), rng(), rng()] });
   }
   ops.push({ kind: "settle", r: [0, 0, 0, 0] });

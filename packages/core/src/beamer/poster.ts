@@ -3,17 +3,24 @@ import type { Diagnostic } from "../diagnostics/types.js";
 import type { MacroBinding } from "../macros/types.js";
 import { parseOptionListRaw } from "../options/parse.js";
 import { texScannedDimensionPt } from "../text/tex/dimensions.js";
+import { applyBeamerModes } from "./modes.js";
 import { preambleCommandScope } from "./preamble-edit-context.js";
+import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "./project-files.js";
+import { scanBeamerDocument } from "./scan.js";
 import { beamerControlSequencesIn, beamerOptionalArgumentAfter, beamerRequiredArgumentAfter, beamerSourceValueTokens, createBeamerSyntaxContext, type BeamerSyntaxContext } from "./syntax.js";
-import type { BeamerDocumentModel } from "./types.js";
+import type { BeamerDocumentModel, BeamerThemeKind } from "./types.js";
 
 /**
- * beamerposter 1.13 (TeX Live 2026 `beamerposter.sty`), as loaded literally
- * by the document's own preamble. Loads through theme files, input files or
- * macros need preamble execution and are not seen here.
+ * beamerposter 1.13 (TeX Live 2026 `beamerposter.sty`), as loaded at top
+ * level by the preamble (with `\input` files, local packages and macros
+ * that load packages in place, input-files.ts) or by a local theme or
+ * package file it loads. Options come from `\PassOptionsToPackage`, a
+ * theme's or package's default option handler and the load itself, in
+ * LaTeX's order. Loads inside macros, groups or conditionals need preamble
+ * execution and are reported instead.
  */
 export type BeamerPosterSettings = {
-  /** The `\usepackage` command that loads the package. */
+  /** The command that loads the package: `\usepackage{beamerposter}`, or the theme or package use in the preamble that leads to it. */
   span: Span;
   size: BeamerPosterSize;
   portrait: boolean;
@@ -111,9 +118,10 @@ const settingsCache = new WeakMap<BeamerDocumentModel, BeamerPosterSettings | nu
 const scopedLoads = new WeakMap<BeamerDocumentModel, Span>();
 
 /**
- * A load this preview does not execute: inside a macro, group or
- * conditional (ICML 2026's `\PosterWorkshop`). Reported so that the poster
- * is not silently shown as a slide.
+ * A load this preview does not execute: inside a group, a conditional or a
+ * macro that the preamble does not use at top level (a macro it does use,
+ * like ICML 2026's `\PosterWorkshop`, is expanded in the effective preamble).
+ * Reported so that the poster is not silently shown as a slide.
  */
 export function beamerPosterUnsupportedLoad(document: BeamerDocumentModel, context?: BeamerSyntaxContext): Diagnostic | null {
   if (scanBeamerPoster(document, context)) return null;
@@ -127,33 +135,150 @@ export function scanBeamerPoster(
   context?: BeamerSyntaxContext
 ): BeamerPosterSettings | null {
   if (settingsCache.has(document)) return settingsCache.get(document) ?? null;
-  const settings = /beamerposter/u.test(document.source.slice(document.preamble.span.from, document.preamble.span.to))
-    ? scanUncached(document, context ?? createBeamerSyntaxContext(document.source))
+  const files = beamerProjectFiles(document);
+  const preamble = document.source.slice(document.preamble.span.from, document.preamble.span.to);
+  const settings = /beamerposter/u.test(preamble) || (files !== undefined && LOADS_FILES.test(preamble))
+    ? scanUncached(document, context ?? createBeamerSyntaxContext(document.source), files)
     : null;
   settingsCache.set(document, settings);
   return settings;
 }
 
-function scanUncached(document: BeamerDocumentModel, context: BeamerSyntaxContext): BeamerPosterSettings | null {
+const LOADS_FILES = /\\(?:use(?:color|font|inner|outer)?theme|usepackage|RequirePackage)(?![A-Za-z@])/u;
+const LOCAL_FILE_DEPTH = 4;
+const THEME_FILE_KINDS: ReadonlyMap<string, BeamerThemeKind> = new Map([
+  ["usetheme", "theme"], ["usecolortheme", "color-theme"], ["usefonttheme", "font-theme"],
+  ["useinnertheme", "inner-theme"], ["useoutertheme", "outer-theme"],
+]);
+// Options a theme or package declares for itself (kvoptions, LaTeX, Beamer).
+const OPTION_DECLARATIONS = new Set(["DeclareDefaultOption", "DeclareBoolOption", "DeclareStringOption", "DeclareComplementaryOption", "DeclareVoidOption", "DeclareOption", "DeclareOptionBeamer"]);
+const DEFAULT_OPTION_HANDLERS = new Set(["DeclareDefaultOption", "DeclareOption", "DeclareOptionBeamer"]);
+const OPTION_PROCESSORS = new Set(["ProcessKeyvalOptions", "ProcessLocalKeyvalOptions", "ProcessOptions", "ProcessOptionsBeamer"]);
+
+/** One beamerposter option, with the span diagnostics point at (in the document). */
+type PosterOption = { key: string; value: string | null; span: Span };
+
+type PosterSearch = {
+  readonly files: BeamerProjectFiles | undefined;
+  /** `\PassOptionsToPackage{...}{beamerposter}` so far, in order: LaTeX puts them before the load's own. */
+  readonly passed: PosterOption[];
+  readonly visited: Set<string>;
+  scoped: Span | null;
+};
+
+type PosterLoad = { span: Span; options: PosterOption[] };
+
+/**
+ * The beamerposter load TeX executes first, in reading order: in the
+ * preamble itself, or in a local theme or package file it loads (and the
+ * files those load). A file's load is reported at the command in the
+ * document that brought the file in.
+ */
+function findPosterLoad(
+  document: BeamerDocumentModel,
+  context: BeamerSyntaxContext,
+  search: PosterSearch,
+  file: { use: Span; options: readonly PosterOption[]; depth: number } | null
+): PosterLoad | null {
   const limit = document.preamble.span.to;
-  const controls = beamerControlSequencesIn(context, document.preamble.span);
-  let found: { span: Span; options: BeamerOptionValue | null } | null = null;
-  let loadIndex = -1;
-  for (const [index, command] of controls.entries()) {
+  const at = (span: Span): Span => file?.use ?? span;
+  const declared = new Set<string>();
+  let forwards = false;
+  for (const command of beamerControlSequencesIn(context, document.preamble.span)) {
+    const scope = preambleCommandScope(document, { from: command.from, to: command.to }, context);
+    if (file && OPTION_DECLARATIONS.has(command.name)) {
+      const star = document.source[command.to] === "*";
+      const optional = star ? null : beamerOptionalArgumentAfter(context, command.to, limit);
+      const argument = beamerRequiredArgumentAfter(context, star ? command.to + 1 : optional?.span.to ?? command.to, limit);
+      if (!star && command.name !== "DeclareDefaultOption" && argument) declared.add(beamerSourceValueTokens(context, argument).trim());
+      if ((star || command.name === "DeclareDefaultOption") && DEFAULT_OPTION_HANDLERS.has(command.name) && argument &&
+        /\\PassOptionsToPackage\s*\{\s*\\CurrentOption\s*\}\s*\{[^{}]*\bbeamerposter\b[^{}]*\}/u.test(beamerSourceValueTokens(context, argument))) forwards = true;
+      continue;
+    }
+    if (file && forwards && scope === "top-level" && OPTION_PROCESSORS.has(command.name)) {
+      // The default handler passes each undeclared option on, as written.
+      search.passed.push(...file.options.filter(option => !declared.has(option.key)));
+      forwards = false;
+      continue;
+    }
+    if (command.name === "PassOptionsToPackage" && scope === "top-level") {
+      const options = beamerRequiredArgumentAfter(context, command.to, limit);
+      const names = options ? beamerRequiredArgumentAfter(context, options.span.to, limit) : null;
+      if (options && names && packageNames(context, names).includes("beamerposter")) search.passed.push(...optionEntries(document, options.contentSpan, at));
+      continue;
+    }
+    const themeKind = THEME_FILE_KINDS.get(command.name);
+    if (themeKind) {
+      if (!search.files) continue;
+      const options = beamerOptionalArgumentAfter(context, command.to, limit);
+      const names = beamerRequiredArgumentAfter(context, options?.span.to ?? command.to, limit);
+      if (!names) continue;
+      const use = file?.use ?? { from: command.from, to: names.span.to };
+      const themeOptions = options ? optionEntries(document, options.span, at) : [];
+      for (const name of packageNames(context, names)) {
+        const load = scope === "top-level" ? readLocalFile(beamerThemeFileName(themeKind, name), use, themeOptions, search, file) : null;
+        if (load) return load;
+      }
+      continue;
+    }
     if (command.name !== "usepackage" && command.name !== "RequirePackage") continue;
     const options = beamerOptionalArgumentAfter(context, command.to, limit);
     const names = beamerRequiredArgumentAfter(context, options?.span.to ?? command.to, limit);
-    if (!names || !beamerSourceValueTokens(context, names).split(",").some(name => name.trim() === "beamerposter")) continue;
-    if (preambleCommandScope(document, { from: command.from, to: command.to }, context) !== "top-level") {
-      scopedLoads.set(document, { from: command.from, to: names.span.to });
-      continue;
+    if (!names) continue;
+    const span = { from: command.from, to: names.span.to };
+    for (const name of packageNames(context, names)) {
+      if (scope !== "top-level") {
+        if (name === "beamerposter") search.scoped ??= at(span);
+        continue;
+      }
+      if (name === "beamerposter") return { span: at(span), options: [...search.passed, ...(options ? optionEntries(document, options.span, at) : [])] };
+      const load = readLocalFile(`${name}.sty`, file?.use ?? span, options ? optionEntries(document, options.span, at) : [], search, file);
+      if (load) return load;
     }
-    found = { span: { from: command.from, to: names.span.to }, options };
-    loadIndex = index;
-    break;
   }
-  if (!found) return null;
-  const loaded = found;
+  return null;
+}
+
+function readLocalFile(
+  name: string,
+  use: Span,
+  options: readonly PosterOption[],
+  search: PosterSearch,
+  parent: { depth: number } | null
+): PosterLoad | null {
+  const depth = (parent?.depth ?? -1) + 1;
+  if (depth >= LOCAL_FILE_DEPTH || search.visited.has(name)) return null;
+  // LaTeX reads a package once; a second load only checks its options.
+  search.visited.add(name);
+  const text = search.files?.readText(name) ?? null;
+  if (text === null || !LOADS_FILES.test(text) && !/beamerposter/u.test(text)) return null;
+  const { document } = scanBeamerThemeFileDocument(text);
+  return findPosterLoad(document, createBeamerSyntaxContext(document.source), search, { use, options, depth });
+}
+
+function packageNames(context: BeamerSyntaxContext, names: BeamerOptionValue): string[] {
+  return beamerSourceValueTokens(context, names).split(",").map(name => name.trim()).filter(name => /^[A-Za-z0-9_./-]+$/u.test(name));
+}
+
+function optionEntries(document: BeamerDocumentModel, span: Span, at: (span: Span) => Span): PosterOption[] {
+  return parseOptionListRaw(document.source.slice(span.from, span.to), span.from).entries.flatMap(entry => {
+    if (entry.kind === "unknown") return [];
+    return [{ key: entry.key.trim(), value: entry.kind === "kv" ? unbrace(entry.valueRaw) : null, span: at(entry.span) }];
+  });
+}
+
+function scanUncached(document: BeamerDocumentModel, context: BeamerSyntaxContext, files: BeamerProjectFiles | undefined): BeamerPosterSettings | null {
+  const limit = document.preamble.span.to;
+  // What \mode skips in presentation mode is blanked, offsets unchanged (modes.ts).
+  const modeSource = applyBeamerModes(document.source, "beamer", document.preamble.span.from, limit);
+  const scanned = modeSource === document.source ? document : scanBeamerDocument(modeSource);
+  const scannedContext = modeSource === document.source ? context : createBeamerSyntaxContext(modeSource);
+  const search: PosterSearch = { files, passed: [], visited: new Set(), scoped: null };
+  const loaded = findPosterLoad(scanned, scannedContext, search, null);
+  if (search.scoped && !loaded) scopedLoads.set(document, search.scoped);
+  if (!loaded) return null;
+  const controls = beamerControlSequencesIn(context, document.preamble.span);
+  const loadIndex = controls.findIndex(command => command.from === loaded.span.from);
   const diagnostics: Diagnostic[] = [];
   const warn = (code: string, message: string, span: Span = loaded.span) =>
     diagnostics.push({ severity: "warning", code, message, span });
@@ -163,13 +288,8 @@ function scanUncached(document: BeamerDocumentModel, context: BeamerSyntaxContex
   let scale = "1.0";
   let width: string | null = null;
   let height: string | null = null;
-  const entries = loaded.options
-    ? parseOptionListRaw(document.source.slice(loaded.options.span.from, loaded.options.span.to), loaded.options.span.from).entries
-    : [];
-  for (const entry of entries) {
-    if (entry.kind === "unknown") continue;
-    const key = entry.key.trim();
-    const value = entry.kind === "kv" ? unbrace(entry.valueRaw) : null;
+  for (const entry of loaded.options) {
+    const { key, value } = entry;
     if (key === "size") {
       const choice = (value ?? "a0").toLowerCase();
       const known = POSTER_SIZES.find(candidate => candidate === choice);

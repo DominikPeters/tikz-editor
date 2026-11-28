@@ -2,7 +2,7 @@ import { getActiveDocument, requireDocumentSession } from "../../packages/app/sr
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FuzzDocument } from "./compute-fuzz.js";
+import { posterFuzzDocument, type FuzzDocument } from "./compute-fuzz.js";
 import type { ModuleMock } from "./compute-instances.js";
 import { generateStoreOps, runStoreOps } from "./store-fuzz.js";
 import type { EditorAction, EditorState } from "../../packages/app/src/store/types.js";
@@ -72,4 +72,21 @@ describe("store fuzzer catches sabotaged store behaviour", () => {
       expect(caught).toBe(true);
     }, 900_000);
   }
+
+  it("a project file change leaves its cached text in place", async () => {
+    const posters = [posterFuzzDocument(20261127, 6), posterFuzzDocument(20261127, 3)];
+    const mocks: ModuleMock[] = [{
+      path: "../../packages/app/src/project-files.js",
+      factory: async (importOriginal) => {
+        const original = await importOriginal() as typeof import("../../packages/app/src/project-files.js");
+        return { ...original, invalidateProjectFilePath: (() => {}) as typeof original.invalidateProjectFilePath };
+      }
+    }];
+    let caught = false;
+    for (let seed = 1; seed <= 8 && !caught; seed += 1) {
+      const result = await runStoreOps(posters, generateStoreOps(9500 + seed, 60, { projectFiles: true }), mocks);
+      caught = result.failure?.invariant === "settled render";
+    }
+    expect(caught).toBe(true);
+  }, 900_000);
 });

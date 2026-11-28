@@ -938,7 +938,7 @@ function appendMetadataText(params: {
     id: `${params.context.frame.id}:${params.id}`,
     sourceSpan: value.contentSpan,
     bounds: params.bounds,
-    source: { kind: "mapped", value },
+    source: { kind: "mapped", value, ...(params.field === "title" ? {} : { insert: "short" as const }) },
     fontRole: "footline",
     colorRole: params.colorRole,
     alignment: params.alignment,

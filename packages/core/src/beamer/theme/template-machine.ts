@@ -6,6 +6,7 @@ import { concatMappedText, createGeneratedMappedText, type MappedText } from "..
 import { createBeamerTexTextFontProfile } from "./font.js";
 import { beamerNamedFontSizes, beamerTrivlistSpacing } from "./font-sizes.js";
 import { resolveBeamerThemeColor } from "./resolve.js";
+import { beamerColorRgbToCss, resolveBeamerColorExpressionRgb, type BeamerColorRgb } from "./color-declarations.js";
 import {
   EMPTY_FRAG,
   TemplateReader,
@@ -81,10 +82,16 @@ export type TemplateEnvironment = {
   blockTitle?: TemplateFrag;
   /** Offsets inside the template that map to the main document. */
   blockTitleMapped?: boolean;
+  /**
+   * `"size"`: a tikzpicture takes its size (nothing for `overlay`, the
+   * rectangle of a leading `\useasboundingbox` otherwise) and is not drawn.
+   * Without it a tikzpicture is outside the vocabulary.
+   */
+  tikzPictures?: "size";
 };
 
 export type TemplatePaint =
-  | { kind: "fill"; x: number; y: number; w: number; h: number; color: string }
+  | { kind: "fill"; x: number; y: number; w: number; h: number; color: string; radius?: number }
   /** Where a block template's body begins. */
   | { kind: "slot"; x: number; y: number; w: number }
   | {
@@ -147,6 +154,12 @@ type Registers = {
   minipage: boolean;
   /** `\@listdepth`: `\list` environments (changepage's adjustwidth) the text is in. */
   listDepth: number;
+  /**
+   * What `\\` is: a comma (`\def\\{,}` in head- and footlines), `\@centercr`
+   * (after `\centering` and kin), `\@normalcr` (after `\@parboxrestore`), or
+   * inferred from the alignment (block templates).
+   */
+  cr: "comma" | "center" | "normal" | "auto";
 };
 
 type Para = {
@@ -161,10 +174,18 @@ type Para = {
   startText: string;
   vadjust: Glue[];
   lastSpace: boolean;
+  /** A line of boxes (minipages, parboxes, vboxes) and the glue between them; null for text. */
+  inline: InlineItem[] | null;
+  /** Where text after the last item of an inline line starts, in `pieces`, and the font and colour there. */
+  inlineMark: { at: number; font: BeamerThemeFont; color: string; text: boolean };
+  /** `\\` before anything visible: replayed when text follows, dropped when none does. */
+  leadingBreaks: TemplateFrag[];
 };
 
+type InlineItem = { kind: "box"; box: TemplateBox } | { kind: "glue"; pt: number; fill: number; removable: boolean; source?: TemplateFrag };
+
 type Frame = {
-  kind: "root" | "colorbox" | "column" | "columns" | "slot-wrapper";
+  kind: "root" | "colorbox" | "column" | "columns" | "slot-wrapper" | "box";
   items: VItem[];
   prevDepth: number;
   para: Para | null;
@@ -179,8 +200,21 @@ type Frame = {
   boxHeight?: number | undefined;
   boxDepth?: number | undefined;
   boxAlign?: "c" | "t" | "T" | "b";
-  columns?: Array<{ x: number; box: TemplateBox }>;
+  columns?: Array<{ x: number; box: TemplateBox; before?: number }>;
+  /** Fixed glue (`\hskip`, spaces) waiting for the next column. */
+  columnsGlue?: number;
   columnsAlign?: "c" | "t" | "T" | "b";
+  /** A `\vbox`, `\vtop`, `minipage` or `\parbox`. */
+  box?: BoxSpec;
+};
+
+type BoxSpec = {
+  kind: "vbox" | "vtop" | "minipage" | "parbox";
+  /** Outer position: the baseline at the top line (t), bottom line (b) or centred on the math axis (c). */
+  pos: "c" | "t" | "b";
+  /** A height to pack to, with the content's position in it. */
+  height?: number;
+  inner: "c" | "t" | "b" | "s";
 };
 
 type Group = { saved: Registers; para: Para | null; frameDepth: number };
@@ -201,17 +235,29 @@ const SIZE_COMMANDS = new Set([
 const PASS_PROCESSED: ReadonlySet<string> = new Set([
   "textbf", "textit", "textsc", "textrm", "textsf", "texttt", "textup", "textmd", "textsl", "textnormal",
   "emph", "MakeUppercase", "MakeLowercase", "textsuperscript", "textsubscript", "mbox", "alert", "underline",
+  "phantom", "hphantom", "vphantom",
 ]);
 const PASS_RAW_ARGS: ReadonlyMap<string, { optional: boolean; raw: number; processed: number }> = new Map([
   ["hspace", { optional: false, raw: 1, processed: 0 }],
   ["rule", { optional: true, raw: 2, processed: 0 }],
   ["includegraphics", { optional: true, raw: 1, processed: 0 }],
   ["textcolor", { optional: true, raw: 1, processed: 1 }],
+  // The raised text (and any [height][depth]) follows and runs as written.
+  ["raisebox", { optional: false, raw: 1, processed: 1 }],
+  ["url", { optional: false, raw: 1, processed: 0 }],
 ]);
 const PASS_BARE: ReadonlySet<string> = new Set([
   "hfill", "quad", "qquad", "enspace", ",", " ", "ldots", "dots", "today", "textbullet", "&", "%", "$", "#", "_", "{", "}",
-  "textbackslash", "/", "-", "newline", "textellipsis", "hfil", "hss",
+  "textbackslash", "/", "-", "newline", "textellipsis", "hfil", "hss", "strut",
+  // Accents: the accented letter follows and is copied as written.
+  "'", "`", "^", "\"", "~", "=", ".",
 ]);
+
+/** LaTeX's text font commands and the declarations they apply to their argument. */
+const TEXT_FONT_DECLARATIONS: Readonly<Record<string, string>> = {
+  textbf: "bfseries", textmd: "mdseries", textit: "itshape", textsl: "slshape", textsc: "scshape", textup: "upshape",
+  textrm: "rmfamily", textsf: "sffamily", texttt: "ttfamily", emph: "emph",
+};
 
 const FONT_FAMILY_COMMANDS: Readonly<Record<string, "serif" | "sans" | "monospace">> = {
   rmfamily: "serif", sffamily: "sans", ttfamily: "monospace",
@@ -227,15 +273,16 @@ const NAMED_SPACING: Readonly<Record<string, Glue>> = {
   smallskip: { pt: 3, fill: 0 }, medskip: { pt: 6, fill: 0 }, bigskip: { pt: 12, fill: 0 },
 };
 
-const fontUnitCache = new WeakMap<BeamerThemeFont, { em: number; ex: number }>();
+const fontUnitCache = new WeakMap<BeamerThemeFont, { em: number; ex: number; space: number }>();
 
-export function templateFontUnits(font: BeamerThemeFont): { em: number; ex: number } {
+export function templateFontUnits(font: BeamerThemeFont): { em: number; ex: number; space: number } {
   const cached = fontUnitCache.get(font);
   if (cached) return cached;
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
   const ex = Math.round(Number(resolved.atPt) * resolved.data.fontdimen.xheight * 65_536) / 65_536;
-  const units = { em: font.sizePt, ex };
+  const space = Math.round(Number(resolved.atPt) * resolved.data.fontdimen.space * 65_536) / 65_536;
+  const units = { em: font.sizePt, ex, space };
   fontUnitCache.set(font, units);
   return units;
 }
@@ -259,6 +306,7 @@ export class TemplateMachine {
   readonly flags = new Map<string, boolean>();
   readonly unsupported = new Set<string>();
   private readonly inputs: TemplateReader[] = [];
+  private readonly insertedReaders = new WeakSet<TemplateReader>();
   private registers: Registers;
   private readonly groups: Group[] = [];
   private frames: Frame[] = [{ kind: "root", items: [], prevDepth: NO_PREV, para: null, startsGroup: false, options: {} }];
@@ -281,7 +329,7 @@ export class TemplateMachine {
       leftFinite: 0, rightFinite: 0, leftInfinite: false, rightInfinite: false,
       parskip: 0, hsize: env.width, textwidth: env.width, linewidth: env.width,
       offInterline: false, normalBaselineSkip: env.font.lineHeightPt, ignoreSpaces: false,
-      lengths: new Map(env.registers), parshape: null, atRightskip: false, minipage: false, listDepth: 0,
+      lengths: new Map(env.registers), parshape: null, atRightskip: false, minipage: false, listDepth: 0, cr: "auto",
     };
   }
 
@@ -407,6 +455,15 @@ export class TemplateMachine {
       if (body) this.macros.set(target.name, { params, optionalDefault: null, body });
       return true;
     }
+    if (DOCUMENT_COMMANDS.has(name)) {
+      const target = reader.readGroup(); const spec = reader.readGroup(); const body = reader.readGroup();
+      const macroName = target ? this.registerName(target.text) : "";
+      const signature = spec ? documentCommandSignature(spec) : null;
+      if (macroName && body && signature && !(name === "ProvideDocumentCommand" && this.macros.has(macroName))) {
+        this.macros.set(macroName, { ...signature, body });
+      }
+      return true;
+    }
     if (name === "makeatletter" || name === "makeatother") return true;
     return false;
   }
@@ -480,6 +537,8 @@ export class TemplateMachine {
       const meta = this.metadataFrag(token.name);
       if (!macro && !meta) continue;
       parts.push(fragSlice(frag, last, token.from));
+      // A control word before the expansion must not run into its letters.
+      if (/\\[A-Za-z@]+$/u.test(frag.text.slice(last, token.from))) parts.push(fragGenerated(" "));
       if (macro) {
         const args = this.readMacroArguments(reader, macro);
         parts.push(this.expandFrag(this.substitute(macro.body, args), depth + 1));
@@ -507,6 +566,8 @@ export class TemplateMachine {
       hsize: this.env.width, textwidth: this.env.width, linewidth: this.env.width,
       offInterline: options.normalBaselines !== true, leftFinite: 0, rightFinite: 0, leftInfinite: false, rightInfinite: false, parskip: 0,
       parshape: null, atRightskip: false, minipage: false, listDepth: 0,
+      // beamer's \beamer@typesetheadorfoot: \def\\{,} around the head- and footline.
+      cr: options.colorRole ? "comma" : "auto",
       ...(options.font ? { font: options.font, normalBaselineSkip: options.font.lineHeightPt } : {}),
     };
     if (options.colorRole) {
@@ -564,7 +625,13 @@ export class TemplateMachine {
     switch (token.kind) {
       case "space":
         if (this.registers.ignoreSpaces) return;
-        if (this.frame().para?.content) this.emit(fragGenerated(" "), true);
+        if (this.frame().kind === "columns") {
+          // Columns are an \hbox: a space between them is glue beside the \hfills.
+          const columns = this.frame(); columns.columnsGlue = (columns.columnsGlue ?? 0) + templateFontUnits(this.registers.font).space;
+          return;
+        }
+        // In horizontal mode (after \leavevmode, e.g. a beamercolorbox without vmode) a space is glue.
+        if (this.frame().para) this.emit(fragGenerated(" "), true);
         return;
       case "par": this.finishPara(); return;
       case "param": throw new TemplateUnsupported(`#${token.index}`);
@@ -575,8 +642,10 @@ export class TemplateMachine {
 
   private handleChar(token: Extract<TemplateToken, { kind: "char" }>): void {
     this.registers.ignoreSpaces = false;
-    if (token.char === "{") { this.pushGroup(); return; }
-    if (token.char === "}") { this.popGroup(); return; }
+    // Braces of inserted text (`\inst{1}`) keep their source offsets, so that its paragraph spans them.
+    const inserted = this.insertedReaders.has(this.requireReader());
+    if (token.char === "{") { this.pushGroup(inserted ? this.currentSource(token) : undefined); return; }
+    if (token.char === "}") { this.popGroup(inserted ? this.currentSource(token) : undefined); return; }
     this.startPara();
     if (token.char === "$") this.inMath = !this.inMath;
     this.emit(this.currentSource(token), false);
@@ -584,20 +653,20 @@ export class TemplateMachine {
 
   // -- groups ---------------------------------------------------------
 
-  private pushGroup(): void {
+  private pushGroup(brace: TemplateFrag = fragGenerated("{")): void {
     const frame = this.frame();
     const group: Group = { saved: cloneRegisters(this.registers), para: null, frameDepth: this.frames.length };
     this.groups.push(group);
     const para = frame.para;
-    if (para) { para.open += 1; group.para = para; this.pieces(para, fragGenerated("{")); }
+    if (para) { para.open += 1; group.para = para; this.pieces(para, brace); }
   }
 
-  private popGroup(): void {
+  private popGroup(brace: TemplateFrag = fragGenerated("}")): void {
     const group = this.groups.pop();
     if (!group) throw new TemplateUnsupported("unbalanced }");
     if (group.frameDepth !== this.frames.length) throw new TemplateUnsupported("group crossing an environment");
     const frame = this.frame();
-    if (group.para && frame.para === group.para) { group.para.open -= 1; this.pieces(group.para, fragGenerated("}")); }
+    if (group.para && frame.para === group.para) { group.para.open -= 1; this.pieces(group.para, brace); }
     this.registers = group.saved;
   }
 
@@ -619,7 +688,7 @@ export class TemplateMachine {
     const base = open[0]?.saved ?? this.registers;
     const para: Para = {
       id: ++this.paraCounter, pieces: [], content: false, visible: false, open: 0, startFont: base.font,
-      startText: base.text, vadjust: [], lastSpace: false,
+      startText: base.text, vadjust: [], lastSpace: false, inline: null, inlineMark: { at: 0, font: base.font, color: base.text, text: false }, leadingBreaks: [],
     };
     frame.para = para;
     open.forEach((group, index) => {
@@ -645,7 +714,11 @@ export class TemplateMachine {
   private emit(frag: TemplateFrag, space: boolean): void {
     const para = this.frame().para;
     if (!para) return;
-    if (!space && !/^\\(?:hspace|hfill|quad|qquad|enspace)(?![A-Za-z@])/u.test(frag.text)) para.visible = true;
+    if (para.inline) { this.inlineMaterial(para, frag, space); return; }
+    if (!space && !/^\\(?:hspace|hfill|quad|qquad|enspace)(?![A-Za-z@])/u.test(frag.text)) {
+      if (!para.visible && para.leadingBreaks.length > 0) { para.pieces.push(...para.leadingBreaks); para.leadingBreaks = []; }
+      para.visible = true;
+    }
     // Separate space tokens are separate glue, even when commands between them print nothing.
     if (space) { if (para.lastSpace) frag = fragGenerated("\\ "); para.lastSpace = true; } else para.lastSpace = false;
     para.content = true;
@@ -667,7 +740,11 @@ export class TemplateMachine {
     const registers = this.registers;
     const { x, width } = this.textArea();
     let box: TemplateBox;
-    if (!para.content) {
+    para.inline ??= this.ruleLine(para);
+    if (para.inline) {
+      this.closeTextRun(para);
+      this.append(frame, this.packInlineLine(para.inline, x, width), 0, registers.normalBaselineSkip, true);
+    } else if (!para.content) {
       box = { w: registers.hsize, h: 0, d: 0, firstH: 0, paint: [] };
       this.append(frame, box, 0, registers.normalBaselineSkip);
     } else {
@@ -690,9 +767,11 @@ export class TemplateMachine {
       if (segments.length > 1) {
         // \hfill spreads the pieces of one line over its width (the engine has no \hfill).
         // A trailing glue would be dropped at the end of the measured line; an empty box keeps it.
-        const parts = segments.map((part, index) => part.text.trim() === "" ? null
+        // A piece of glue alone (`\hspace{...}` before the first \hfill) is measured here: the engine wants text.
+        const glueWidths = segments.map(part => this.glueOnlyWidth(part, para.startFont));
+        const parts = segments.map((part, index) => part.text.trim() === "" || glueWidths[index] !== null ? null
           : request(index === segments.length - 1 && /(?:\\hspace\{[^{}]*\}| |\\ )$/u.test(part.text) ? fragConcat([part, fragGenerated("\\mbox{}")]) : part, true));
-        const natural = parts.reduce((sum, part) => sum + (part?.measured.naturalWidth ?? 0), 0);
+        const natural = parts.reduce((sum, part, index) => sum + (part?.measured.naturalWidth ?? glueWidths[index] ?? 0), 0);
         if (parts.some(part => part && part.measured.extent - part.measured.endingDepth > part.measured.firstHeight * 3 + 1000)) throw new TemplateUnsupported("\\hfill over several lines");
         const gap = (width - natural) / (segments.length - 1);
         if (gap < 0) throw new TemplateUnsupported("\\hfill in an overfull line");
@@ -708,7 +787,7 @@ export class TemplateMachine {
             height: part.measured.extent, mapped: part.mapped, font: para.startFont, color: para.startText, alignment: "left", justify: false,
             baselineSkipPt: part.measured.baselineSkip, laid: part.measured.laid, sourceSpan: part.sourceSpan,
           });
-          cursor += (part?.measured.naturalWidth ?? 0) + gap;
+          cursor += (part?.measured.naturalWidth ?? glueWidths[index] ?? 0) + gap;
         });
         box = { w: registers.hsize, h, d, firstH, paint };
         this.append(frame, box, 0, registers.normalBaselineSkip, true);
@@ -728,6 +807,28 @@ export class TemplateMachine {
       this.append(frame, box, 0, measure.baselineSkip, true);
     }
     for (const glue of para.vadjust) frame.items.push({ kind: "glue", glue });
+  }
+
+  /** The width of a piece that holds only glue (spaces, `\hspace`) and declarations; null when it holds anything else. */
+  private glueOnlyWidth(frag: TemplateFrag, font: BeamerThemeFont): number | null {
+    const reader = new TemplateReader(frag);
+    let width = 0;
+    let glue = false;
+    for (let token = reader.next(); token; token = reader.next()) {
+      if (token.kind === "space" || (token.kind === "cs" && token.name === " ")) { width += templateFontUnits(font).space; glue = true; continue; }
+      if (token.kind === "char" && (token.char === "{" || token.char === "}")) continue;
+      if (token.kind !== "cs") return null;
+      if (token.name === "hspace") {
+        if (reader.peekChar() === "*") { reader.skipBlanks(); reader.position += 1; }
+        width += this.parseGlue(reader.readGroup()?.text ?? "").pt; glue = true;
+        continue;
+      }
+      if (token.name === "fontsize") { reader.readGroup(); reader.readGroup(); continue; }
+      if (token.name === "color") { reader.readOptional(); reader.readGroup(); continue; }
+      if (/^(?:selectfont|rmfamily|sffamily|ttfamily|bfseries|mdseries|itshape|slshape|scshape|upshape)$/u.test(token.name)) continue;
+      return null;
+    }
+    return glue ? width : null;
   }
 
   /** Where lines of the current paragraph start and how wide they are: the list's `\parshape`, else `\hsize`, less the finite skips. */
@@ -798,7 +899,7 @@ export class TemplateMachine {
     const macro = this.macros.get(name);
     if (macro) { this.expandMacro(token, macro); return; }
     const meta = this.metadataFrag(name);
-    if (meta) { this.inputs.push(new TemplateReader(meta)); return; }
+    if (meta) { const inserted = new TemplateReader(meta); this.insertedReaders.add(inserted); this.inputs.push(inserted); return; }
     const reader = this.requireReader();
     switch (name) {
       case "relax": case "makeatletter": case "makeatother": case "protect": case "ignorespaces":
@@ -813,9 +914,16 @@ export class TemplateMachine {
         const argument = reader.readGroup();
         if (!argument) return;
         const glue = this.parseGlue(this.expandFrag(argument).text);
-        if (this.frame().para) {
-          // In horizontal mode the skip migrates after the line that holds it.
-          this.frame().para?.vadjust.push(glue);
+        const para = this.frame().para;
+        if (para) {
+          // In horizontal mode the skip migrates after the line that holds it. Its \vadjust node
+          // stays in the line, so a space before it is not removed by \unskip or \par; \@esphack
+          // then skips the spaces after it.
+          para.vadjust.push(glue);
+          if (para.lastSpace && !para.inline) { para.pieces.push(fragGenerated("\\mbox{}")); para.lastSpace = false; this.registers.ignoreSpaces = true; }
+        } else if (this.frame().kind === "columns") {
+          // \vadjust in the columns' inner \hbox does not reach the vertical list (LuaLaTeX probe);
+          // \@esphack does not skip the spaces after it there.
         } else {
           const frame = this.frame();
           const depth = frame.prevDepth;
@@ -825,13 +933,57 @@ export class TemplateMachine {
         return;
       }
       case "vfill": this.appendGlue({ pt: 0, fill: 1 }); return;
+      case "hskip": {
+        // A horizontal skip starts a paragraph; the text engine takes it as \hspace.
+        const glue = this.readGlue(reader);
+        if (this.frame().kind === "columns") {
+          // Between columns the skip is material of the columns' \hbox, beside the \hfills.
+          if (glue.fill > 0) throw new TemplateUnsupported("\\hskip with infinite glue between columns");
+          const columns = this.frame(); columns.columnsGlue = (columns.columnsGlue ?? 0) + glue.pt;
+          return;
+        }
+        this.startPara();
+        this.emit(fragGenerated(glue.fill >= 100 ? "\\hfill " : glue.fill > 0 ? "\\hfil " : `\\hspace{${glue.pt}pt}`), false);
+        return;
+      }
+      case "vbox": case "vtop": this.openPrimitiveBox(name); return;
+      case "tikzeditorendbox": this.closeBox(); return;
+      case "parbox": this.openParbox(); return;
+      case "hrule": this.hrule(); return;
+      case "normalbaselines": this.registers.offInterline = false; return;
+      case "hsize": {
+        reader.skipBlanks(); if (reader.peekChar() === "=") reader.position += 1;
+        this.registers.hsize = this.readGlue(reader).pt;
+        return;
+      }
+      case "MakeUppercase": case "MakeLowercase": {
+        if (reader.peekChar() !== "{") break;
+        const argument = reader.readGroup();
+        if (argument) this.inputs.push(new TemplateReader(fragConcat([fragGenerated("{"), this.changeCase(this.expandFrag(argument), name === "MakeUppercase"), fragGenerated("}")])));
+        return;
+      }
+      // \boldmath and \unboldmath select the math version; text is unchanged.
+      case "boldmath": case "unboldmath": if (this.inMath) break; return;
+      case "texorpdfstring": {
+        const text = reader.readGroup(); reader.readGroup();
+        if (text) this.inputs.push(new TemplateReader(text));
+        return;
+      }
+      case "@ifundefined": {
+        const target = reader.readGroup(); const undefinedBranch = reader.readGroup(); const definedBranch = reader.readGroup();
+        const chosen = target && this.isDefined(this.expandFrag(target).text.trim()) ? definedBranch : undefinedBranch;
+        if (chosen) this.inputs.push(new TemplateReader(chosen));
+        return;
+      }
       case "smallskip": case "medskip": case "bigskip": this.appendGlue(NAMED_SPACING[name] ?? { pt: 0, fill: 0 }); return;
       case "parskip": { reader.skipBlanks(); if (reader.peekChar() === "=") reader.position += 1; const glue = this.readGlue(reader); this.registers.parskip = glue.pt; return; }
-      case "centering": case "Centering": this.setAlignment(true, true); return;
-      case "raggedright": case "RaggedRight": this.setAlignment(false, true); this.registers.atRightskip = true; return;
-      case "raggedleft": case "RaggedLeft": this.setAlignment(true, false); return;
+      case "centering": case "Centering": this.setAlignment(true, true); this.centerCr(name); return;
+      case "raggedright": case "RaggedRight": this.setAlignment(false, true); this.registers.atRightskip = true; this.centerCr(name); return;
+      case "raggedleft": case "RaggedLeft": this.setAlignment(true, false); this.centerCr(name); return;
       case "justifying": case "justify": case "normalfont":
         if (name === "normalfont") return;
+        // ragged2e: \justifying restores the \\ saved when the package loaded (\@normalcr).
+        if (this.registers.cr !== "auto") this.registers.cr = "normal";
         this.registers.leftFinite = 0; this.registers.rightFinite = 0; this.registers.leftInfinite = false; this.registers.rightInfinite = false;
         this.registers.atRightskip = false;
         return;
@@ -845,6 +997,15 @@ export class TemplateMachine {
       }
       case "usebeamerfont": this.useBeamerFont(false); return;
       case "usebeamercolor": this.useBeamerColor(); return;
+      case "color": {
+        const model = reader.readOptional();
+        const spec = reader.readGroup();
+        if (!spec) return;
+        const color = this.resolveColor(model?.text.trim() ?? null, this.expandFrag(spec).text.trim());
+        if (color === null) throw new TemplateUnsupported(`\\color{${spec.text.trim()}}`);
+        this.setTextColor(color);
+        return;
+      }
       case "ifbeamercolorempty": this.ifBeamerColorEmpty(); return;
       case "ifx": this.ifx(); return;
       case "ifdefined": { const target = reader.next(); this.branch(target?.kind === "cs" && this.isDefined(target.name)); return; }
@@ -950,6 +1111,17 @@ export class TemplateMachine {
   private passThrough(token: Extract<TemplateToken, { kind: "cs" }>): void {
     const name = token.name;
     const reader = this.requireReader();
+    const declaration = TEXT_FONT_DECLARATIONS[name];
+    if (declaration && reader.peekChar() === "{") {
+      // \textbf{...} is {\bfseries ...} here, so that a paragraph ended inside it (by \\ under
+      // \raggedleft) keeps the font in the next one.
+      const argument = reader.readGroup();
+      if (argument) {
+        const switched = declaration === "emph" ? this.registers.font.shape === "italic" ? "upshape" : "itshape" : declaration;
+        this.inputs.push(new TemplateReader(fragConcat([fragGenerated(`{\\${switched} `), argument, fragGenerated("}")])));
+        return;
+      }
+    }
     if (PASS_PROCESSED.has(name)) {
       this.startPara();
       this.emit(fragSlice(reader.frag, token.from, token.to), false);
@@ -977,9 +1149,33 @@ export class TemplateMachine {
 
   private inMath = false;
 
+  /**
+   * LaTeX's \centering, \raggedright and \raggedleft \let\\\@centercr; ragged2e's
+   * \Centering and kin do so only when \\ is the one saved at load time.
+   */
+  private centerCr(name: string): void {
+    const registers = this.registers;
+    if (registers.cr === "auto") return;
+    if (/^[a-z]/u.test(name) || registers.cr === "normal") registers.cr = "center";
+  }
+
   private lineBreak(token: Extract<TemplateToken, { kind: "cs" }>): void {
     const frame = this.frame();
-    if (!frame.para) throw new TemplateUnsupported("\\\\ outside a paragraph");
+    if (this.registers.cr === "comma") {
+      // \def\\{,}: a comma, and whatever follows is read as text.
+      this.startPara();
+      this.emit(fragGenerated(","), false);
+      return;
+    }
+    if (!frame.para) {
+      // LaTeX: "There's no line here to end"; after the error nothing is added (LuaLaTeX probe).
+      const reader = this.requireReader();
+      const saved = reader.position;
+      if (reader.peekChar() === "*") { reader.skipBlanks(); reader.position += 1; }
+      if (!reader.readOptional() && reader.position !== saved && reader.frag.text.charAt(reader.position - 1) !== "*") reader.position = saved;
+      this.registers.ignoreSpaces = true;
+      return;
+    }
     const reader = this.requireReader();
     const raw: TemplateFrag[] = [fragSlice(reader.frag, token.from, token.to)];
     const saved = reader.position;
@@ -987,7 +1183,8 @@ export class TemplateMachine {
     if (star) { reader.skipBlanks(); reader.position += 1; raw.push(fragGenerated("*")); }
     const option = reader.readOptional();
     if (!option && !star) reader.position = saved;
-    if (this.registers.leftInfinite || this.registers.rightInfinite) {
+    const center = this.registers.cr === "auto" ? this.registers.leftInfinite || this.registers.rightInfinite : this.registers.cr === "center";
+    if (center) {
       // \centering, \raggedleft and \raggedright make \\ end the paragraph (\@centercr):
       // \par\addvspace{-\parskip}, then \vskip with the optional length.
       this.finishPara();
@@ -996,6 +1193,9 @@ export class TemplateMachine {
         const length = this.parseGlue(this.expandFrag(option).text);
         this.frame().items.push({ kind: "glue", glue: length });
       }
+    } else if (!frame.para.visible && !frame.para.inline) {
+      // A break that ends an empty line: the line stays empty, and text after it starts the next one.
+      frame.para.leadingBreaks.push(fragConcat([fragGenerated("\\mbox{}"), ...raw, ...(option ? [fragGenerated("["), this.substituteRegisters(option), fragGenerated("]")] : [])]));
     } else {
       if (option) raw.push(fragGenerated("["), this.substituteRegisters(option), fragGenerated("]"));
       this.emit(fragConcat(raw), false);
@@ -1077,6 +1277,45 @@ export class TemplateMachine {
     const which = option ? option.text.trim() : star ? "fg" : "";
     if (which === "fg") this.setTextColor(fg);
     else if (which === "bg") this.setTextColor(bg);
+  }
+
+  /**
+   * xcolor's `\color[model]{spec}` and `\color{expression}`: `fg` and `bg`
+   * are the colours `\usebeamercolor` set; other names are the document's
+   * `\definecolor`s and xcolor's own, mixed with `!`.
+   */
+  private resolveColor(model: string | null, spec: string): string | null {
+    const numbers = spec.split(",").map(part => Number(part.trim()));
+    const valid = numbers.every(Number.isFinite);
+    const [r = 0, g = 0, b = 0] = numbers;
+    switch (model) {
+      case null: break;
+      case "HTML": return /^[0-9A-Fa-f]{6}$/u.test(spec) ? `#${spec.toLowerCase()}` : null;
+      case "rgb": return valid && numbers.length === 3 ? beamerColorRgbToCss([r, g, b]) : null;
+      case "RGB": return valid && numbers.length === 3 ? beamerColorRgbToCss([r / 255, g / 255, b / 255]) : null;
+      case "gray": return valid && numbers.length === 1 ? beamerColorRgbToCss([numbers[0] ?? 0, numbers[0] ?? 0, numbers[0] ?? 0]) : null;
+      default: return null;
+    }
+    const theme = this.env.theme;
+    const hex = (value: string | undefined): BeamerColorRgb | null => {
+      const match = value ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu.exec(value) : null;
+      return match ? [Number.parseInt(match[1] ?? "0", 16) / 255, Number.parseInt(match[2] ?? "0", 16) / 255, Number.parseInt(match[3] ?? "0", 16) / 255] : null;
+    };
+    const rgb = resolveBeamerColorExpressionRgb(spec, name => {
+      if (name === "fg") return hex(this.registers.fg);
+      if (name === "bg") return hex(this.registers.bg);
+      const role = /^(.*)\.(fg|bg)$/u.exec(name);
+      if (role) {
+        const roleName = Object.keys(theme.colors).find(key => key.toLowerCase() === role[1]) ?? role[1] ?? "";
+        const resolved = resolveBeamerThemeColor(theme, roleName);
+        return hex(role[2] === "fg" ? resolved.fg : resolved.bg);
+      }
+      const known = Object.keys(theme.colorAliasRgb ?? {}).find(key => key.toLowerCase() === name);
+      if (known) return theme.colorAliasRgb?.[known] ?? null;
+      const alias = Object.keys(theme.colorAliases ?? {}).find(key => key.toLowerCase() === name);
+      return alias ? resolveBeamerColorExpressionRgb(theme.colorAliases?.[alias] ?? "", () => null) : null;
+    });
+    return rgb ? beamerColorRgbToCss(rgb) : null;
   }
 
   private ifBeamerColorEmpty(): void {
@@ -1215,6 +1454,30 @@ export class TemplateMachine {
     this.inputs.push(new TemplateReader(this.substitute(macro.body, args)));
   }
 
+  /**
+   * `\MakeUppercase{...}` after expansion: letters outside command names and
+   * math change case. Changed text is generated (it no longer reads as its
+   * source), so the canvas offers the source for it.
+   */
+  private changeCase(frag: TemplateFrag, upper: boolean): TemplateFrag {
+    const reader = new TemplateReader(frag);
+    let text = ""; let math = false; let changed = false;
+    let last = 0;
+    for (let token = reader.next(); token; token = reader.next()) {
+      text += frag.text.slice(last, token.from);
+      const source = frag.text.slice(token.from, reader.position);
+      last = reader.position;
+      if (token.kind === "char" && token.char === "$") math = !math;
+      if (token.kind !== "char" || math) { text += source; continue; }
+      const next = upper ? token.char.toUpperCase() : token.char.toLowerCase();
+      if (next.length !== 1) { text += source; continue; }
+      if (next !== token.char) changed = true;
+      text += next + source.slice(1);
+    }
+    text += frag.text.slice(last);
+    return changed ? fragGenerated(text) : frag;
+  }
+
   /** A macro-like read-only value: `\inserttitle` and its kin. */
   private metadataFrag(name: string): TemplateFrag | null {
     const frag = this.rawMetadataFrag(name);
@@ -1228,6 +1491,14 @@ export class TemplateMachine {
       if (token.kind !== "cs" || (token.name !== "inst" && token.name !== "and")) continue;
       parts.push(fragSlice(frag, last, token.from), fragGenerated(token.name === "inst" ? "\\textsuperscript" : and));
       last = token.to;
+      // \beamer@instinst ends with \ignorespaces.
+      if (token.name === "inst" && name.includes("institute")) {
+        reader.readGroup();
+        parts.push(fragSlice(frag, last, reader.position));
+        last = reader.position;
+        while (last < frag.text.length && /\s/u.test(frag.text.charAt(last))) last += 1;
+        reader.position = last;
+      }
     }
     parts.push(fragSlice(frag, last, frag.text.length));
     return fragConcat(parts);
@@ -1275,6 +1546,12 @@ export class TemplateMachine {
     if (plus) cursor += plus[0].length;
     const minus = shrink.exec(text.slice(cursor));
     if (minus) cursor += minus[0].length;
+    // TeX skips one optional space after a unit.
+    // (One space token: a run of blanks with at most one line end; a blank line is \par.)
+    if (cursor > start && !/\\[A-Za-z@]+$/u.test(text.slice(start, cursor))) {
+      const blanks = /^[ \t]*\n?[ \t]*/u.exec(text.slice(cursor))?.[0] ?? "";
+      if (blanks !== "" && text.charAt(cursor + blanks.length) !== "\n") cursor += blanks.length;
+    }
     reader.position = cursor;
     return this.parseGlue(text.slice(start, cursor));
   }
@@ -1308,6 +1585,8 @@ export class TemplateMachine {
       case "columns": this.beginColumns(); return;
       case "column": this.beginColumn(); return;
       case "adjustwidth": this.beginList("adjustwidth"); return;
+      case "minipage": this.openMinipage(); return;
+      case "tikzpicture": this.tikzPicture(); return;
       case "center": case "Center": this.beginList("center"); return;
       case "flushleft": case "FlushLeft": this.beginList("flushleft"); return;
       case "flushright": case "FlushRight": this.beginList("flushright"); return;
@@ -1323,6 +1602,12 @@ export class TemplateMachine {
       case "columns": this.endColumns(); return;
       case "column": this.endColumn(); return;
       case "adjustwidth": this.endList("adjustwidth"); return;
+      case "minipage": {
+        const spec = this.frame().box;
+        if (spec?.kind !== "minipage") throw new TemplateUnsupported("\\end{minipage}");
+        this.closeBox();
+        return;
+      }
       case "center": case "Center": this.endList("center"); return;
       case "flushleft": case "FlushLeft": this.endList("flushleft"); return;
       case "flushright": case "FlushRight": this.endList("flushright"); return;
@@ -1372,6 +1657,7 @@ export class TemplateMachine {
     } else if (kind === "center") this.setAlignment(true, true);
     else if (kind === "flushleft") { this.setAlignment(false, true); registers.atRightskip = true; }
     else this.setAlignment(true, false);
+    if (kind !== "adjustwidth") this.centerCr("centering");
     // \item: \addvspace\@topsep, then \addvspace{-\parskip} (both inside \addvspace's merge rules).
     this.addVSpace(topsep + outerParskip);
     this.addVSpace(-registers.parskip);
@@ -1455,7 +1741,6 @@ export class TemplateMachine {
     const skip = (amount: number) => { if (amount > 0) frame.items.push({ kind: "glue", glue: { pt: amount, fill: 0 } }); };
     if (painted) { skip(colsep); skip(colsepStar); }
     skip(sep);
-    frame.options.__sep = String(sep);
     if (!("vmode" in options)) { this.startPara(); }
     this.registers.ignoreSpaces = true;
   }
@@ -1464,11 +1749,16 @@ export class TemplateMachine {
     this.finishPara();
     const frame = this.frame();
     if (frame.kind !== "colorbox") throw new TemplateUnsupported("\\end{beamercolorbox}");
-    const sep = Number(frame.options.__sep ?? 0);
     const painted = frame.fillColor !== undefined;
     const skip = (amount: number) => { if (amount > 0) frame.items.push({ kind: "glue", glue: { pt: amount, fill: 0 } }); };
-    skip(sep);
-    if (painted) { skip(frame.colsep ?? 0); skip(frame.colsepStar ?? 0); }
+    // The closing skips are evaluated at the end, in the font then in force (an `ex` follows a
+    // \usebeamerfont inside the box).
+    skip(this.lengthOption(frame.options, "sep") ?? 0);
+    if (painted) {
+      skip(Math.max(0, this.lengthOption(frame.options, "colsep") ?? 0));
+      // The fill's horizontal overhang is set after the box's group closes, in the outer font: frame.colsepStar.
+      skip(Math.max(0, this.lengthOption(frame.options, "colsep*") ?? 0));
+    }
     const width = frame.boxWidth ?? this.registers.hsize;
     const packed = this.packFrame(frame, width);
     this.frames.pop();
@@ -1481,7 +1771,18 @@ export class TemplateMachine {
     // The height override moves the baseline, not the content.
     const shift = h - packed.h;
     paint.push(...packed.paint.map(item => item.kind === "fill" ? { ...item, y: item.y + shift } : { ...item, y: item.y + shift }));
-    this.placeBox({ w: width, h, d, firstH: h, paint });
+    // A box wider than \textwidth moves left by its share of the excess.
+    const excess = width - this.registers.textwidth;
+    let offset = 0;
+    if (excess > 0) {
+      // beamerbasecolor.sty: a rounded box with a background goes to beamerboxesrounded as it is; a
+      // rounded one without is centred with \hss; any other is \hbox to\textwidth with the margins as shrink.
+      const rounded = frame.options.rounded === "true";
+      const left = this.env.leftMargin; const right = this.env.rightMargin;
+      offset = rounded ? frame.fillColor !== undefined ? 0 : -excess / 2
+        : left + right > 0 ? -Math.min(left, excess * left / (left + right)) : 0;
+    }
+    this.placeBox({ w: width, h, d, firstH: h, paint }, offset);
   }
 
   /** Put a finished box into the enclosing list. */
@@ -1494,6 +1795,334 @@ export class TemplateMachine {
       for (const group of this.groups) group.para = null;
     }
     this.append(parent, box, x, this.registers.normalBaselineSkip);
+  }
+
+
+  // -- TikZ pictures --------------------------------------------------------
+
+  /** A tikzpicture by its size alone (see `TemplateEnvironment.tikzPictures`); pgfpicture starts with \leavevmode. */
+  private tikzPicture(): void {
+    if (this.env.tikzPictures !== "size") throw new TemplateUnsupported("\\begin{tikzpicture}");
+    const reader = this.requireReader();
+    const options = reader.peekChar() === "[" ? reader.readOptional() : null;
+    const text = reader.frag.text;
+    const end = findTikzPictureEnd(text, reader.position);
+    if (end === null) throw new TemplateUnsupported("\\begin{tikzpicture} without \\end");
+    const body = text.slice(reader.position, end.from);
+    reader.position = end.to;
+    const size = tikzPictureSize(options?.text ?? "", body, expression => this.evaluateLength(this.expandFrag(fragGenerated(expression)).text));
+    if (!size) throw new TemplateUnsupported("a tikzpicture without a bounding box");
+    this.startPara();
+    const para = this.frame().para;
+    if (!para) throw new TemplateUnsupported("\\begin{tikzpicture}");
+    // The baseline is the bottom of the bounding box.
+    this.placeInline(para, { w: size.width, h: size.height, d: 0, firstH: size.height, paint: [] });
+  }
+
+  // -- vboxes, minipages and parboxes ------------------------------------
+
+  /** `\vbox{...}` and `\vtop{...}`: the group is run as a vertical list; `\vbox to` and `spread` are not read. */
+  private openPrimitiveBox(kind: "vbox" | "vtop"): void {
+    const reader = this.requireReader();
+    if (reader.peekChar() !== "{") throw new TemplateUnsupported(`\\${kind} without a group`);
+    const content = reader.readGroup();
+    if (!content) throw new TemplateUnsupported(`\\${kind}`);
+    this.openBox({ kind, pos: kind === "vtop" ? "t" : "b", inner: "s" }, null);
+    this.inputs.push(new TemplateReader(fragConcat([content, fragGenerated("\\tikzeditorendbox ")])));
+  }
+
+  /** `\parbox[pos][height][inner-pos]{width}{text}` (LaTeX's \@iiiparbox). */
+  private openParbox(): void {
+    const reader = this.requireReader();
+    const spec = this.boxArguments(reader);
+    const content = reader.readGroup();
+    if (!content) throw new TemplateUnsupported("\\parbox");
+    this.openBox({ kind: "parbox", ...spec.box }, spec.width);
+    this.inputs.push(new TemplateReader(fragConcat([content, fragGenerated("\\par\\tikzeditorendbox ")])));
+  }
+
+  /** `\begin{minipage}[pos][height][inner-pos]{width}`. */
+  private openMinipage(): void {
+    const spec = this.boxArguments(this.requireReader());
+    this.openBox({ kind: "minipage", ...spec.box }, spec.width);
+  }
+
+  private boxArguments(reader: TemplateReader): { box: Omit<BoxSpec, "kind">; width: number } {
+    const posFrag = reader.readOptional();
+    const heightFrag = posFrag ? reader.readOptional() : null;
+    const innerFrag = heightFrag ? reader.readOptional() : null;
+    const widthFrag = reader.readGroup();
+    const width = widthFrag ? this.evaluateLength(this.expandFrag(widthFrag).text) : null;
+    if (width === null) throw new TemplateUnsupported("a box width");
+    const letter = (frag: TemplateFrag | null): string => frag?.text.trim().charAt(0) ?? "";
+    const posLetter = letter(posFrag);
+    const pos: BoxSpec["pos"] = posLetter === "t" || posLetter === "T" ? "t" : posLetter === "b" || posLetter === "B" ? "b" : "c";
+    let height: number | undefined;
+    const heightText = heightFrag ? this.expandFrag(heightFrag).text.trim() : "";
+    if (heightText !== "") {
+      const value = this.evaluateLength(heightText);
+      if (value === null) throw new TemplateUnsupported(`a box height ${heightText}`);
+      height = value;
+    }
+    // \@iiparbox: with a height, the inner position defaults to the outer one; without, it is `s`.
+    const innerLetter = innerFrag ? letter(innerFrag) : height === undefined ? "s" : posLetter || "c";
+    const inner: BoxSpec["inner"] = innerLetter === "t" ? "t" : innerLetter === "b" ? "b" : innerLetter === "c" ? "c" : "s";
+    return { box: { pos, inner, ...(height === undefined ? {} : { height }) }, width };
+  }
+
+  private openBox(spec: BoxSpec, width: number | null): void {
+    // \parbox and minipage start with \leavevmode; \vbox stays in the current mode.
+    if (spec.kind === "minipage" || spec.kind === "parbox") this.startPara();
+    const frame = this.newFrame("box", true);
+    frame.box = spec;
+    if (width !== null) frame.boxWidth = width;
+    this.pushGroup();
+    const registers = this.registers;
+    if (width !== null) {
+      // \hsize, then \@parboxrestore (minipage also sets \textwidth and \columnwidth).
+      registers.hsize = width; registers.linewidth = width;
+      if (spec.kind === "minipage") registers.textwidth = width;
+      registers.parskip = 0; registers.parshape = null;
+      registers.leftFinite = 0; registers.rightFinite = 0; registers.leftInfinite = false; registers.rightInfinite = false;
+      registers.atRightskip = false; registers.offInterline = false;
+      if (registers.cr !== "auto") registers.cr = "normal";
+      // \@setminipage; a minipage also starts its own \@listdepth.
+      registers.minipage = spec.kind === "minipage";
+      if (spec.kind === "minipage") registers.listDepth = 0;
+    }
+    this.frames.push(frame);
+  }
+
+  private closeBox(): void {
+    this.finishPara();
+    const frame = this.frame();
+    const spec = frame.box;
+    if (frame.kind !== "box" || !spec) throw new TemplateUnsupported("a box end");
+    // \endminipage: \par\unskip.
+    if (spec.kind === "minipage" && frame.items[frame.items.length - 1]?.kind === "glue") frame.items.pop();
+    if (spec.height !== undefined) this.packTo(frame, spec.height, spec.inner);
+    const width = frame.items.reduce((max, item) => item.kind === "box" ? Math.max(max, item.x + item.box.w) : max, 0);
+    const packed = this.packFrame(frame, width);
+    this.frames.pop();
+    this.popGroup();
+    const total = packed.h + packed.d;
+    let h: number;
+    if (spec.pos === "b") h = packed.h;
+    else if (spec.pos === "t") { const first = frame.items[0]; h = first?.kind === "box" ? first.box.h : 0; }
+    else {
+      // \vcenter@text: half the total, rounded up to whole sp, above the math axis.
+      const totalSp = Math.round(total * 65536);
+      h = (Math.ceil(totalSp / 2) + Math.round(this.mathAxis() * 65536)) / 65536;
+    }
+    // Paint is relative to the top of the material, which is the box's top whatever its baseline.
+    const box: TemplateBox = { w: width, h, d: total - h, firstH: h, paint: packed.paint };
+    const parent = this.frame();
+    // The box's own group left an empty pair of braces in the paragraph.
+    const pieces = parent.para?.pieces;
+    if (pieces && pieces.length >= 2 && pieces[pieces.length - 2]?.text === "{" && pieces[pieces.length - 1]?.text === "}") pieces.length -= 2;
+    if (parent.para) this.placeInline(parent.para, box);
+    else this.placeBox(box);
+  }
+
+  /** The math axis of the text font (`\Umathaxis\textstyle`; fontdimen 22 of family 2, 0.25em in Computer Modern). */
+  private mathAxis(): number {
+    return 0.25 * this.registers.font.sizePt;
+  }
+
+  /** `\vbox to <height>`: glue with infinite stretch takes the difference; otherwise the inner position places the content. */
+  private packTo(frame: Frame, height: number, inner: BoxSpec["inner"]): void {
+    const natural = this.packFrame(frame, 0);
+    const fills = frame.items.filter((item): item is Extract<VItem, { kind: "glue" }> => item.kind === "glue" && item.glue.fill > 0);
+    const totalFill = fills.reduce((sum, item) => sum + item.glue.fill, 0);
+    // The box's height is the target; glue after the last box (\vss) makes its depth part of the height.
+    const trailing = totalFill === 0 && inner !== "b";
+    const extra = height - natural.h - (trailing ? natural.d : 0);
+    if (totalFill > 0) { for (const item of fills) item.glue = { pt: item.glue.pt + extra * item.glue.fill / totalFill, fill: 0 }; return; }
+    if (inner === "c") { frame.items.unshift({ kind: "glue", glue: { pt: extra / 2, fill: 0 } }); frame.items.push({ kind: "glue", glue: { pt: extra / 2, fill: 0 } }); }
+    else if (inner === "b") frame.items.unshift({ kind: "glue", glue: { pt: extra, fill: 0 } });
+    else frame.items.push({ kind: "glue", glue: { pt: extra, fill: 0 } });
+  }
+
+  /** A box in horizontal mode: the paragraph becomes a line of boxes, glue and runs of text. */
+  private placeInline(para: Para, box: TemplateBox): void {
+    if (!para.inline) {
+      const items: InlineItem[] = [];
+      if (para.visible) {
+        // Text before the first box is a run of its own.
+        para.inline = items;
+        para.inlineMark = { at: 0, font: para.startFont, color: para.startText, text: true };
+        this.closeTextRun(para);
+      } else {
+        for (const piece of para.pieces) {
+          const glue = this.inlineGlue(piece, piece.text === " " || piece.text === "\\ ");
+          if (glue) items.push(glue);
+          else if (!/^(?:[{}]|\\(?:fontsize|color|rmfamily|sffamily|ttfamily|bfseries|mdseries|itshape|slshape|scshape|upshape)[\s\S]*)$/u.test(piece.text)) throw new TemplateUnsupported("a box beside text");
+        }
+        para.inline = items;
+        para.pieces = [];
+      }
+      para.content = true;
+    } else this.closeTextRun(para);
+    para.inline.push({ kind: "box", box });
+    this.markInline(para);
+    para.visible = true;
+    para.lastSpace = false;
+  }
+
+  private markInline(para: Para): void {
+    para.inlineMark = { at: para.pieces.length, font: this.registers.font, color: this.registers.text, text: false };
+  }
+
+  private inlineMaterial(para: Para, frag: TemplateFrag, space: boolean): void {
+    const glue = this.inlineGlue(frag, space);
+    if (glue) { this.closeTextRun(para); para.inline?.push(glue); this.markInline(para); return; }
+    // Text in a line of boxes: a run measured as one piece of the line.
+    para.pieces.push(frag);
+    para.inlineMark.text = true;
+  }
+
+  /** Measure the text since the line's last item as a box of its natural width. */
+  private closeTextRun(para: Para): void {
+    const mark = para.inlineMark;
+    if (!mark.text || !para.inline) return;
+    let pieces = para.pieces.slice(mark.at);
+    // A space that ends the run is glue between it and the next item (the engine would drop it at a line end).
+    let trailing: Extract<InlineItem, { kind: "glue" }> | null = null;
+    const lastPiece = pieces[pieces.length - 1];
+    if (lastPiece && (lastPiece.text === " " || lastPiece.text === "\\ ")) { pieces = pieces.slice(0, -1); trailing = { kind: "glue", pt: templateFontUnits(this.registers.font).space, fill: 0, removable: true }; }
+    let depth = 0; let missing = 0;
+    for (const piece of pieces) {
+      if (piece.text === "{") depth += 1;
+      else if (piece.text === "}") { if (depth === 0) missing += 1; else depth -= 1; }
+    }
+    pieces = [...Array.from({ length: missing }, () => fragGenerated("{")), ...pieces, ...Array.from({ length: depth }, () => fragGenerated("}"))];
+    const part = fragConcat(pieces);
+    const id = `${this.env.idPrefix}:p${++this.paintCounter}`;
+    const mapped = fragMappedText(part, this.env.owner);
+    const sourceSpan = originSpan(part, this.env.owner);
+    const measured = this.env.measure({
+      mapped, width: 1_000_000, alignment: "left", justify: false, font: mark.font,
+      baselineSkipPt: this.registers.normalBaselineSkip, owner: sourceSpan, id,
+    });
+    if (!measured) throw new TemplateUnsupported("paragraph layout");
+    const h = measured.extent - measured.endingDepth;
+    para.inline.push({ kind: "box", box: {
+      w: measured.naturalWidth, h, d: measured.endingDepth, firstH: measured.firstHeight,
+      paint: [{
+        kind: "text", id, x: 0, y: 0, w: measured.naturalWidth, firstBaseline: measured.firstBaseline, height: measured.extent,
+        mapped, font: mark.font, color: mark.color, alignment: "left", justify: false, baselineSkipPt: measured.baselineSkip,
+        laid: measured.laid, sourceSpan,
+      }],
+    } });
+    if (trailing) para.inline.push(trailing);
+    this.markInline(para);
+  }
+
+  /** Glue between boxes: an interword space, `\hspace`, `\hfill`, `\quad`; null for anything else. */
+  private inlineGlue(frag: TemplateFrag, space: boolean): Extract<InlineItem, { kind: "glue" }> | null {
+    const text = frag.text.trim();
+    const units = templateFontUnits(this.registers.font);
+    if (space) return { kind: "glue", pt: units.space, fill: 0, removable: true };
+    if (/^\\hfill$/u.test(text)) return { kind: "glue", pt: 0, fill: 100, removable: true };
+    if (/^\\hfil$/u.test(text)) return { kind: "glue", pt: 0, fill: 10, removable: true };
+    if (/^\\quad$/u.test(text)) return { kind: "glue", pt: units.em, fill: 0, removable: true };
+    if (/^\\qquad$/u.test(text)) return { kind: "glue", pt: 2 * units.em, fill: 0, removable: true };
+    const hspace = /^\\hspace(\*?)\{([\s\S]*)\}$/u.exec(text);
+    if (!hspace) return null;
+    const glue = this.parseGlue(hspace[2] ?? "");
+    return { kind: "glue", pt: glue.pt, fill: glue.fill, removable: hspace[1] !== "*" };
+  }
+
+  /**
+   * A paragraph of rules and glue only (`\rule{0pt}{2pt}` struts that colour
+   * boxes use for height, or only `\hspace`) is laid out here; the text
+   * engine wants text.
+   */
+  private ruleLine(para: Para): InlineItem[] | null {
+    if (!para.content) return null;
+    const text = fragConcat(para.pieces).text;
+    const items: InlineItem[] = [];
+    let color = para.startText;
+    const reader = new TemplateReader(fragGenerated(text));
+    for (let token = reader.next(); token; token = reader.next()) {
+      if (token.kind === "space" || (token.kind === "cs" && token.name === " ")) { items.push({ kind: "glue", pt: templateFontUnits(para.startFont).space, fill: 0, removable: true }); continue; }
+      if (token.kind === "char" && (token.char === "{" || token.char === "}")) continue;
+      if (token.kind !== "cs") return null;
+      if (token.name === "rule") {
+        const raise = reader.readOptional(); const w = reader.readGroup(); const h = reader.readGroup();
+        const values = [raise?.text ?? "0pt", w?.text ?? "", h?.text ?? ""].map(value => this.evaluateLength(value));
+        const [lift, ruleWidth, ruleHeight] = values;
+        if (lift == null || ruleWidth == null || ruleHeight == null) return null;
+        // \@rule: \hbox{\vrule width w height h+raise depth -raise}.
+        const top = ruleHeight + lift; const bottom = -lift;
+        items.push({ kind: "box", box: { w: ruleWidth, h: Math.max(0, top), d: Math.max(0, bottom), firstH: Math.max(0, top),
+          paint: ruleWidth > 0 && top + bottom > 0 ? [{ kind: "fill", x: 0, y: Math.max(0, top) - top, w: ruleWidth, h: top + bottom, color }] : [] } });
+        continue;
+      }
+      if (token.name === "hspace" || token.name === "hfill") {
+        const glue = this.inlineGlue(token.name === "hfill" ? fragGenerated("\\hfill") : fragConcat([fragGenerated("\\hspace"), ...(reader.peekChar() === "*" ? [(reader.skipBlanks(), reader.position += 1, fragGenerated("*"))] : []), fragGenerated(`{${reader.readGroup()?.text ?? ""}}`)]), false);
+        if (!glue) return null;
+        items.push(glue);
+        continue;
+      }
+      if (token.name === "color") {
+        reader.readOptional(); const value = reader.readGroup()?.text ?? "";
+        if (/^[0-9A-F]{6}$/u.test(value)) color = `#${value.toLowerCase()}`;
+        continue;
+      }
+      if (token.name === "fontsize") { reader.readGroup(); reader.readGroup(); continue; }
+      if (/^(?:selectfont|rmfamily|sffamily|ttfamily|bfseries|mdseries|itshape|slshape|scshape|upshape)$/u.test(token.name)) continue;
+      return null;
+    }
+    // A paragraph of glue alone is an empty line: \par removes the glue that ends it.
+    return items;
+  }
+
+  /** A line of boxes at the paragraph's alignment, as TeX sets one that fits. */
+  private packInlineLine(items: InlineItem[], x: number, width: number): TemplateBox {
+    // \par removes the glue that ends the line.
+    const last = items[items.length - 1];
+    if (last?.kind === "glue" && last.removable) items.pop();
+    const natural = items.reduce((sum, item) => sum + (item.kind === "box" ? item.box.w : item.pt), 0);
+    const fill = items.reduce((sum, item) => sum + (item.kind === "glue" ? item.fill : 0), 0);
+    const extra = width - natural;
+    if (extra < -0.5 && items.some(item => item.kind === "glue" && item.fill === 0 && item.removable)) throw new TemplateUnsupported("boxes over several lines");
+    const registers = this.registers;
+    let cursor = x;
+    if (fill === 0 && extra > 0) {
+      if (registers.leftInfinite && registers.rightInfinite) cursor += extra / 2;
+      else if (registers.leftInfinite) cursor += extra;
+    }
+    const h = Math.max(0, ...items.map(item => item.kind === "box" ? item.box.h : 0));
+    const d = Math.max(0, ...items.map(item => item.kind === "box" ? item.box.d : 0));
+    const paint: TemplatePaint[] = [];
+    for (const item of items) {
+      if (item.kind === "glue") { cursor += item.pt + (fill > 0 && extra > 0 ? extra * item.fill / fill : 0); continue; }
+      const top = h - item.box.h;
+      paint.push(...item.box.paint.map(entry => ({ ...entry, x: entry.x + cursor, y: entry.y + top })));
+      cursor += item.box.w;
+    }
+    return { w: registers.hsize, h, d, firstH: h, paint };
+  }
+
+  /** `\hrule`: a rule across the list's width, with no interline glue on either side. */
+  private hrule(): void {
+    this.finishPara();
+    const reader = this.requireReader();
+    let height = 0.4; let depth = 0; let width: number | null = null;
+    for (;;) {
+      const saved = reader.position;
+      reader.skipBlanks();
+      const keyword = /^(height|depth|width)/u.exec(reader.frag.text.slice(reader.position));
+      if (!keyword?.[1]) { reader.position = saved; break; }
+      reader.position += keyword[1].length;
+      const value = this.readGlue(reader).pt;
+      if (keyword[1] === "height") height = value; else if (keyword[1] === "depth") depth = value; else width = value;
+    }
+    const frame = this.frame();
+    const w = width ?? this.registers.hsize;
+    frame.items.push({ kind: "box", x: 0, box: { w, h: height, d: depth, firstH: height, paint: [{ kind: "fill", x: 0, y: 0, w, h: height + depth, color: this.registers.text }] } });
+    frame.prevDepth = NO_PREV;
   }
 
   private beginColumns(): void {
@@ -1512,6 +2141,8 @@ export class TemplateMachine {
     frame.columnsAlign = align;
     this.pushGroup();
     this.frames.push(frame);
+    // \beamer@colentrycode ends with \ignorespaces.
+    this.registers.ignoreSpaces = true;
   }
 
   /** Beamer's `\ifbeamer@centered` at the time the headline is typeset. */
@@ -1540,6 +2171,8 @@ export class TemplateMachine {
     registers.offInterline = false;
     registers.normalBaselineSkip = registers.font.lineHeightPt;
     registers.leftFinite = 0; registers.rightFinite = 0; registers.leftInfinite = false; registers.rightInfinite = true;
+    // A minipage (\@parboxrestore), then \raggedright: \\ is \@centercr.
+    if (registers.cr !== "auto") registers.cr = "center";
     this.frames.push(frame);
     if (align === "T") { this.startPara(); }
     else this.startPara();
@@ -1578,7 +2211,10 @@ export class TemplateMachine {
     }
     // Content paints from the packed top; the box's own top is above its baseline by `h`.
     const columns = this.frame();
-    columns.columns?.push({ x: 0, box: { ...box, paint: packed.paint } });
+    columns.columns?.push({ x: 0, box: { ...box, paint: packed.paint }, before: columns.columnsGlue ?? 0 });
+    columns.columnsGlue = 0;
+    // \end{column} sets \@ignoretrue: the spaces after it are skipped.
+    this.registers.ignoreSpaces = true;
   }
 
   private endColumns(): void {
@@ -1589,7 +2225,7 @@ export class TemplateMachine {
     this.popGroup();
     const columns = frame.columns ?? [];
     const textwidth = this.registers.textwidth;
-    const total = columns.reduce((sum, column) => sum + column.box.w, 0);
+    const total = columns.reduce((sum, column) => sum + column.box.w + (column.before ?? 0), 0) + (frame.columnsGlue ?? 0);
     const extra = frame.options.onlytextwidth === "true" ? 0 : this.env.leftMargin + this.env.rightMargin;
     const span = textwidth + extra;
     const gap = (span - total) / (columns.length + 1);
@@ -1598,6 +2234,7 @@ export class TemplateMachine {
     const paint: TemplatePaint[] = [];
     let x = (frame.options.onlytextwidth === "true" ? 0 : -this.env.leftMargin) + gap;
     for (const column of columns) {
+      x += column.before ?? 0;
       const top = h - column.box.h;
       paint.push(...column.box.paint.map(item => ({ ...item, x: item.x + x, y: item.y + top })));
       x += column.box.w + gap;
@@ -1608,9 +2245,14 @@ export class TemplateMachine {
   // -- block body slot ---------------------------------------------------
 
   private bodySlot(): void {
-    this.finishPara();
     const frame = this.frame();
     const registers = this.registers;
+    // A paragraph the template started (a beamercolorbox without vmode starts one with \leavevmode)
+    // and left empty but for glue is the body's first paragraph: its glue (the space of a line end
+    // after the template's last command) starts that paragraph's first line.
+    const open = frame.para;
+    const leading = open && !open.visible && !open.inline && open.leadingBreaks.length === 0
+      ? open.content ? this.glueOnlyWidth(fragConcat(open.pieces), open.startFont) : 0 : null;
     const { x: slotX, width } = this.textArea();
     const context: TemplateSlotContext = {
       x: slotX, width, font: registers.font, color: registers.text,
@@ -1618,14 +2260,20 @@ export class TemplateMachine {
       alignment: registers.leftInfinite && registers.rightInfinite ? "center" : registers.leftInfinite ? "right" : "left",
       parskip: registers.parskip, baselineSkip: registers.normalBaselineSkip, listDepth: registers.listDepth,
       labelPending: this.lists.some(list => list.kind === "adjustwidth" && list.paragraphs === this.paraCounter),
+      ...(leading !== null ? { leadingSkip: leading } : {}),
     };
     this.slotContext = context;
     // The body's paragraphs start here: they carry a pending list label.
     this.paraCounter += 1;
     registers.minipage = false;
     const handled: TemplateSlotResult = this.slotHandler ? this.slotHandler(context) : { w: width, h: 0, d: 0, firstH: 0, paint: [] };
+    const continues = leading !== null && handled.continuesParagraph === true;
+    if (continues && open) {
+      frame.para = null;
+      for (const group of this.groups) if (group.para === open) group.para = null;
+    } else this.finishPara();
     // A body that starts with a paragraph gets its \parskip; one that starts with a box in vertical mode (columns) does not.
-    if (frame.items.length > 0 && handled.noLeadingParskip !== true) frame.items.push({ kind: "glue", glue: { pt: registers.parskip, fill: 0 } });
+    if (!continues && frame.items.length > 0 && handled.noLeadingParskip !== true) frame.items.push({ kind: "glue", glue: { pt: registers.parskip, fill: 0 } });
     const box: TemplateBox = { ...handled, paint: [{ kind: "slot", x: 0, y: 0, w: width }, ...handled.paint] };
     this.append(frame, box, context.x, handled.baselineSkip ?? registers.normalBaselineSkip);
   }
@@ -1654,6 +2302,59 @@ export class TemplateMachine {
   }
 }
 
+/** The `\end{tikzpicture}` that closes a picture whose body starts at `from`, past nested pictures. */
+function findTikzPictureEnd(text: string, from: number): { from: number; to: number } | null {
+  const pattern = /\\(begin|end)\s*\{tikzpicture\}/gu;
+  pattern.lastIndex = from;
+  let depth = 0;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    if (match[1] === "begin") depth += 1;
+    else if (depth === 0) return { from: match.index, to: match.index + match[0].length };
+    else depth -= 1;
+  }
+  return null;
+}
+
+/**
+ * A picture's size from its source alone: an `overlay` picture takes no
+ * space; otherwise a `\useasboundingbox (x1,y1) rectangle (x2,y2);` before any
+ * other path fixes the box (later paths do not enlarge it). Coordinates
+ * without units are centimetres. Null when neither applies.
+ */
+export function tikzPictureSize(options: string, body: string, evaluate: (expression: string) => number | null): { width: number; height: number } | null {
+  if (splitTemplateOptions(options).some(([key]) => key === "overlay")) return { width: 0, height: 0 };
+  const first = /^(?:\s|%[^\n]*\n)*\\(?:useasboundingbox|path\s*\[\s*use as bounding box\s*\])\s*\(([^()]*)\)\s*rectangle\s*\(([^()]*)\)\s*;/u.exec(body);
+  if (!first) return null;
+  const point = (text: string): [number, number] | null => {
+    const parts = text.split(",");
+    if (parts.length !== 2) return null;
+    const values = parts.map(part => {
+      const trimmed = part.trim();
+      return /^[+-]?(?:\d+\.?\d*|\.\d+)$/u.test(trimmed) ? Number(trimmed) * 72.27 / 2.54 : evaluate(trimmed);
+    });
+    return values[0] == null || values[1] == null ? null : [values[0], values[1]];
+  };
+  const a = point(first[1] ?? ""); const b = point(first[2] ?? "");
+  if (!a || !b) return null;
+  return { width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]) };
+}
+
+const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(["NewDocumentCommand", "RenewDocumentCommand", "ProvideDocumentCommand", "DeclareDocumentCommand"]);
+
+/**
+ * The argument signature of an xparse command, when it fits a LaTeX macro:
+ * mandatory `m` arguments, after at most one leading `O{default}` (or `o`,
+ * whose absent value is `-NoValue-`). Other specifiers (`s`, `r`, `+`) leave
+ * the command undefined.
+ */
+function documentCommandSignature(spec: TemplateFrag): { params: number; optionalDefault: TemplateFrag | null } | null {
+  const text = spec.text.replace(/\s+/gu, "");
+  const match = /^(?:(o)|O\{([^{}]*)\})?(m*)$/u.exec(text);
+  if (!match) return null;
+  const optional = match[1] ? fragGenerated("-NoValue-") : match[2] !== undefined ? fragGenerated(match[2]) : null;
+  return { params: (match[3]?.length ?? 0) + (optional ? 1 : 0), optionalDefault: optional };
+}
+
 export type TemplateDefinitionsSnapshot = {
   macros: Map<string, Macro>;
   flags: Map<string, boolean>;
@@ -1661,7 +2362,7 @@ export type TemplateDefinitionsSnapshot = {
   unsupported: Set<string>;
 };
 
-export type TemplateSlotResult = TemplateBox & { noLeadingParskip?: boolean };
+export type TemplateSlotResult = TemplateBox & { noLeadingParskip?: boolean; continuesParagraph?: boolean };
 
 export type TemplateSlotContext = {
   x: number;
@@ -1676,6 +2377,12 @@ export type TemplateSlotContext = {
   listDepth: number;
   /** A list's `\item[]` label is still pending: a list the body starts with inherits it and has no topsep. */
   labelPending: boolean;
+  /**
+   * Set when the template left a paragraph open (a beamercolorbox without
+   * `vmode`): a body that starts with text continues it, with this much glue
+   * (a space) before its first word and no \parskip above.
+   */
+  leadingSkip?: number;
 };
 
 export function applyElementFont(font: BeamerThemeFont, declared: BeamerTemplateElementFont): BeamerThemeFont {
@@ -1703,9 +2410,11 @@ const HANDLED_COMMANDS: ReadonlySet<string> = new Set([
   "insertinstitute", "insertshortinstitute", "insertdate", "insertshortdate", "insertframenumber", "insertpagenumber",
   "inserttotalframenumber", "insertblocktitle", "tikzeditorbodyslot", "rmfamily", "sffamily", "ttfamily", "newcommand",
   "renewcommand", "providecommand", "def", "gdef", "newlength", "settowidth", "newif", "maxof", "minof", "dimexpr", "fill",
-  "paperwidth", "textwidth", "linewidth", "columnwidth",
+  "paperwidth", "textwidth", "linewidth", "columnwidth", "paperheight", "hsize", "baselineskip", "parindent",
+  "smallskipamount", "medskipamount", "bigskipamount", "color", "hskip", "vbox", "vtop", "parbox", "hrule", "normalbaselines",
+  "@ifundefined", "boldmath", "unboldmath", "texorpdfstring", "MakeUppercase", "MakeLowercase", "NewDocumentCommand", "RenewDocumentCommand", "ProvideDocumentCommand", "DeclareDocumentCommand",
 ]);
-const ENVIRONMENTS: ReadonlySet<string> = new Set(["beamercolorbox", "columns", "column", "adjustwidth", "center", "Center", "flushleft", "FlushLeft", "flushright", "FlushRight"]);
+const ENVIRONMENTS: ReadonlySet<string> = new Set(["beamercolorbox", "columns", "column", "adjustwidth", "center", "Center", "flushleft", "FlushLeft", "flushright", "FlushRight", "minipage"]);
 
 export type TemplateDefinitions = { macros: Map<string, string>; flags: Set<string>; lengths: Set<string> };
 
@@ -1732,6 +2441,9 @@ export function collectTemplateDefinitions(texts: readonly string[]): TemplateDe
         for (;;) { const saved = reader.position; const next = reader.next(); if (next?.kind === "param") continue; reader.position = saved; break; }
         const body = reader.readGroup();
         if (body) { result.macros.set(target.name, body.text); reader.position -= body.text.length + 1; }
+      } else if (DOCUMENT_COMMANDS.has(token.name)) {
+        const target = reader.readGroup(); const spec = reader.readGroup(); const body = reader.readGroup();
+        if (target && body && spec && documentCommandSignature(spec)) { result.macros.set(target.text.trim().replace(/^\\/u, ""), body.text); reader.position -= body.text.length + 1; }
       } else if (token.name === "newif") {
         const flag = reader.readGroup();
         const match = flag ? /^\\if([A-Za-z@]+)$/u.exec(flag.text.trim()) : null;
@@ -1750,7 +2462,7 @@ export function collectTemplateDefinitions(texts: readonly string[]): TemplateDe
  * after theme-defined macros are followed; null when it is all in the
  * vocabulary. Command names are checked, not their arguments' values.
  */
-export function findUnsupportedTemplateCommand(body: string, definitions: TemplateDefinitions): string | null {
+export function findUnsupportedTemplateCommand(body: string, definitions: TemplateDefinitions, options: { tikzPictures?: "size" } = {}): string | null {
   const seen = new Set<string>();
   const check = (text: string, depth: number): string | null => {
     if (depth > 12) return "macro recursion";
@@ -1762,9 +2474,18 @@ export function findUnsupportedTemplateCommand(body: string, definitions: Templa
       const name = token.name;
       if (name === "begin" || name === "end") {
         const environment = reader.readGroup()?.text.trim() ?? "";
+        if (environment === "tikzpicture" && name === "begin" && options.tikzPictures === "size") {
+          // Sized, not drawn: the picture's contents are not run.
+          const pictureOptions = reader.peekChar() === "[" ? reader.readOptional()?.text ?? "" : "";
+          const end = findTikzPictureEnd(text, reader.position);
+          if (!end || !tikzPictureSize(pictureOptions, text.slice(reader.position, end.from), () => 0)) return "a tikzpicture without a bounding box";
+          reader.position = end.to;
+          continue;
+        }
         if (!ENVIRONMENTS.has(environment)) return `\\${name}{${environment}}`;
         if (name === "begin") {
           if (environment === "adjustwidth") { reader.readGroup(); reader.readGroup(); continue; }
+          if (environment === "minipage") { if (reader.readOptional() && reader.readOptional()) reader.readOptional(); reader.readGroup(); continue; }
           if (environment === "center" || environment === "Center" || environment === "flushleft" || environment === "FlushLeft" || environment === "flushright" || environment === "FlushRight") continue;
           reader.readOptional();
           if (environment !== "columns") reader.readGroup();
@@ -1775,6 +2496,18 @@ export function findUnsupportedTemplateCommand(body: string, definitions: Templa
       if (name === "rule" || name === "includegraphics") { reader.readOptional(); reader.readGroup(); if (name === "rule") reader.readGroup(); continue; }
       if (name === "usebeamerfont" || name === "usebeamercolor") { reader.readOptional(); reader.skipBlanks(); if (reader.peekChar() === "*") reader.position += 1; reader.readOptional(); reader.readGroup(); continue; }
       if (name === "ifbeamercolorempty") { reader.readOptional(); reader.readGroup(); continue; }
+      if (name === "color") { reader.readOptional(); reader.readGroup(); continue; }
+      if (name === "parbox") { if (reader.readOptional() && reader.readOptional()) reader.readOptional(); reader.readGroup(); continue; }
+      if (name === "@ifundefined") {
+        // Only the branch that runs is checked.
+        const target = reader.readGroup()?.text.trim() ?? "";
+        const undefinedBranch = reader.readGroup(); const definedBranch = reader.readGroup();
+        const chosen = definitions.macros.has(target) ? definedBranch : undefinedBranch;
+        const inner = chosen ? check(chosen.text, depth + 1) : null;
+        if (inner) return inner;
+        continue;
+      }
+      if (definitions.lengths.has(name)) continue;
       if (name === "newcommand" || name === "renewcommand" || name === "providecommand" || name === "def" || name === "newlength" || name === "settowidth" || name === "newif") return `\\${name} inside a template`;
       const macro = definitions.macros.get(name);
       if (macro !== undefined) {

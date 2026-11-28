@@ -45,6 +45,8 @@ export type InterpretedBlockBody = {
   baselineSkip: number;
   /** The body starts with columns or a block, not a paragraph: no `\parskip` before it. */
   startsInVerticalMode?: boolean;
+  /** The body starts with text, which continues a paragraph the template left open (see `TemplateSlotContext.leadingSkip`). */
+  startsWithText?: boolean;
 };
 
 export type InterpretedBlockLayout = {
@@ -121,6 +123,7 @@ export function interpretBlockTemplate(input: InterpretedBlockInput): Interprete
           w: context.width, h: body ? body.extent - body.endingDepth : 0, d: body?.endingDepth ?? 0,
           firstH: body?.firstHeight ?? 0, paint: [], ...(body ? { baselineSkip: body.baselineSkip } : {}),
           ...(body?.startsInVerticalMode ? { noLeadingParskip: true } : {}),
+          ...(body?.startsWithText ? { continuesParagraph: true } : {}),
         }),
       });
       return machine.slotContext ? { box, slot: machine.slotContext } : null;

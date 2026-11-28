@@ -9,7 +9,8 @@ import { beamerExMultiple } from "./font-metrics.js";
 import { beamerClassFontSize, beamerFontSizeProfile, beamerNamedFontSize, type BeamerFontSizeProfile } from "./font-sizes.js";
 import { beamerPosterListDimensionsEm, beamerPosterUnsupportedLoad, scanBeamerPoster, type BeamerPosterSettings } from "../poster.js";
 import { scanBeamerFontDeclarations, applyBeamerFontRoleDeclaration } from "./font-declarations.js";
-import { parseBeamerElementFont, scanBeamerNavigationTemplates, scanBeamerTemplateDeclarations, type BeamerTemplateSetEvent } from "./template-declarations.js";
+import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerNavigationTemplates, scanBeamerTemplateDeclarations, type BeamerTemplateAddEvent, type BeamerTemplateSetEvent } from "./template-declarations.js";
+import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
@@ -107,6 +108,7 @@ export function resolveBeamerTheme(
   const preamble = presentationModePreamble(document);
   const uses = executingThemeUseList(preamble);
   const colorEvents = applyBeamerPreambleThemeEvents(state, preamble, uses, beamerProjectFiles(document), 0, null, null);
+  applyBodyTemplateDeclarations(state, document);
   finalizeInterpretedTemplates(state, document);
   const sansOverride = document.preamble.macroDefinitions.filter(definition => definition.nameRaw === "\\sfdefault" &&
     definition.span.from > Math.max(-1, ...uses.filter(use => use.kind === "theme" || use.kind === "font-theme").map(use => use.source.span.from))).at(-1);
@@ -199,6 +201,68 @@ function applyInterpretedTemplateSet(
   if (edge) state.templates[edge] = DEFAULT_REF(`interpreted/${edge}`);
 }
 
+/**
+ * `\addtobeamertemplate{name}{before}{after}` (beamerbasetemplates.sty)
+ * redefines the template in force as before, its body, after; a later
+ * `\setbeamertemplate` replaces all of it. Headline and footline material
+ * is added to an interpreted body, or to the empty stock template; it cannot
+ * be added to a stock template the preview draws itself.
+ */
+function applyInterpretedTemplateAdd(
+  state: MutableTheme,
+  event: BeamerTemplateAddEvent,
+  loadedAt: { span: Span; file: string } | null
+): void {
+  const edge = event.role === "headline" ? "headline" : event.role === "footline" ? "footline" : null;
+  if (!edge) return;
+  if (event.before.trim() === "" && event.after.trim() === "") return;
+  const addition = {
+    before: event.before, after: event.after,
+    beforeOffset: loadedAt ? null : event.beforeOffset, afterOffset: loadedAt ? null : event.afterOffset,
+    span: loadedAt?.span ?? event.span,
+  };
+  state.interpreted ??= { templates: {} };
+  const current = state.interpreted.templates[edge];
+  if (current && state.templates[edge].id === `interpreted/${edge}`) {
+    state.interpreted.templates[edge] = { ...current, additions: [...current.additions ?? [], addition] };
+    return;
+  }
+  const stock = state.templates[edge];
+  if (stock.id === `beamer/${edge}/none`) {
+    state.interpreted.templates[edge] = {
+      role: edge, body: "", file: loadedAt?.file ?? null, offset: null, reportAt: addition.span, fallback: stock, additions: [addition],
+    };
+    state.templates[edge] = DEFAULT_REF(`interpreted/${edge}`);
+    return;
+  }
+  state.diagnostics.push({
+    severity: "warning", code: "beamer-template-addition-unsupported",
+    message: `This preview draws the theme's stock ${edge} itself; the material \\addtobeamertemplate adds to it is not drawn.`,
+    span: addition.span,
+  });
+}
+
+/**
+ * Template declarations in the document body outside frames: those before
+ * the first frame apply to every frame; a headline or footline changed
+ * between frames is reported, since every frame is drawn with the first's.
+ */
+function applyBodyTemplateDeclarations(state: MutableTheme, document: BeamerDocumentModel): void {
+  const { beforeFrames, betweenFrames } = scanBeamerBodyTemplateDeclarations(document);
+  for (const event of beforeFrames) {
+    if (event.kind === "template-set") applyInterpretedTemplateSet(state, event, null);
+    else applyInterpretedTemplateAdd(state, event, null);
+  }
+  for (const event of betweenFrames) {
+    if (event.role !== "headline" && event.role !== "footline") continue;
+    state.diagnostics.push({
+      severity: "warning", code: "beamer-template-between-frames",
+      message: `This ${event.role} change applies to the frames after it in TeX; this preview draws every frame with the ${event.role} in force at the first frame.`,
+      span: event.span,
+    });
+  }
+}
+
 /** The begin/end template roles of each block environment's family. */
 const BLOCK_TEMPLATE_FAMILIES = [
   { family: "block", begin: "block begin", end: "block end" },
@@ -219,8 +283,40 @@ function finalizeInterpretedTemplates(state: MutableTheme, document: BeamerDocum
   }
   if (Object.keys(interpreted.templates).length === 0) return;
   const definitions = collectTemplateDefinitions(state.units.map(unit => unit.text));
-  for (const [role, template] of Object.entries(interpreted.templates)) {
-    const unsupported = findUnsupportedTemplateCommand(template.body, definitions);
+  for (const [role, original] of Object.entries(interpreted.templates)) {
+    let template = original;
+    if (template.additions?.length && findUnsupportedTemplateCommand(interpretedTemplateText(template), definitions) !== null) {
+      // Added material outside the vocabulary is left out; the template it was added to is kept.
+      const kept = template.additions.filter(addition => {
+        const added = findUnsupportedTemplateCommand(`${addition.before}\n${addition.after}`, definitions);
+        if (added === null) return true;
+        state.diagnostics.push({
+          severity: "warning", code: "beamer-template-addition-unsupported",
+          message: `The material \\addtobeamertemplate adds to the ${role} uses ${added}, which this preview does not support; it draws the ${role} without it.`,
+          span: addition.span,
+        });
+        return false;
+      });
+      const { additions: _dropped, ...base } = template;
+      template = kept.length > 0 && findUnsupportedTemplateCommand(interpretedTemplateText({ ...base, additions: kept }), definitions) === null
+        ? { ...base, additions: kept } : base;
+      if (template.additions === undefined && kept.length > 0 && findUnsupportedTemplateCommand(base.body, definitions) === null) {
+        // Supported pieces that only fail together with the template are left out as well.
+        state.diagnostics.push({
+          severity: "warning", code: "beamer-template-addition-unsupported",
+          message: `This preview cannot lay out the ${role} with the material \\addtobeamertemplate adds to it; it draws the ${role} without it.`,
+          span: kept[0]?.span ?? template.reportAt,
+        });
+      }
+      if (template.body.trim() === "" && template.additions === undefined) {
+        delete interpreted.templates[role];
+        const edge = role === "headline" ? "headline" : role === "footline" ? "footline" : null;
+        if (edge) state.templates[edge] = template.fallback;
+        continue;
+      }
+      interpreted.templates[role] = template;
+    }
+    const unsupported = findUnsupportedTemplateCommand(interpretedTemplateText(template), definitions);
     if (unsupported === null) continue;
     interpreted.templates[role] = { ...template, unsupported };
     const what = role === "headline" ? "draws its title, author and institute in the headline colors and fonts instead"
@@ -576,6 +672,7 @@ function applyBeamerPreambleThemeEvents(
       continue;
     }
     if (event.kind === "template-set") { applyInterpretedTemplateSet(state, event, loadedAt); continue; }
+    if (event.kind === "template-add") { applyInterpretedTemplateAdd(state, event, loadedAt); continue; }
     if (event.kind === "element-font") {
       state.elementFonts = { ...state.elementFonts, [event.element]: { ...state.elementFonts?.[event.element], ...parseBeamerElementFont(event.values, beamerFontSizeProfile(state), state.fontFamilyCommands) } };
       continue;
@@ -628,7 +725,7 @@ type PreambleRegion = { file: string; from: number; to: number; origin: number }
  * blanked and kept braced bodies are at top level (modes.ts). Offsets are
  * those of the source; the document itself is returned when nothing changes.
  */
-function presentationModePreamble(document: BeamerDocumentModel): BeamerDocumentModel {
+export function presentationModePreamble(document: BeamerDocumentModel): BeamerDocumentModel {
   const { from, to } = document.preamble.span;
   const applied = applyBeamerModes(document.source, "beamer", from, to);
   if (applied === document.source) return document;

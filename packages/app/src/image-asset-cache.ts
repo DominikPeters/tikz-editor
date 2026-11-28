@@ -17,7 +17,10 @@ import type { LocalAssetReadResult } from "./platform/types";
 import type { DocumentFileRef } from "./store/types";
 import { isImportedGraphicPath, readImportedGraphic } from "./imported-graphics.js";
 import { BoundedLru } from "./bounded-lru";
-import { beamerProjectFileWatchPaths, documentUsesProjectFiles, invalidateProjectFilePath, NO_PROJECT_FILES, prepareBeamerProjectFiles } from "./project-files";
+import {
+  beamerProjectFileWatchPaths, documentUsesProjectFiles, DOCUMENT_FOLDER_ONLY, invalidateProjectFilePath, NO_PROJECT_FILES, prepareBeamerProjectFiles,
+  prepareTexSearchPath, type TexSearchPath,
+} from "./project-files";
 import type { BeamerProjectFiles } from "@tikz-editor/core/beamer";
 
 type ResolvedImageMimeType = "image/png" | "image/jpeg" | "image/svg+xml";
@@ -48,6 +51,8 @@ const LOOKUP_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".PDF", ".PNG", ".JP
 // Image formats LaTeX names by extension that the preview cannot draw.
 const UNSUPPORTED_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([".eps", ".ps", ".mps", ".gif", ".tif", ".tiff", ".bmp", ".webp", ".jbig2", ".jb2", ".heic"]);
 const TEX_PT_PER_BP = 72.27 / 72;
+// epstopdf-base's output name for `name.eps`: `name` + `-\SourceExt-converted-to` + `.pdf`.
+const EPS_CONVERTED_SUFFIX = "-eps-converted-to.pdf";
 const MAX_PREVIEW_BUNDLES = 8;
 // Documents can be closed without reloading the app. Keep reusable image data
 // within a fixed budget instead of retaining every file/page ever opened.
@@ -89,20 +94,33 @@ export async function prepareDocumentGraphicsContext(params: {
   const platform = getActiveEditorPlatform();
   const readLocalAsset = async (path: string): Promise<LocalAssetReadResult> => readImportedGraphic(platform.persistence, path) ?? await platform.files?.readLocalAsset?.(path) ?? { status: "missing", path };
   const baseDirectory = documentDirectory(params.documentFileRef);
-  const prefixes = texGraphicsPathPrefixes(params.source);
+  const graphicsIncludes = collectIncludeGraphicsCandidates(params.source);
+  const usesProjectFiles = documentUsesProjectFiles(params.source);
+  // TEXINPUTS from latexmk's rc file adds folders to every lookup below.
+  // It is read with the project files, so that documents without any keep
+  // their image reads starting at once.
+  const listGraphicsFiles = platform.files?.listGraphicsFiles;
+  const search = baseDirectory === null || !usesProjectFiles ? DOCUMENT_FOLDER_ONLY : await prepareTexSearchPath({
+    resolvePath: name => resolveLocalImagePath(name, baseDirectory),
+    readLocalAsset: platform.files?.readLocalAsset,
+    ...(listGraphicsFiles ? { listDirectories: async (directory: string) => (await listGraphicsFiles(directory)).directories } : {}),
+  });
+  rememberTexSearchPath(baseDirectory, search);
+  const prefixes = graphicsSearchPrefixes(texGraphicsPathPrefixes(params.source), search.prefixes);
   // Project files first: `\input` files bring their own images. Documents
   // without any skip the asynchronous step, so their image reads start at once.
-  const project = !documentUsesProjectFiles(params.source) ? NO_PROJECT_FILES : await prepareBeamerProjectFiles({
+  const project = !usesProjectFiles ? NO_PROJECT_FILES : await prepareBeamerProjectFiles({
     source: params.source,
     resolvePath: name => resolveLocalImagePath(name, baseDirectory),
     readLocalAsset: platform.files?.readLocalAsset,
     findFont: platform.files?.findFont,
+    searchPrefixes: search.prefixes,
   });
   // Theme files' templates and `\input` files draw images too. TeX looks
   // them up from the main document's folder and \graphicspath, wherever the
   // file that names them lives.
   const projectGraphics = project.entries.flatMap(([, text]) => projectFileGraphicsCandidates(text));
-  const includeCandidates = [...collectIncludeGraphicsCandidates(params.source), ...projectGraphics];
+  const includeCandidates = [...graphicsIncludes, ...projectGraphics];
   recordDiscoveredWatchPaths(params.documentFileRef, [
     ...project.dependencies,
     ...projectGraphics.flatMap(include => includeGraphicsWatchCandidates(include.filename, baseDirectory, prefixes)),
@@ -187,11 +205,42 @@ export function documentGraphicsWatchPaths(params: {
   readonly documentFileRef?: DocumentFileRef | null;
 }): string[] {
   const baseDirectory = documentDirectory(params.documentFileRef);
-  const prefixes = texGraphicsPathPrefixes(params.source);
+  const search = texSearchPaths.get(baseDirectory ?? "") ?? DOCUMENT_FOLDER_ONLY;
+  const prefixes = graphicsSearchPrefixes(texGraphicsPathPrefixes(params.source), search.prefixes);
   const paths = collectIncludeGraphicsCandidates(params.source).flatMap(include => includeGraphicsWatchCandidates(include.filename, baseDirectory, prefixes));
-  paths.push(...beamerProjectFileWatchPaths(params.source, name => resolveLocalImagePath(name, baseDirectory)));
+  paths.push(...beamerProjectFileWatchPaths(params.source, name => resolveLocalImagePath(name, baseDirectory), search.prefixes));
   if (documentUsesProjectFiles(params.source)) paths.push(...discoveredWatchPaths.get(discoveredWatchKey(params.documentFileRef)) ?? []);
+  // The rc file that sets TEXINPUTS, for documents that read project files.
+  if (documentUsesProjectFiles(params.source)) paths.push(...search.dependencies);
   return [...new Set(paths)].sort();
+}
+
+// The last search path found for each document folder, for the synchronous watch paths.
+const texSearchPaths = new Map<string, TexSearchPath>();
+
+function rememberTexSearchPath(baseDirectory: string | null, search: TexSearchPath): void {
+  const key = baseDirectory ?? "";
+  const previous = texSearchPaths.get(key);
+  const same = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((value, index) => value === right[index]);
+  if (previous && same(previous.prefixes, search.prefixes) && same(previous.dependencies, search.dependencies)) return;
+  if (!previous && search.dependencies.length === 0) return;
+  texSearchPaths.delete(key);
+  texSearchPaths.set(key, search);
+  while (texSearchPaths.size > MAX_DISCOVERED_DOCUMENTS) {
+    const oldest = texSearchPaths.keys().next().value;
+    if (oldest === undefined) break;
+    texSearchPaths.delete(oldest);
+  }
+  for (const listener of discoveredWatchListeners) listener();
+}
+
+/**
+ * The prefixes graphics.sty tries, each found through TeX's search path:
+ * the name as written (""), then each `\graphicspath` entry, every one
+ * searched in each search-path folder in turn.
+ */
+function graphicsSearchPrefixes(graphicsPath: readonly string[], folders: readonly string[]): string[] {
+  return [...new Set(["", ...graphicsPath].flatMap(prefix => folders.map(folder => `${folder}${prefix}`)))];
 }
 
 /**
@@ -275,13 +324,18 @@ async function resolveIncludeGraphicsAsset(params: {
   }
 
   if (descriptor.kind === "unsupported") {
-    return {
+    const unsupported: DocumentGraphicsResolution = {
       status: "unsupported",
       reason: `Unsupported image extension '${descriptor.extension}'.`,
       resolvedPath: descriptor.path,
       revision: `unsupported:${descriptor.path}`,
-      watchedPaths: [descriptor.path],
+      watchedPaths: [descriptor.path, ...descriptor.converted],
     };
+    // An `.eps` file through epstopdf's rule: the PDF it has written before.
+    if (descriptor.converted.length === 0 || !params.readLocalAsset) return unsupported;
+    const converted = await resolveIncludeGraphicsCandidates(
+      { kind: "explicit", candidates: descriptor.converted }, [descriptor.path, ...descriptor.converted], params.options, params.readLocalAsset);
+    return converted?.status === "resolved" ? converted : unsupported;
   }
 
   if (!params.readLocalAsset) {
@@ -292,6 +346,21 @@ async function resolveIncludeGraphicsAsset(params: {
     };
   }
 
+  return await resolveIncludeGraphicsCandidates(descriptor, descriptor.candidates, params.options, params.readLocalAsset) ?? {
+    status: "missing",
+    revision: `missing:${descriptor.candidates.join("|")}`,
+    watchedPaths: descriptor.candidates,
+  };
+}
+
+/** The first candidate that resolves; an explicit name stops at a file that exists but does not draw. */
+async function resolveIncludeGraphicsCandidates(
+  descriptor: { readonly kind: "explicit" | "extensionless"; readonly candidates: readonly string[] },
+  watchedPaths: readonly string[],
+  options: SimpleTexGraphicsOptions,
+  readLocalAsset: (path: string) => Promise<LocalAssetReadResult>
+): Promise<DocumentGraphicsResolution | null> {
+  const params = { options, readLocalAsset };
   for (const candidate of descriptor.candidates) {
     const cacheKey = assetCacheKeyForCandidate(candidate, params.options);
     const cached = pathCache.get(cacheKey);
@@ -313,7 +382,7 @@ async function resolveIncludeGraphicsAsset(params: {
         token,
         promise: (async () => {
           const read = await readLocalAsset(candidate);
-          const entry = await pathCacheEntryFromRead(candidate, descriptor.candidates, read, params.options);
+          const entry = await pathCacheEntryFromRead(candidate, watchedPaths, read, params.options);
           // Invalidation retires this token, including during PDF rasterization.
           if (pendingPathReads.get(cacheKey)?.token === token) {
             pathCache.set(cacheKey, entry, pathCacheEntryBytes(cacheKey, entry));
@@ -337,12 +406,7 @@ async function resolveIncludeGraphicsAsset(params: {
       return entry.resolution;
     }
   }
-
-  return {
-    status: "missing",
-    revision: `missing:${descriptor.candidates.join("|")}`,
-    watchedPaths: descriptor.candidates,
-  };
+  return null;
 }
 
 function pathCacheEntryFromRead(
@@ -590,7 +654,7 @@ function pathCacheEntryBytes(key: string, entry: PathCacheEntry): number {
 
 function includeGraphicsWatchCandidates(filename: string, baseDirectory: string | null, prefixes: readonly string[]): readonly string[] {
   const descriptor = includeGraphicsPathDescriptor(filename, baseDirectory, prefixes);
-  return descriptor?.kind === "unsupported" ? [descriptor.path] : descriptor?.candidates ?? [];
+  return descriptor?.kind === "unsupported" ? [descriptor.path, ...descriptor.converted] : descriptor?.candidates ?? [];
 }
 
 /**
@@ -621,7 +685,7 @@ function includeGraphicsRequestKey(params: {
 }): string {
   const normalizedFilename = params.filename.trim();
   const descriptor = includeGraphicsPathDescriptor(normalizedFilename, params.baseDirectory, params.prefixes);
-  const needsOptions = descriptor?.kind === "extensionless" ||
+  const needsOptions = descriptor?.kind === "extensionless" || (descriptor?.kind === "unsupported" && descriptor.converted.length > 0) ||
     (descriptor?.kind === "explicit" && extensionForPath(descriptor.candidates[0] ?? "") === ".pdf");
   return [
     params.baseDirectory ?? "",
@@ -656,18 +720,26 @@ function resolvePdfPageOption(options: SimpleTexGraphicsOptions):
 
 /**
  * graphics.sty's lookup (\Ginclude@graphics): the name as written, then
- * each \graphicspath prefix. A name without a recognised extension tries
+ * each \graphicspath prefix (`prefixes`, from graphicsSearchPrefixes, starts
+ * with "" for the name as written and has each search-path folder's). A name without a recognised extension tries
  * \Gin@extensions in order, each across every prefix, so `plot.v2` finds
  * `plot.v2.pdf` and a `.pdf` wins over a `.png` of the same name.
+ *
+ * `.eps` comes last in \Gin@extensions (TeX Live's pdftex.def and luatex.def
+ * load epstopdf-base). Its rule draws `name-eps-converted-to.pdf`, which
+ * epstopdf writes next to the EPS file; without shell escape TeX uses an
+ * existing one as it is. The preview cannot convert, so it draws that PDF
+ * when the project has it, for `name` and `name.eps` alike. It does not
+ * check that the EPS file is still there.
  */
 function includeGraphicsPathDescriptor(
   filename: string,
   baseDirectory: string | null,
-  prefixes: readonly string[] = []
+  prefixes: readonly string[] = [""]
 ):
   | { readonly kind: "explicit"; readonly candidates: readonly string[] }
   | { readonly kind: "extensionless"; readonly candidates: readonly string[] }
-  | { readonly kind: "unsupported"; readonly path: string; readonly extension: string }
+  | { readonly kind: "unsupported"; readonly path: string; readonly extension: string; readonly converted: readonly string[] }
   | null {
   const trimmed = filename.trim();
   if (!trimmed || isRemoteUrl(trimmed)) {
@@ -675,7 +747,7 @@ function includeGraphicsPathDescriptor(
   }
   const names = isAbsoluteLocalPath(trimmed) || isImportedGraphicPath(trimmed)
     ? [trimmed]
-    : [...new Set([trimmed, ...prefixes.map((prefix) => `${prefix}${trimmed}`)])];
+    : [...new Set(prefixes.map((prefix) => `${prefix}${trimmed}`))];
   const bases = [...new Set(names.flatMap((name) => {
     const path = resolveLocalImagePath(name, baseDirectory);
     return path ? [path] : [];
@@ -689,11 +761,16 @@ function includeGraphicsPathDescriptor(
     return { kind: "explicit", candidates: bases };
   }
   if (extension && UNSUPPORTED_IMAGE_EXTENSIONS.has(extension)) {
-    return { kind: "unsupported", path, extension };
+    // epstopdf's rule is declared for `.eps` as written.
+    const converted = path.endsWith(".eps") ? bases.map(base => `${base.slice(0, -".eps".length)}${EPS_CONVERTED_SUFFIX}`) : [];
+    return { kind: "unsupported", path, extension, converted };
   }
   return {
     kind: "extensionless",
-    candidates: LOOKUP_EXTENSIONS.flatMap((lookupExtension) => bases.map((base) => `${base}${lookupExtension}`)),
+    candidates: [
+      ...LOOKUP_EXTENSIONS.flatMap((lookupExtension) => bases.map((base) => `${base}${lookupExtension}`)),
+      ...bases.map(base => `${base}${EPS_CONVERTED_SUFFIX}`),
+    ],
   };
 }
 

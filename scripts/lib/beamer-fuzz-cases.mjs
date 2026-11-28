@@ -1,5 +1,7 @@
 import { generateIntricateBeamerCases, INTRICATE_FAMILIES } from "./beamer-fuzz-intricate.mjs";
 import { generateImageBeamerCases } from "./beamer-fuzz-images.mjs";
+import { generatePosterBeamerCases, POSTER_FAMILIES, POSTER_GENERATOR_VERSION } from "./beamer-fuzz-poster.mjs";
+export { POSTER_FAMILIES, POSTER_GENERATOR_VERSION };
 export { INTRICATE_FAMILIES };
 import { BROAD_ONLY_FAMILIES, BEAMER_FUZZ_GENERATOR_VERSION, generateBroadBeamerCases } from "./beamer-fuzz-broad.mjs";
 export { BEAMER_FUZZ_GENERATOR_VERSION };
@@ -10,6 +12,8 @@ export const BEAMER_FUZZ_FAMILIES = [...BEAMER_FUZZ_SMOKE_FAMILIES, ...BROAD_ONL
 
 export function generateBeamerFuzzCases({ seed = 20261105, cases = 48, profile = "broad" } = {}) {
   if (profile === "images") return generateImageBeamerCases({ seed, cases });
+  // Posters bring project files (themes, inputs) in `files`, written beside the case.
+  if (profile === "poster") return generatePosterBeamerCases({ seed, cases });
   if (profile === "intricate") return generateIntricateBeamerCases({ seed, cases });
   const families = profile === "smoke" ? BEAMER_FUZZ_SMOKE_FAMILIES : BEAMER_FUZZ_FAMILIES;
   if (!["smoke", "broad", "intricate", "controls"].includes(profile)) throw new Error(`Unknown Beamer fuzz profile ${profile}.`);

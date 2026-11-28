@@ -1,0 +1,27 @@
+\documentclass[final]{beamer}
+\usepackage[size=custom,width=60,height=40,scale=1.0]{beamerposter}
+\setbeamercolor{headline}{fg=white,bg=blue!50!black}
+\setbeamercolor{title in headline}{fg=yellow}
+\setbeamertemplate{headline}{
+ \leavevmode
+ \begin{beamercolorbox}[wd=\paperwidth]{headline}
+  \begin{columns}
+   \hskip5cm
+   \begin{column}{.6\linewidth}
+    \vskip1cm
+    \usebeamercolor{title in headline}{\color{fg}\Huge{\textbf{\inserttitle}}\\[0.5ex]}
+    \usebeamercolor{author in headline}{\color{fg}\Large{\insertauthor}\\[1ex]}
+    \vskip1cm
+   \end{column}
+   \vspace{1cm}
+  \end{columns}
+  \rule{0pt}{1pt}
+ \end{beamercolorbox}
+}
+\title{A probe title}
+\author{Ann Author}
+\begin{document}
+\begin{frame}[t]
+Body text.
+\end{frame}
+\end{document}

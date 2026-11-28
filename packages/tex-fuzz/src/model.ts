@@ -90,7 +90,9 @@ export type TexFuzzFontDeclaration =
   | "sl"
   | "sc"
   | "tt"
-  | "em";
+  | "em"
+  | "boldmath"
+  | "unboldmath";
 
 export type TexFuzzSizeDeclaration =
   | "tiny"

@@ -108,7 +108,8 @@ describe("image asset cache", () => {
     // pdftex.def's \Gin@extensions order; SVG is the preview's addition.
     const lookup = [".pdf", ".png", ".jpg", ".jpeg", ".PDF", ".PNG", ".JPG", ".JPEG", ".svg"].map((extension) => `/tmp/tikz/fig${extension}`);
     expect(reads).toEqual(lookup);
-    expect(watched).toEqual([...lookup].sort());
+    // epstopdf's output for fig.eps is the last candidate, watched too.
+    expect(watched).toEqual([...lookup, "/tmp/tikz/fig-eps-converted-to.pdf"].sort());
     expect(resolution).toMatchObject({
       status: "resolved",
       mimeType: "image/svg+xml",

@@ -48,6 +48,8 @@ export type BeamerVerticalSpaceBodyNode = {
 } & (
   | { command: "vspace"; starred: boolean; value: BeamerDelimitedSourceValue }
   | { command: "smallskip" | "medskip" | "bigskip"; starred: false }
+  /** Only in column flows: a chunk that is only `\vfill` glue (render.ts). */
+  | { command: "vfill"; starred: false }
 );
 
 export type BeamerTikzBodyNode = {
@@ -83,7 +85,9 @@ export type BeamerBlockBodyNode = {
   id: string;
   environment: BeamerBlockEnvironment;
   /** Package boxes reuse block flow ownership but do not use a Beamer block template. */
-  packageBox?: "tcolorbox";
+  packageBox?: "tcolorbox" | "beamercolorbox";
+  /** A `beamercolorbox`'s colour role argument. */
+  colorRole?: BeamerDelimitedSourceValue;
   span: Span;
   beginSpan: Span;
   endSpan: Span;

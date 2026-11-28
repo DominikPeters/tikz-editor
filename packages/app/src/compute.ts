@@ -1155,8 +1155,24 @@ type OverlayLayerPlacement = {
  * placement and the slide's text layout.
  */
 const overlayLayerPlacements = new BoundedLru<string, OverlayLayerPlacement>(8, 8 * 1024 * 1024);
+/**
+ * The deck session's prepared document when it was prepared for this source
+ * with these images and project files. A session of the same source can be
+ * older than a project file change: its theme and `\input` texts are then
+ * not the ones the graphics context read.
+ */
+function sessionPreparedFor(source: string, graphicsContext: PreparedDocumentGraphicsContext): PreparedBeamerDocument | null {
+  const session = deckComputeSession;
+  return session?.source === source && session.resolverCacheKey === graphicsContext.resolver.cacheKey ? session.prepared : null;
+}
+
+function prepareWithProjectFiles(source: string, graphicsContext: PreparedDocumentGraphicsContext): PreparedBeamerDocument {
+  return sessionPreparedFor(source, graphicsContext) ??
+    prepareBeamerDocument(source, graphicsContext.projectFiles ? { projectFiles: graphicsContext.projectFiles } : {});
+}
+
 async function renderLayerFrame(source: string, frameIndex: number, step: number, graphicsContext: PreparedDocumentGraphicsContext, work?: CooperativeWorkOptions) {
-  const prepared = deckComputeSession?.source === source ? deckComputeSession.prepared : prepareBeamerDocument(source, graphicsContext.projectFiles ? { projectFiles: graphicsContext.projectFiles } : {});
+  const prepared = prepareWithProjectFiles(source, graphicsContext);
   const stepCount = prepared.frameStepCount(frameIndex);
   return prepared.renderFrame({ frameIndex, step: Math.min(Math.max(1, step), Math.max(1, stepCount)),
     graphicsResolver: graphicsContext.resolver, ...((work) === undefined ? {} : { cooperative: work }) });
@@ -1194,7 +1210,7 @@ async function chooseLayerInsertion(source: string, frameIndex: number, step: nu
   }
   const candidates: DrawingLayerInsertion[] = beamerDrawingLayerInsertions(createBeamerSyntaxContext(source), frame.bodySpan)
     .map(({ definesLayer, ...candidate }) => ({ ...candidate, preamble: beamerTikzLayerPreambleInsertion(source, definesLayer === true) }));
-  const stepCount = Math.max(1, (prepared.document.source === source ? prepared : prepareBeamerDocument(source)).frameStepCount(frameIndex));
+  const stepCount = Math.max(1, (prepared.document.source === source ? prepared : prepareWithProjectFiles(source, graphicsContext)).frameStepCount(frameIndex));
   // Every step of an ordinary frame; of a long build, its ends and the step shown.
   const allSteps = stepCount <= 8 ? Array.from({ length: stepCount }, (_, index) => index + 1) : [...new Set([1, step, stepCount])];
   const baselines = new Map<number, Map<string, string>>();
@@ -1248,7 +1264,9 @@ async function computeOverlayLayerSnapshot(
     return { id: request.id, ...(request.documentId === undefined ? {} : { documentId: request.documentId }), snapshot: makeEmptySnapshot(request.source), diagnostics: [] };
   }
   const source = request.source;
-  const prepared = pageContext?.prepared ?? (deckComputeSession?.source === source ? deckComputeSession.prepared : prepareBeamerDocument(source));
+  const graphicsContext = pageContext?.graphicsContext ?? await prepareDocumentGraphicsContext({ source, documentFileRef: request.documentFileRef ?? null });
+  // Step counts and the theme come from the project's files, as on the slide.
+  const prepared = pageContext?.prepared ?? prepareWithProjectFiles(source, graphicsContext);
   // The deck's own scan and syntax index, when they are this source's: a
   // fresh parse of the whole document per drag frame is most of a layer edit.
   const own = prepared.document.source === source;
@@ -1256,7 +1274,6 @@ async function computeOverlayLayerSnapshot(
   const context = own ? { source, syntax: prepared.syntax } : createBeamerSyntaxContext(source);
   const frame = document.frames[ref.frameIndex];
   if (!frame) return null;
-  const graphicsContext = pageContext?.graphicsContext ?? await prepareDocumentGraphicsContext({ source, documentFileRef: request.documentFileRef ?? null });
   const step = Math.min(Math.max(1, request.deckStep ?? 1), Math.max(1, prepared.frameStepCount(ref.frameIndex)));
   const pictures = beamerOverlayPicturesIn(context, frame.bodySpan);
   let insertion: DrawingLayerInsertion | null = null;

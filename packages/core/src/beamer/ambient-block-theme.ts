@@ -1,13 +1,14 @@
 import { matchTexSyntaxEnvironments } from "../text/tex/syntax-index.js";
-import { beamerRequiredArgumentAfter, createBeamerSyntaxContext } from "./syntax.js";
+import { beamerRequiredArgumentAfter, createBeamerSyntaxContext, type BeamerSyntaxContext } from "./syntax.js";
 import { resolveBeamerThemeColorRgb } from "./theme/resolve.js";
 import { beamerColorRgbToCss, type BeamerColorRgb } from "./theme/color-declarations.js";
 import type { ResolvedBeamerTheme } from "./theme/types.js";
 
 /** usebeamercolor updates the local bg alias. Nested block color expressions
  * are evaluated against that alias, with unrounded xcolor channels. */
-export function createBeamerAmbientBlockTheme(source: string, baseAt: (offset: number) => ResolvedBeamerTheme): (offset: number) => ResolvedBeamerTheme {
-  const context = createBeamerSyntaxContext(source);
+export function createBeamerAmbientBlockTheme(source: string, baseAt: (offset: number) => ResolvedBeamerTheme,
+  syntaxContext?: BeamerSyntaxContext): (offset: number) => ResolvedBeamerTheme {
+  const context = syntaxContext ?? createBeamerSyntaxContext(source);
   const blocks = [...matchTexSyntaxEnvironments(context.syntax).values()]
     .filter(env => ["block", "alertblock", "exampleblock"].includes(env.name))
     .sort((a, b) => a.begin.span.from - b.begin.span.from);

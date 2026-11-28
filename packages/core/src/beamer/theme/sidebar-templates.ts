@@ -310,7 +310,7 @@ function sidebarText(params: {
       width: params.width,
       height: params.context.page.page.height,
     },
-    source: { kind: "mapped", value: params.text },
+    source: { kind: "mapped", value: params.text, ...(params.id === "sidebar:author" ? { insert: "short" as const } : {}) },
     fontRole: params.fontRole,
     colorRole: params.colorRole,
     alignment: params.alignment,
