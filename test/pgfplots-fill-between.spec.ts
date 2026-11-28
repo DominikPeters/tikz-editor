@@ -232,13 +232,11 @@ describe("fill between: editing", () => {
     expect(axis?.options.some((option) => option.available)).toBe(false);
   });
 
-  it("the plot inspector shows a fixed Type, the fill's colour and opacity, and writes `color`", () => {
+  it("the plot inspector has no Type field, shows the fill's colour and opacity, and writes `color`", () => {
     const descriptor = buildPgfplotsInspectorDescriptor(SOURCE, "axis:1:plot:2", elements());
     const properties = descriptor?.sections.flatMap((section) => section.properties) ?? [];
-    expect(properties.map((property) => property.id)).toEqual(["pgfplots-plot-type", "pgfplots-plot-color", "pgfplots-plot-fill-opacity", "pgfplots-plot-legend-entry"]);
-    const type = properties[0];
-    expect(type?.kind === "enum" && type.write.writable).toBe(false);
-    const color = properties[1];
+    expect(properties.map((property) => property.id)).toEqual(["pgfplots-plot-color", "pgfplots-plot-fill-opacity", "pgfplots-plot-legend-entry"]);
+    const color = properties[0];
     expect(color?.kind === "color" ? color.value : null).toBe("orange");
     const result = applyEditAction(SOURCE, [], { kind: "setProperty", elementId: "axis:1:plot:2", level: "command", key: "color", value: "blue" });
     expect(result.kind === "success" && result.newSource.includes("\\addplot[orange, color=blue] fill between")).toBe(true);

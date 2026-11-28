@@ -104,13 +104,14 @@ test("Objects panel lists the fill as Fill between A and B", async ({ page }) =>
   await shot(page, "objects-panel-fill");
 });
 
-test("plot inspector: fixed Type, colour writes `color`, one undo step", async ({ page }) => {
+test("plot inspector: no Type field, colour writes `color`, one undo step", async ({ page }) => {
   await select(page, FILL);
   const panel = inspector(page);
-  // The Type is fixed: shown with the reason, not offered.
-  await expect(panel.getByText(refusal(SOURCE, FILL), { exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Type", exact: true })).toBeDisabled();
-  for (const gone of ["Mark", "Line width", "Dash style"]) await expect(panel.getByText(gone, { exact: true })).toHaveCount(0);
+  // A fill between plot has no type: no Type field (and no refusal note).
+  await expect(panel.locator("button[aria-label='Color']").first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Type", exact: true })).toHaveCount(0);
+  await expect(panel.getByText(refusal(SOURCE, FILL), { exact: true })).toHaveCount(0);
+  for (const gone of ["Type", "Mark", "Line width", "Dash style"]) await expect(panel.getByText(gone, { exact: true })).toHaveCount(0);
   await shot(page, "fill-inspector");
   await panel.locator("button[aria-label='Color']").first().click();
   await page.getByRole("button", { name: "Color blue" }).click();
