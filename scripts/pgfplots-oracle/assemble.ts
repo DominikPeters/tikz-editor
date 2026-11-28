@@ -263,7 +263,9 @@ export function assembleTier2(page: MutoolPage, tier1: Tier1, rawBoxes: RawTextB
     let best = -1;
     for (let i = 0; i < textBoxes.length; i += 1) {
       const candidate = textBoxes[i]; const quad = quads[i];
-      if (!candidate || !quad || !glyphInBox(glyph, quad)) continue;
+      // An empty box (an empty tick label, groupplots' `xticklabels={}`) is a point: it holds no glyph
+      // (its degenerate quad would otherwise contain every point).
+      if (!candidate || !quad || (candidate.width <= 0 && candidate.height + candidate.depth <= 0) || !glyphInBox(glyph, quad)) continue;
       if (best < 0 || candidate.nesting > (textBoxes[best]?.nesting ?? -1)) best = i;
     }
     if (best >= 0) assigned.set(best, [...(assigned.get(best) ?? []), glyph]);

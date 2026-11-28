@@ -1,0 +1,14 @@
+% pgfplots oracle fixture (hand-written): a cell's own label and tick labels
+% beat the group's description switches; tick label positions given in the
+% group options stay where the switches do not move them.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1, ylabels at=edge left, yticklabels at=edge left, horizontal sep=1.6cm},
+  width=4cm, height=3.4cm, ylabel=Rate, ymin=0, ymax=4]
+\nextgroupplot
+\addplot coordinates {(0,1) (1,3) (2,2)};
+\nextgroupplot[ylabel=Other, yticklabels={none,one,two,three,four}]
+\addplot coordinates {(0,2) (2,3.5)};
+\nextgroupplot[xticklabel pos=right]
+\addplot coordinates {(0,3) (2,0.5)};
+\end{groupplot}
+\end{tikzpicture}

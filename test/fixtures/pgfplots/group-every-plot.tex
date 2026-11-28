@@ -1,0 +1,16 @@
+% pgfplots oracle fixture (hand-written): `every plot` in the group style beats
+% the group options; separations in em; a cell's own options beat both.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 2, every plot/.style={height=3.3cm, grid=major},
+    horizontal sep=4em, vertical sep=2.5em},
+  width=4.8cm, height=6cm]
+\nextgroupplot
+\addplot coordinates {(0,0) (1,1) (2,4)};
+\nextgroupplot[grid=none]
+\addplot coordinates {(0,4) (2,0)};
+\nextgroupplot[height=4cm]
+\addplot coordinates {(0,1) (2,3)};
+\nextgroupplot
+\addplot coordinates {(0,2) (2,2.5)};
+\end{groupplot}
+\end{tikzpicture}
