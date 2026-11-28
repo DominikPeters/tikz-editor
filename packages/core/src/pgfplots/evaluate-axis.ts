@@ -1181,7 +1181,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // AE3: fill between plots are painted on the layer `pre main`, each under a clip of its own.
   const fillElements: SceneElement[] = [];
   // AE1: named paths in the axis' local coordinates, in source order (a later definition replaces an earlier one).
-  const namedLocal = new Map<string, { path: FbPath } | { problem: "only marks" | "bars" | "closed" | "shape" }>();
+  const namedLocal = new Map<string, { path: FbPath } | { problem: "only marks" | "bars" | "closed" | "shape" | "unavailable" }>();
   const localPathOf = (elements: readonly SceneElement[]): FbPath | "shape" => {
     const commands: FbCommand[] = [];
     for (const element of elements) {
@@ -1266,7 +1266,8 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
         const message = named.problem === "only marks" ? `Path \`${name}\` is an \`only marks\` plot.`
           : named.problem === "bars" ? `Bar plot \`${name}\` cannot be filled between.`
             : named.problem === "closed" ? `Closed path \`${name}\` cannot be filled between.`
-              : `Path \`${name}\` has an unsupported shape.`;
+              : named.problem === "unavailable" ? `Plot \`${name}\` is not drawn.`
+                : `Path \`${name}\` has an unsupported shape.`;
         // E28 `only-marks-named`: TeX stops on an empty named path; bars and `\closedcycle` give paths not reproduced here.
         diagnostics.push(named.problem === "only marks"
           ? { severity: "error", code: "pgfplots-fill-between-empty-path", message, span: where }
@@ -1371,6 +1372,8 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
         if (pathName && plot) {
           if (plot.model.onlyMarks) namedLocal.set(pathName, { problem: "only marks" });
           else if (plot.model.bar) namedLocal.set(pathName, { problem: "bars" });
+          // A plot that is not drawn (its table is unavailable, its input unsupported) names nothing the editor has.
+          else if (!plot.points) namedLocal.set(pathName, { problem: "unavailable" });
           else namedLocal.delete(pathName);
         }
         if (!plot?.points || !style) continue;

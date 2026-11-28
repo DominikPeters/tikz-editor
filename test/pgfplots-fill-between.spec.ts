@@ -121,6 +121,7 @@ describe("fill between: diagnostics", () => {
     ["`on layer=main`", `${A}\n${B}\n\\addplot fill between[of=A and B,on layer=main];`, "unsupported-pgfplots-fill-between-layer"],
     ["a bar plot", "\\addplot[ybar,name path=A] coordinates {(1,1) (2,2)};\n" + B + "\n\\addplot fill between[of=A and B];", "unsupported-pgfplots-fill-between-input:bars"],
     ["a `\\closedcycle` plot", "\\addplot[name path=A] coordinates {(0,1) (4,2)} \\closedcycle;\n" + B + "\n\\addplot fill between[of=A and B];", "unsupported-pgfplots-fill-between-input:closed"],
+    ["a plot that is not drawn (its table file is unavailable)", "\\addplot[name path=A] table {missing.dat};\n" + B + "\n\\addplot fill between[of=A and B];", "unsupported-pgfplots-fill-between-input:unavailable"],
     ["`split` against `reverse`", "\\addplot[name path=A] coordinates {(0,0) (4,3)};\n\\addplot[name path=B] coordinates {(0,3) (4,0)};\n\\addplot fill between[of=A and B,split,reverse=false];", "unsupported-pgfplots-fill-between-split-reverse"]
   ];
   it.each(cases)("%s", (_name, body, code) => {
