@@ -33,6 +33,7 @@ const SYMBOLIC_TICK_PROBE = "symbolic x coords set their own xticklabel, which r
 const CANVAS_PROBES = "the picture's TikZ transformation reaches the axis as a canvas transformation (behaviour Z1); the harness' Tier 1 node probes are read in the axis' untransformed frame (node anchors do not include a low-level canvas transformation), so Tier 1 positions and the texts found in their quads are not comparable; Tier 2 (painted output) is";
 const GLUED_LABELS = "glued group plot cells (`horizontal sep=0pt`): the tick labels at a shared edge overlap, and the harness gives each label box its neighbour's glyph too (positions and glyphs match in Tier 2)";
 const KNOWN: Record<string, { tier1?: Record<string, string>; tier2?: Record<string, string> }> = {
+  "group-scaling-styles": { tier1: { "tick-index": "the first cell's y \\ticknum count starts one lower than TeX's (behaviour D4 numbering, as in the generator fuzz summary); tick values, labels and painting match" } },
   "group-glued-edges": { tier1: { "tick-label-text": GLUED_LABELS }, tier2: { "textbox-text": GLUED_LABELS } },
   "group-picture-scale": { tier1: Object.fromEntries(["rect", "map", "tick-label", "tick-label-text", "description", "description-text"].map((code) => [code, CANVAS_PROBES])) },
   "axis-lines-reverse": { tier1: { "axis-anchor": "`right of origin` is 0.0504pt off the box edge in the oracle (behaviour A7a projection noise, as function-trig-rad)" } },

@@ -539,15 +539,16 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   };
 
   // The axis scope: TikZ keys given to the axis (`thick`, `font=\small`, `xshift`).
-  const axisTikz = model.tikzOptions.filter((use) => !use.key.startsWith("/pgf/"));
+  const axisTikzAll = model.tikzOptions.filter((use) => !use.key.startsWith("/pgf/"));
+  // Behaviour AC3/AD8: `every mark` given to the axis (the `footnotesize` and `tiny` styles do it)
+  // reaches no mark in TeX, and the marks lose the cycle list's fill (c-every-mark-axis-scale,
+  // E29 footnotesize: `mark size=8` there changes nothing, the fill is the line colour).
+  const isEveryMarkStyle = (use: PgfplotsKeyUse) => /^every mark\/\.(?:append )?style$/u.test(use.key.trim());
+  const everyMarkOption = axisTikzAll.find(isEveryMarkStyle);
+  const axisTikz = everyMarkOption ? axisTikzAll.filter((use) => !isEveryMarkStyle(use)) : axisTikzAll;
   const axisScope = resolveStyle(context, parent, parent.style, axisTikz.length > 0 ? [keyUsesToOptionList(axisTikz)] : [], axis.id, axis.span);
   dedupeWarnings(diagnostics, axisScope.diagnostics.filter((code) => code.startsWith("unsupported-option-key:")).map((code) => ({ key: code.slice("unsupported-option-key:".length), span: axis.optionsSpan ?? axis.beginSpan })), warned, "unsupported-pgfplots-key", (key) => `Key \`${key}\` is neither a supported pgfplots key nor a TikZ key; it is ignored.`);
   const axisFrame = childFrame(parent, { style: axisScope.style, transform: axisScope.transform });
-  const everyMarkOption = axisTikz.find((use) => /^every mark\/\.(?:append )?style$/u.test(use.key.trim()));
-  if (everyMarkOption) {
-    // Behaviour AC3 (c-every-mark-axis-scale): given to the axis, `every mark` loses the cycle list's mark fill and its scale in TeX.
-    diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-axis-every-mark", message: "`every mark` given to the axis options changes the marks differently in TeX (their fill becomes the line colour and a `scale` is lost); this editor applies it as TikZ would. Set it with `\\tikzset` or `mark options` instead.", span: everyMarkOption.origin.span });
-  }
   if (axisFrame.everyNodeStyles.some((layer) => layer.options.entries.some((entry) => entry.kind !== "unknown" && entry.key.trim() === "draw" && (entry.kind === "flag" || entry.valueRaw.trim() !== "none")))) {
     // Behaviour AC4 (pre-every-node-draw): framed text moves the axis labels and the bounding box by the frame's outer sep in TeX.
     diagnostics.push({ severity: "warning", code: "unsupported-pgfplots-every-node-draw", message: "`every node` with `draw` frames every text of the axis; this editor draws the frames but does not move the axis labels and the bounding box by the frames' line width as TeX does (up to about 1pt).", span: axis.beginSpan });
@@ -838,12 +839,13 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const markBase: ResolvedStyle = { ...base, stroke: base.stroke ?? base.textColor ?? "black", fill: base.fill ?? base.textColor ?? "black", drawExplicit: true, markerStart: null, markerEnd: null };
     // AC3: TikZ's `every mark` first, then the plot's mark options (pgfplots appends them to it).
     const frameMarks = plotModel.markOptionsReplace ? [] : everyMark;
-    const lists = [...frameMarks, ...(plotModel.markKeys.length > 0 ? [keyUsesToOptionList(plotModel.markKeys)] : [])];
+    const markKeys = (everyMarkOption || model.axisEveryMark) && !plotModel.markOptionsReplace ? [] : plotModel.markKeys;
+    const lists = [...frameMarks, ...(markKeys.length > 0 ? [keyUsesToOptionList(markKeys)] : [])];
     const resolved = resolveStyle(context, axisFrame, markBase, lists, plotModel.statement.id, plotModel.statement.span);
     const style = { ...resolved.style, stroke: resolved.style.stroke ?? resolved.style.textColor ?? markBase.stroke, fill: resolved.style.fill ?? resolved.style.textColor ?? markBase.fill };
     // `mark options={scale=…}` scales the mark's geometry (PGF transforms the mark; line widths stay).
     const everyMarkScale = frameMarks.flatMap((list) => list.entries).reduce((f, entry) => (entry.kind === "kv" && entry.key.trim() === "scale" ? f * (readPgfNumber(entry.valueRaw) ?? 1) : f), 1);
-    const markScale = plotModel.markKeys.reduce((f, use) => (use.key === "scale" ? f * (readPgfNumber(use.value ?? "") ?? 1) : f), everyMarkScale);
+    const markScale = markKeys.reduce((f, use) => (use.key === "scale" ? f * (readPgfNumber(use.value ?? "") ?? 1) : f), everyMarkScale);
     const primitives = plotMarkPrimitives(mark, { size: plotModel.markSize ?? 2, strokeColor: style.stroke ?? "black", fillColor: style.fill ?? "black" })
       ?.map((primitive) => (primitive.kind === "path" && markScale !== 1 ? { ...primitive, segments: primitive.segments.map((seg) => scaleMarkSegment(seg, markScale)) } : primitive));
     if (!primitives || primitives.some((primitive) => primitive.kind !== "path")) {

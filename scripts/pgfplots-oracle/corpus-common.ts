@@ -10,6 +10,17 @@ import { dirname, join, normalize } from "node:path";
 
 import type { DocumentGraphicsResolver } from "../../packages/core/src/graphics/types.js";
 
+/**
+ * The axes a snippet's source holds: axis environments, and the cells of its
+ * group plots (one per `\nextgroupplot` inside a `groupplot`, behaviour AD).
+ */
+export function countAxes(source: string): number {
+  const environments = (source.match(/\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}/gu) ?? []).length;
+  const cells = [...source.matchAll(/\\begin\{groupplot\}[\s\S]*?\\end\{groupplot\}/gu)]
+    .reduce((n, group) => n + (group[0].match(/\\nextgroupplot(?![A-Za-z@])/gu) ?? []).length, 0);
+  return environments + cells;
+}
+
 export function walkTex(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);

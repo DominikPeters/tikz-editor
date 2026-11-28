@@ -2105,6 +2105,22 @@ quad contained every point); a picture-level node outside any axis is a nesting-
 subpaths with an identical twin (the shared edge ticks of glued cells) are left out of the
 paint-order check, whose matching between twins is arbitrary.
 
+**AD8 — The scaling styles** (`normalsize`, `small`, `footnotesize`, `tiny`; manual
+scaling.tex, "Scaling Descriptions: Predefined Styles", which prints their initial
+settings; the corpus' group plots use `footnotesize` in the group options). Experiment
+E29 (`e29-cases.ts`, `E29_SET=a` discovery 7 cases, `b` fresh 5): with the printed
+definitions taken as they are, two findings: (a) `height=` (empty) unsets the height, so
+the A2 aspect rule applies; (b) the `every mark/.append style={mark size=8}` of
+`footnotesize` (6 for `tiny`) changes no mark size, and the marks lose the cycle list's
+fill (filled in the line colour), as `every mark` given in axis options does (AC3,
+c-every-mark-axis-scale): the editor now applies that rule to any `every mark` style
+defined in the axis options instead of warning; (c) the `every legend image post/.append
+style={scale=0.8}` of `tiny` scales the legend image, its marks included (a `*` of radius
+1.6pt). Result: discovery 7/7 both tiers (max layout 0.0046pt, paths 0.0047pt, glyphs
+0.0045pt); fresh set b first run 4/5 (the `tiny` legend, fixed as (c)), then 5/5 in Tier
+2, `b-tiny-width` with a `\ticknum` offset (D4 numbering) in Tier 1 only. Fixture
+group-scaling-styles.
+
 Implementation notes. Grammar: `GroupPlotStatement` (`BeginGroupPlot`, items, then
 `GroupPlotCell*`, `EndGroupPlot`); `GroupPlotCell` = `NextGroupPlotCmd`, options and axis
 items (pgfplots-tokens.ts; `\nextgroupplot` is a token only directly in a group, so in a

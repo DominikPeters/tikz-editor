@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { getAxisEvaluations } from "../../packages/core/src/pgfplots/evaluate-axis.js";
 import { renderTikzToSvgAsync } from "../../packages/core/src/render/index.js";
 import { createTexNodeTextEngine } from "../../packages/core/src/text/tex-node-text-engine.js";
-import { corpusFiles, unsupportedFeature as feature, walkTex as walk } from "./corpus-common.js";
+import { corpusFiles, countAxes, unsupportedFeature as feature, walkTex as walk } from "./corpus-common.js";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const args = process.argv.slice(2);
@@ -39,6 +39,7 @@ const outArgument = outFile ?? positional[1];
 const textEngine = await createTexNodeTextEngine();
 const files = walk(corpus).sort();
 let logSnippets = 0; let logEvaluated = 0; let logClean = 0;
+let groupSnippets = 0; let groupEvaluated = 0; let groupClean = 0;
 let axes = 0; let clean = 0; let threw = 0; let parsed = 0; let noAxis = 0;
 const parseErrorFiles: string[] = [];
 const byFeature = new Map<string, Set<string>>();
@@ -51,8 +52,10 @@ for (const file of files) {
     const result = await renderTikzToSvgAsync(source, { textEngine, parse: { includeContextDefinitions: true }, ...(filesDir ? { graphicsResolver: corpusFiles(filesDir, paper, source) } : {}) });
     parsed += 1;
     const evaluations = getAxisEvaluations(result.semantic.scene);
-    const axisCount = (source.match(/\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}/gu) ?? []).length;
+    const axisCount = countAxes(source);
     axes += axisCount;
+    const isGroup = /\\begin\{groupplot\}/u.test(source);
+    if (isGroup) { groupSnippets += 1; if (evaluations.length > 0) groupEvaluated += 1; }
     if (evaluations.length === 0) noAxis += 1;
     const isLog = /\\begin\{(?:semilogxaxis|semilogyaxis|loglogaxis)\}|\b[xy]mode\s*=\s*log\b/u.test(source);
     if (isLog) logSnippets += 1;
@@ -73,7 +76,7 @@ for (const file of files) {
       byFeature.get(f)?.add(paper);
       occurrences.set(f, (occurrences.get(f) ?? 0) + 1);
     }
-    if (features.size === 0 && evaluations.length === axisCount) { clean += axisCount; if (isLog && evaluatedLog) logClean += 1; }
+    if (features.size === 0 && evaluations.length === axisCount) { clean += axisCount; if (isLog && evaluatedLog) logClean += 1; if (isGroup) groupClean += 1; }
   } catch (error) {
     threw += 1;
     failures.push({ file, error: error instanceof Error ? `${error.message}\n${error.stack ?? ""}`.slice(0, 600) : String(error) });
@@ -84,9 +87,10 @@ const ranked = [...byFeature].map(([name, set]) => ({ name, papers: set.size, sn
 const parseErrorPapers = new Set(parseErrorFiles.map((f) => f.split("/")[0]));
 const outPath = outArgument ? resolve(outArgument) : join(corpusRoot, "editor-run.json");
 mkdirSync(dirname(outPath), { recursive: true });
-writeFileSync(outPath, JSON.stringify({ files: files.length, papers: papers.size, axes, clean, threw, parsed, noAxis, parseErrorFiles, logSnippets, logEvaluated, logClean, ranked, failures }, null, 2));
+writeFileSync(outPath, JSON.stringify({ files: files.length, papers: papers.size, axes, clean, threw, parsed, noAxis, parseErrorFiles, logSnippets, logEvaluated, logClean, groupSnippets, groupEvaluated, groupClean, ranked, failures }, null, 2));
 console.log(`snippets ${files.length} (papers ${papers.size}), axes ${axes}, rendered without unsupported diagnostics: ${clean}, threw: ${threw}, snippets with no axis evaluated: ${noAxis}`);
 console.log(`snippets with parse errors: ${parseErrorFiles.length} (papers ${parseErrorPapers.size})`);
 console.log(`log-axis snippets ${logSnippets}: evaluated as log ${logEvaluated}, of which without unsupported diagnostics ${logClean}`);
+console.log(`group plot snippets ${groupSnippets}: evaluated ${groupEvaluated}, of which every cell without unsupported diagnostics ${groupClean}`);
 for (const row of ranked.slice(0, 40)) console.log(`${String(row.papers).padStart(4)} papers ${String(row.snippets).padStart(4)} snippets  ${row.name}`);
 for (const f of failures.slice(0, 5)) console.log("THREW", f.file, f.error);

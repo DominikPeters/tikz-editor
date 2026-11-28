@@ -91,7 +91,7 @@ const SKIP: Record<string, Partial<Record<"probes" | "map" | "tickPlacement" | "
   "embedded-tikz": { singleAxis: "unclipped node" },
   // Group plots (behaviour AD): several cells; the generic checks look at the first.
   ...Object.fromEntries(["group-basic", "group-every-plot", "group-in-scope", "group-legends", "group-named-refs", "group-placement-options", "group-shared-settings",
-    "group-switch-overrides", "group-too-many", "group-two-groups"].map((name) => [name, { singleAxis: "a group plot: several cells" }])),
+    "group-switch-overrides", "group-too-many", "group-two-groups", "group-scaling-styles"].map((name) => [name, { singleAxis: "a group plot: several cells" }])),
   "group-edge-top-right": { singleAxis: "a group plot: several cells", tickPlacement: "groupplots' switches: the first cell's labels are on its top edge, its y tick labels empty (AD4)" },
   "group-glued-edges": { singleAxis: "a group plot: several cells", tickPlacement: "groupplots' switches: the first cell's x tick labels are empty (AD4)" },
   "group-log-bars": { singleAxis: "a group plot: several cells", tickPlacement: "log labels print b^k (behaviour Q4)" },

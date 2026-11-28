@@ -142,6 +142,8 @@ export type AxisModel = {
   minorTickLength: number;
   title?: { text: string; span: Span };
   titleShift: number;
+  /** An `every mark` style is defined in the axis options (behaviour AC3: it reaches no mark, and the marks lose the cycle's fill). */
+  axisEveryMark?: boolean;
   clip: boolean;
   axisOnTop: boolean;
   at?: string;
@@ -515,8 +517,9 @@ function defineAxisKey(names: string | string[], handler: KeyHandler): void {
   for (const name of Array.isArray(names) ? names : [names]) AXIS_KEYS[name] = handler;
 }
 
-defineAxisKey("width", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.width = n; return true; });
-defineAxisKey("height", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.height = n; return true; });
+// An empty value unsets the size (the documented scaling styles write `height=`, manual scaling.tex).
+defineAxisKey("width", (ctx, v) => { if (v !== null && stripBraces(v) === "") { delete ctx.model.width; return true; } const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.width = n; return true; });
+defineAxisKey("height", (ctx, v) => { if (v !== null && stripBraces(v) === "") { delete ctx.model.height; return true; } const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.height = n; return true; });
 defineAxisKey("scale only axis", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.scaleOnlyAxis = b; return true; });
 // Manual scaling.tex: `axis equal` is `unit vector ratio=1 1 1, unit rescale
 // keep size=true`; `axis equal image` the same with `false`; the starred
@@ -1021,7 +1024,8 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
       : input.axis.environment === "semilogyaxis" ? "every semilogy axis" : "every loglog axis";
   const startStyles = [...(styles.get("every axis") ?? []), ...(styles.get(environmentStyle) ?? [])];
   expandPgfplotsOptions(startStyles, cloneStyleRegistry(styles), sink, { onProblem: problems });
-  expandPgfplotsOptions(input.axis.options ? [input.axis.options] : [], styles, sink, { onProblem: problems });
+  // AC3/E29: an `every mark` style defined in the axis options (directly, or by `footnotesize`) is recorded.
+  expandPgfplotsOptions(input.axis.options ? [input.axis.options] : [], styles, sink, { onProblem: problems, onStyleDefinition: (name) => { if (name === "every mark") model.axisEveryMark = true; } });
   const startCounts = [styles.get("every axis")?.length ?? 0, styles.get(environmentStyle)?.length ?? 0] as const;
   inBody = true;
   expandPgfplotsOptions(input.bodySettings, styles, sink, { onProblem: problems });
