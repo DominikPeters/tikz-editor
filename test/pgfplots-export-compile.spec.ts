@@ -266,6 +266,42 @@ a b
 \fill[yellow] (-1,-1) rectangle (1,1);
 \end{pgfonlayer}
 \end{tikzpicture}`
+  },
+  {
+    // Behaviour AE: the exporter adds `\usepgfplotslibrary{fillbetween}` for a fill between plot.
+    name: "fill between in a bare picture",
+    source: String.raw`\begin{tikzpicture}
+\begin{axis}
+\addplot[name path=A] coordinates {(0,1) (1,2) (2,1)};
+\path[name path=B] (axis cs:0,0) -- (axis cs:2,0);
+\addplot[gray] fill between[of=A and B, split, soft clip={domain=0.5:1.5}];
+\end{axis}
+\end{tikzpicture}`
+  },
+  {
+    name: "fill between with the library loaded as a TikZ library",
+    comparePageSize: true,
+    source: doc(String.raw`\usetikzlibrary{pgfplots.fillbetween}
+\pgfplotsset{compat=1.18}`, String.raw`\begin{tikzpicture}
+\begin{axis}[legend pos=north west]
+\addplot+[name path=upper] coordinates {(0,2) (1,3) (2,2.5)};
+\addplot+[name path=lower] coordinates {(0,0) (2,1)};
+\addplot fill between[of=upper and lower];
+\legend{u,l,f}
+\end{axis}
+\end{tikzpicture}`)
+  },
+  {
+    name: "fill between with the library in the preamble",
+    comparePageSize: true,
+    source: doc(String.raw`\usepgfplotslibrary{fillbetween}
+\pgfplotsset{compat=1.18}`, String.raw`\begin{tikzpicture}
+\begin{axis}[axis on top, grid=major]
+\addplot[name path=f, domain=0:2, samples=9] {x^2};
+\addplot[name path=g, domain=0:2, samples=3] {x};
+\addplot[blue!20] fill between[of=f and g, split, every odd segment/.style={red!20}];
+\end{axis}
+\end{tikzpicture}`)
   }
 ];
 

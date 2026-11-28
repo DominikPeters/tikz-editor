@@ -71,6 +71,15 @@ function stripComments(text: string): string {
 }
 
 /**
+ * The document's pgfplots libraries plus those the picture needs. A document
+ * may load `fillbetween` as `\\usetikzlibrary{pgfplots.fillbetween}` (manual);
+ * the exporter does not carry that line, so the library is always written.
+ */
+export function withRequiredPgfplotsLibraries(libraries: readonly string[], required: readonly string[]): string[] {
+  return [...libraries, ...required.filter((name) => !libraries.includes(name))];
+}
+
+/**
  * The preamble lines a standalone document needs for pgfplots: the package,
  * its libraries, a `compat` level (the document's, or 1.18 when it sets
  * none) and the document's own `\pgfplotsset` settings, verbatim.

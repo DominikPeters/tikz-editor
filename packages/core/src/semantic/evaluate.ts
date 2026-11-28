@@ -120,7 +120,7 @@ import { applyMatrix, identityMatrix, multiplyMatrix, rotationMatrix, translatio
 import { worldTransform, type WorldTransform } from "../coords/transforms.js";
 import { cloneResolvedStyle, cloneStyleChain, diffResolvedStyle, type StyleChainEntry, type StyleSourceRef, type StyleTraceLayerInput } from "./style-chain.js";
 import { inferRequiredTikzLibraries } from "./required-tikz-libraries.js";
-import { inferRequiredPackages } from "./required-packages.js";
+import { inferRequiredPackages, inferRequiredPgfplotsLibraries } from "./required-packages.js";
 import { parseBooleanishNormalized } from "../utils/booleanish.js";
 import { stripWrappingBraces } from "../utils/braces.js";
 import { evaluatePgfMathExpression, evaluatePgfMathText, type PgfMathTextMeasurer } from "./pgfmath/evaluator.js";
@@ -643,6 +643,7 @@ export function finalizeSemanticEvaluationRun(
       span: run.figure.span,
       requiredTikzLibraries,
       requiredPackages: inferRequiredPackages(run.featureUsage),
+      ...(inferRequiredPgfplotsLibraries(run.featureUsage).length > 0 ? { requiredPgfplotsLibraries: inferRequiredPgfplotsLibraries(run.featureUsage) } : {}),
       layers,
       elements: orderedElements,
       ...(optionalBounds1 === undefined ? {} : { bounds: optionalBounds1 }),

@@ -7,7 +7,7 @@ import { parseDocumentRootId } from "../document/root-id.js";
 import { scanBeamerDocument } from "../beamer/scan.js";
 import { evaluateTikzFigure } from "../semantic/evaluate.js";
 import { nestedStatements } from "../ast/walk.js";
-import { collectPgfplotsPreamble, pgfplotsPackageLines, type PgfplotsPreamble } from "../pgfplots/preamble.js";
+import { collectPgfplotsPreamble, pgfplotsPackageLines, withRequiredPgfplotsLibraries, type PgfplotsPreamble } from "../pgfplots/preamble.js";
 
 export const STANDALONE_LATEX_EXPORT_MIME_TYPE = "application/x-tex;charset=utf-8";
 export const DEFAULT_STANDALONE_LATEX_EXPORT_FILE_NAME = "tikz-export.tex";
@@ -451,8 +451,12 @@ function analyzeMinimalFigureDependencies(
   const contextStatements = [...collectStatementsById(parseResult.figure.body).values()].flat()
     .filter((statement) => !inside(statement.span, pictureSpan) && !otherFigureSpans.some((span) => inside(statement.span, span)));
   const figureSource = pickActiveFigureSource(options.source, parseResult);
-  const pgfplots = semanticResult.scene.requiredPackages?.includes("pgfplots")
+  const pgfplotsFound = semanticResult.scene.requiredPackages?.includes("pgfplots")
     ? collectPgfplotsPreamble(options.source, contextStatements, pictureSpan.from)
+    : null;
+  // Libraries the picture uses are written even when the document loads them otherwise (or not at all).
+  const pgfplots = pgfplotsFound
+    ? { ...pgfplotsFound, libraries: withRequiredPgfplotsLibraries(pgfplotsFound.libraries, semanticResult.scene.requiredPgfplotsLibraries ?? []) }
     : null;
 
   const usedIds = collectUsedSourceIds(semanticResult);

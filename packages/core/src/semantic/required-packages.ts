@@ -15,3 +15,9 @@ export function inferRequiredPackages(featureUsage: FeatureUsage): string[] {
   };
   return PGFPLOTS_FEATURES.some(used) ? ["pgfplots"] : [];
 }
+
+/** pgfplots libraries a picture needs (`\usepgfplotslibrary{…}`), from what it used: `fill between` needs `fillbetween`. */
+export function inferRequiredPgfplotsLibraries(featureUsage: FeatureUsage): string[] {
+  const state = featureUsage.pgfplots_fill_between;
+  return state === "used-supported" || state === "used-unsupported" ? ["fillbetween"] : [];
+}
