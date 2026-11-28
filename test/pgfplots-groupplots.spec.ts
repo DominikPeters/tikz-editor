@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AxisStatement, GroupPlotStatement, Statement } from "../packages/core/src/ast/types.js";
 import { collectAxes, walkStatements } from "../packages/core/src/ast/walk.js";
 import { applyEditAction, type EditAction } from "../packages/core/src/edit/actions.js";
-import { readAxisEditInfo } from "../packages/core/src/edit/pgfplots/axis-actions.js";
+import { GROUP_CELL_MOVE_REASON, readAxisEditInfo } from "../packages/core/src/edit/pgfplots/axis-actions.js";
 import { buildGroupPlotInspectorDescriptor } from "../packages/core/src/edit/pgfplots/group-inspector.js";
 import { buildPgfplotsInspectorDescriptor } from "../packages/core/src/edit/pgfplots/inspector.js";
 import { resolvePropertyTarget } from "../packages/core/src/edit/property-target.js";
@@ -218,7 +218,7 @@ describe("groupplots: editing basics", () => {
     const [, second] = cellIds(GROUP);
     const refused = apply(GROUP, { kind: "moveElements", elementIds: [second], delta: { x: 10, y: 0 } });
     expect(refused.kind).toBe("unsupported");
-    expect(refused.kind === "unsupported" ? refused.reason : "").toBe("Cells move with their group.");
+    expect(refused.kind === "unsupported" ? refused.reason : "").toBe(GROUP_CELL_MOVE_REASON);
     const group = groupOf(GROUP);
     const moved = succeed(GROUP, { kind: "moveElements", elementIds: [group.id], delta: { x: 28.452756, y: -14.226378 } });
     expect(moved).toContain("\\nextgroupplot[title=A, at={(1cm,-0.5cm)}]");

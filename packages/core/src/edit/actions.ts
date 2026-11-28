@@ -452,7 +452,7 @@ export function applyEditAction(
         return applyTransposeMatrixAction(source, action, parseOptions);
       case "resizeElement":
         if (isAxisId(action.elementId.trim())) return applyResizeAxisAction(geometry?.source ?? source, { ...action, elementId: action.elementId.trim() }, parseOptions, geometry);
-        if (isGroupPlotId(action.elementId.trim())) return { kind: "unsupported", reason: "Resize the cells instead." };
+        if (isGroupPlotId(action.elementId.trim())) return { kind: "unsupported", reason: "A group plot is resized by its cells." };
         return applyResizeElementAction(source, action, evaluateOptions, parseOptions, geometry);
     }
   });

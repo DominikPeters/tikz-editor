@@ -119,9 +119,9 @@ export function applyGroupPlotSetProperty(
   const elementId = action.elementId.trim();
   if (!isGroupPlotId(elementId)) return null;
   const resolved = resolvePropertyTarget(source, elementId, parseOptions);
-  if (resolved.kind !== "found" || resolved.target.kind !== "pgfplots-group") return { kind: "unsupported", reason: "Group not found." };
+  if (resolved.kind !== "found" || resolved.target.kind !== "pgfplots-group") return { kind: "unsupported", reason: "The group was not found." };
   const group = findGroupPlotStatement(parseTikzForEdit(source, parseOptions).figure.body, elementId);
-  if (!group) return { kind: "unsupported", reason: "Group not found." };
+  if (!group) return { kind: "unsupported", reason: "The group was not found." };
   const finish = (result: EditActionResultLike): EditActionResultLike => (result.kind === "success" || result.kind === "partial" ? { ...result, changedSourceIds: [elementId] } : result);
   if (!action.key.startsWith(GROUP_STYLE_KEY_PREFIX)) {
     return finish(applySetPropertyActionRaw(source, { elementId, key: action.key, value: action.value.trim() }, parseOptions));
@@ -138,7 +138,7 @@ export function applyGroupPlotSetProperty(
     // Columns and Rows are written as `group size=C by R` (the manual: use either it or both keys).
     const { style } = readGroupStyle(group.options ? [group.options] : []);
     const n = value.length === 0 ? 1 : Number(value);
-    if (!Number.isInteger(n) || n < 1) return { kind: "unsupported", reason: "Enter a whole number." };
+    if (!Number.isInteger(n) || n < 1) return { kind: "unsupported", reason: "Enter a whole number of at least 1." };
     const columns = key === "columns" ? n : style.columns;
     const rows = key === "rows" ? n : style.rows;
     const without = inner.filter((entry) => entry.kind === "unknown" || !["group size", "columns", "rows"].includes(normalizePgfplotsKey(entry.key)));

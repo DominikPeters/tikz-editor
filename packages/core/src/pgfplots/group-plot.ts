@@ -177,7 +177,7 @@ export function evaluateGroupPlotStatement(group: GroupPlotStatement, context: S
   try {
     for (const item of group.preamble) {
       if (isAxisCommand(item)) {
-        host.diagnostics.push({ severity: "warning", code: "pgfplots-group-command-before-cell", message: "Not drawn: before the first `\\nextgroupplot`.", span: item.span });
+        host.diagnostics.push({ severity: "warning", code: "pgfplots-group-command-before-cell", message: "Plot commands before the first `\\nextgroupplot` are not drawn.", span: item.span });
         continue;
       }
       // TikZ before the first cell is drawn in the picture (E28 `c-tikz-before-first`); `\pgfplotsset` holds for every cell.
@@ -187,14 +187,14 @@ export function evaluateGroupPlotStatement(group: GroupPlotStatement, context: S
     const { style, problems } = readGroupStyle([...readPgfplotsSettings(context), groupOptions]);
     for (const problem of problems) {
       host.diagnostics.push(problem.kind === "invalid"
-        ? { severity: "warning", code: `invalid-pgfplots-value:${problem.key}`, message: `Cannot read \`${problem.key}=${problem.value}\`; it is ignored.`, span: problem.span }
-        : { severity: "warning", code: `unsupported-pgfplots-key:${problem.key}`, message: `pgfplots key \`${problem.key}\` is not supported yet; it is ignored.`, span: problem.span });
+        ? { severity: "warning", code: `invalid-pgfplots-value:${problem.key}`, message: `Cannot read \`${problem.key}=${problem.value}\`.`, span: problem.span }
+        : { severity: "warning", code: `unsupported-pgfplots-key:${problem.key}`, message: `pgfplots key \`${problem.key}\` is not supported yet.`, span: problem.span });
     }
     host.markFeature("pgfplots_groupplots", "supported");
     const capacity = style.columns * style.rows;
     if (group.cells.length > capacity) {
       const first = group.cells[capacity];
-      if (first) host.diagnostics.push({ severity: "warning", code: "pgfplots-group-too-many-cells", message: `More cells than the group size (${String(style.columns)} by ${String(style.rows)}); the plots after this go to the previous cell.`, span: first.beginSpan });
+      if (first) host.diagnostics.push({ severity: "warning", code: "pgfplots-group-too-many-cells", message: `The group has ${String(style.columns * style.rows)} cells; this one is ignored.`, span: first.beginSpan });
     }
     // AD1: `name` and `at` of the group options reach no cell (the placement sets them).
     const shared = groupOptions.entries.filter((entry) => entry.kind === "unknown" || !/^(?:\/pgfplots\/)?(?:name|at)$/u.test(normalizePgfplotsKey(entry.key)));
@@ -242,7 +242,7 @@ export function evaluateGroupPlotStatement(group: GroupPlotStatement, context: S
       // AD3: a `name=` of the cell's own replaces the cell's name (TeX then cannot place the next cell by it, E28 `f-cell-name-fresh`).
       const ownName = own.find((entry) => entry.kind === "kv" && /^(?:\/pgfplots\/)?name$/u.test(normalizePgfplotsKey(entry.key)));
       if (ownName && index + 1 < cells.length) {
-        host.diagnostics.push({ severity: "error", code: "pgfplots-group-cell-name", message: `\`name\` replaces \`${name}\`, which places the next cell; TeX stops there.`, span: ownName.span });
+        host.diagnostics.push({ severity: "error", code: "pgfplots-group-cell-name", message: `A cell \`name\` breaks the next cell's placement.`, span: ownName.span });
       }
       if (evaluation) {
         if (!ownName) registerEvaluatedAxisNode(context, name, evaluation);
