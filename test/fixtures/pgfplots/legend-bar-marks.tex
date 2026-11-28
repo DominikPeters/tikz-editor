@@ -1,0 +1,19 @@
+% Bar charts whose plots draw marks (behaviour AF2): the bar legend images
+% draw the mark at every image point, which makes the rows taller; `only
+% marks` draws the marks without bars, and takes no bar shift slot (AF4).
+\begin{tikzpicture}
+\begin{axis}[ybar, ymin=0, legend pos=north west]
+\addplot+[mark=*] coordinates {(1,3) (2,4) (3,2)};
+\addlegendentry{first}
+\addplot+[mark=triangle*] coordinates {(1,2) (2,1) (3,3.5)};
+\addlegendentry{second}
+\addplot+[only marks, mark=square*] coordinates {(1,1) (2,2.5) (3,1)};
+\addlegendentry{points}
+\end{axis}
+\begin{axis}[at={(7cm,0)}, xbar, xmin=0, legend pos=south east]
+\addplot+[mark=diamond*] coordinates {(4,1) (2,2)};
+\addlegendentry{p}
+\addplot+[mark=o] coordinates {(3,1) (5,2)};
+\addlegendentry{q}
+\end{axis}
+\end{tikzpicture}

@@ -1,0 +1,16 @@
+% Comb plots whose axis range excludes 0 (behaviour AF5): the lines start at
+% 0 clamped into the limits, also with clip=false.
+\begin{tikzpicture}
+\begin{axis}[ylabel=y]
+\addplot+[ycomb] coordinates {(1,12) (2,17) (3,14) (4,20)};
+\end{axis}
+\begin{axis}[at={(7cm,0)}, ymax=-2]
+\addplot+[ycomb, red] coordinates {(0,-4) (1,-7) (2,-5)};
+\end{axis}
+\begin{axis}[at={(0,-6cm)}, xmin=1, xmax=9, clip=false]
+\addplot+[xcomb] coordinates {(4,1) (8,2) (6,3)};
+\end{axis}
+\begin{axis}[at={(7cm,-6cm)}, ymin=2, ymax=6, clip=false]
+\addplot+[ycomb, mark=square*] coordinates {(1,3) (2,5) (3,1.5)};
+\end{axis}
+\end{tikzpicture}
