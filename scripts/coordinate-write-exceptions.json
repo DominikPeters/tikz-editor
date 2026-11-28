@@ -1606,5 +1606,13 @@
     "declaration": "deriveSingleSourcePatch.replacement",
     "count": 1,
     "expression": "sourceSlice(next, { from: prefix, to: nextSuffix })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/group-inspector.ts",
+    "declaration": "applyGroupPlotSetProperty.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
   }
 ]

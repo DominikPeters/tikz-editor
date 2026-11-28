@@ -7,7 +7,7 @@
  * by its neighbour's box anchors (AD2) and registered as the node
  * `<group name> c<column>r<row>` (AD3).
  */
-import type { AxisBodyItem, AxisStatement, GroupPlotStatement, Span, Statement } from "../ast/types.js";
+import type { AxisBodyItem, AxisStatement, GroupPlotStatement, Span } from "../ast/types.js";
 import { isAxisCommand } from "../ast/walk.js";
 import { worldBounds, worldPoint, type WorldBounds } from "../coords/points.js";
 import { pt } from "../coords/scalars.js";
@@ -66,8 +66,8 @@ export function readGroupStyle(lists: readonly OptionListAst[]): { style: GroupS
     return Number.isInteger(n) && n >= 1 ? n : null;
   };
   const edge = (raw: string, allowed: readonly GroupEdge[]): GroupEdge | null => {
-    const text = stripBraces(raw).replace(/\s+/gu, " ") as GroupEdge;
-    return allowed.includes(text) ? text : null;
+    const text = stripBraces(raw).replace(/\s+/gu, " ");
+    return allowed.find((candidate) => candidate === text) ?? null;
   };
   const X_EDGES: readonly GroupEdge[] = ["all", "edge bottom", "edge top"];
   const Y_EDGES: readonly GroupEdge[] = ["all", "edge left", "edge right"];
@@ -181,7 +181,7 @@ export function evaluateGroupPlotStatement(group: GroupPlotStatement, context: S
         continue;
       }
       // TikZ before the first cell is drawn in the picture (E28 `c-tikz-before-first`); `\pgfplotsset` holds for every cell.
-      elements.push(...host.evaluateStatement(item as Statement));
+      elements.push(...host.evaluateStatement(item));
     }
     const groupOptions = group.options ?? parseOptionListRaw("[]");
     const { style, problems } = readGroupStyle([...readPgfplotsSettings(context), groupOptions]);
