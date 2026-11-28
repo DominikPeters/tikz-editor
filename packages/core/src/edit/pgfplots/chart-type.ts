@@ -61,6 +61,10 @@ import type { EditActionResultLike } from "../result-types.js";
 import { findAxisStatement } from "./axis-actions.js";
 import { CHART_KINDS, type ChartKindId } from "./chart-kinds.js";
 import { applyReplacements, type Replacement } from "./legend-edits.js";
+import { isUsedByFillBetween } from "../../pgfplots/fill-between.js";
+
+/** The Type of a fill between plot (AE): none of the chart types. */
+export const FILL_BETWEEN_TYPE_REASON = "`fill between` plots have no type.";
 
 export type PlotTypeId = "line" | "scatter" | "smooth" | "step" | "comb" | "bar" | "area";
 
@@ -179,6 +183,7 @@ type PlotReading =
 /** The type a plot's own options and trailing path give it, or why the switch leaves it alone. */
 function readPlotType(source: string, plot: AddPlotStatement): PlotReading {
   if (plot.dimension === 3) return { kind: "refused", reason: "Not available for 3D plots." };
+  if (plot.input.kind === "fillBetween") return { kind: "refused", reason: FILL_BETWEEN_TYPE_REASON };
   if (plot.extraOptions?.length || plot.legacyPlot) return { kind: "refused", reason: "Plot has more than one option list." };
   const entries = plot.options?.entries ?? [];
   const found = new Set<PlotTypeId>();
@@ -520,6 +525,8 @@ type PlotPlan = { edits: ChartTypeEdit[] } | { reason: string };
 function planPlot(context: AxisContext, plot: AddPlotStatement, target: PlotTypeId, axisLevel: boolean): PlotPlan {
   if (context.blocked) return { reason: context.blocked };
   if (context.scopedPlots.has(plot.id)) return { reason: "Plot is inside a scope with options." };
+  // AE1: a fill between region follows this plot's line as its handler draws it; a new type would move the fill.
+  if (isUsedByFillBetween(context.axis, plot)) return { reason: "Plot is used by `fill between`." };
   if (!axisLevel && context.barKey) return { reason: "Set by the axis Chart type." };
   const reading = readPlotType(context.source, plot);
   if (reading.kind === "refused") return { reason: reading.reason };

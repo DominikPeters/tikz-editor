@@ -308,7 +308,7 @@ function mapPlotInput(node: SyntaxNode, source: string): PlotInput {
  */
 function readFillBetweenOf(options: OptionListAst): { first: PlotSourceText; second: PlotSourceText; span: Span } | undefined {
   const entry = options.entries.filter((candidate) => candidate.kind === "kv" && candidate.key.trim().replace(/^\/tikz\/fill between\//u, "") === "of").at(-1);
-  if (!entry || entry.kind !== "kv" || !entry.valueSpan) return undefined;
+  if (entry?.kind !== "kv" || !entry.valueSpan) return undefined;
   const raw = entry.valueRaw;
   let depth = 0;
   for (let i = 0; i < raw.length; i += 1) {

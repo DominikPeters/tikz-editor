@@ -7,7 +7,7 @@
  * From the pgfplots manual (pgfplots.libs.fillbetween.tex) and experiment E28;
  * no pgfplots source was read.
  */
-import type { PlotFillBetweenInput, Span } from "../ast/types.js";
+import type { AddPlotStatement, AxisBodyItem, AxisStatement, PlotFillBetweenInput, Span } from "../ast/types.js";
 import { parseOptionListRaw, parseStyleValueAsOptionList } from "../options/parse.js";
 import type { OptionListAst } from "../options/types.js";
 import {
@@ -127,7 +127,7 @@ function readSoftClip(text: string): SoftClipArgument | null {
  */
 export function fillBetweenAxisModel(axis: AxisModel, withFill: boolean): AxisModel {
   const styles = cloneStyleRegistry(axis.styles);
-  for (const name of [...styles.keys()]) if (name === "every axis plot post" || /^every axis plot no \d+$/u.test(name)) styles.delete(name);
+  for (const name of styles.keys()) if (name === "every axis plot post" || /^every axis plot no \d+$/u.test(name)) styles.delete(name);
   styles.set("every axis plot", withFill ? [parseOptionListRaw("[area legend,fill]")] : []);
   const { bar: _bar, ...rest } = axis;
   return { ...rest, styles, plotDefaults: [] };
@@ -149,6 +149,35 @@ export function segmentStyleLists(spec: FillBetweenSpec, plotOptions: OptionList
     ...(styles.get(index % 2 === 1 ? "every odd segment" : "every even segment") ?? []),
     ...(index === count - 1 ? styles.get("every last segment") ?? [] : [])
   ];
+}
+
+const NAME_PATH_KEYS = new Set(["name path", "name path global", "name path local"]);
+
+/** The `name path` values an axis body item writes (an `\addplot`'s options, a TikZ path's options). */
+export function pathNamesDefinedBy(item: AxisBodyItem): string[] {
+  const lists: Array<OptionListAst | undefined> = item.kind === "AddPlot"
+    ? [item.options, ...(item.extraOptions ?? []).map((extra) => extra.options)]
+    : item.kind === "Path" ? [item.options, ...item.items.flatMap((entry) => (entry.kind === "PathOption" ? [entry.options] : []))] : [];
+  return lists.flatMap((list) => list?.entries ?? []).flatMap((entry) => {
+    if (entry.kind !== "kv" || !NAME_PATH_KEYS.has(entry.key.trim().replace(/\s+/gu, " ").replace(/^\/tikz\//u, ""))) return [];
+    const name = entry.valueRaw.trim().replace(/^\{([\s\S]*)\}$/u, "$1").trim();
+    return name.length > 0 ? [name] : [];
+  });
+}
+
+/** The fill between plots of an axis that use a name written by one of `ids` and by no other item of the axis. */
+export function fillsUsingDeleted(axis: AxisStatement, ids: ReadonlySet<string>): AddPlotStatement[] {
+  const kept = new Set(axis.body.filter((item) => !ids.has(item.id)).flatMap(pathNamesDefinedBy));
+  const lost = new Set(axis.body.filter((item) => ids.has(item.id)).flatMap(pathNamesDefinedBy).filter((name) => !kept.has(name)));
+  return axis.body.filter((item): item is AddPlotStatement => item.kind === "AddPlot" && item.input.kind === "fillBetween" && !ids.has(item.id)
+    && item.input.of !== undefined && (lost.has(item.input.of.first.raw) || lost.has(item.input.of.second.raw)));
+}
+
+/** Whether a fill between plot of the axis uses a name `item` writes. */
+export function isUsedByFillBetween(axis: AxisStatement, item: AxisBodyItem): boolean {
+  const names = new Set(pathNamesDefinedBy(item));
+  return names.size > 0 && axis.body.some((other) => other.kind === "AddPlot" && other.input.kind === "fillBetween" && other.input.of !== undefined
+    && (names.has(other.input.of.first.raw) || names.has(other.input.of.second.raw)));
 }
 
 export type FillBetweenRegion = { kind: "segments"; segments: FbCommand[][] } | { kind: "unsupported"; code: string; message: string };

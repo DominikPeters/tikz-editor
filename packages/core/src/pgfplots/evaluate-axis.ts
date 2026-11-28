@@ -1233,9 +1233,11 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const named = lookupNamed(argument.name);
     if (!named || !("path" in named)) return `\`${argument.name}\``;
     const sub = named.path[0];
-    const points = sub ? [sub.start, ...sub.segments.map((segment) => (segment.kind === "L" ? segment.to : null))] : [];
-    if (named.path.length !== 1 || points.some((q) => q === null) || points.length < 4) return `\`${argument.name}\``;
-    const corners = (points as FbPoint[]).filter((q, i, all) => i === 0 || q.x !== all[i - 1]?.x || q.y !== all[i - 1]?.y);
+    const points: FbPoint[] = sub ? [sub.start] : [];
+    const lines = sub?.segments.every((segment) => segment.kind === "L") ?? false;
+    for (const segment of sub?.segments ?? []) points.push(segment.to);
+    if (named.path.length !== 1 || !lines || points.length < 4) return `\`${argument.name}\``;
+    const corners = points.filter((q, i, all) => i === 0 || q.x !== all[i - 1]?.x || q.y !== all[i - 1]?.y);
     if (corners.length > 1 && corners[0] && corners.at(-1)?.x === corners[0].x && corners.at(-1)?.y === corners[0].y) corners.pop();
     const axisAligned = corners.length === 4 && corners.every((q, i) => { const r = corners[(i + 1) % 4]; return r !== undefined && (q.x === r.x || q.y === r.y); });
     if (!axisAligned) return `\`${argument.name}\``;

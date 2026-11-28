@@ -4,6 +4,7 @@ import type { EditActionResultLike } from "../result-types.js";
 import type { AddPlotStatement, NodeItem, PathItem, Span, Statement } from "../../ast/types.js";
 import { parseAxisDescriptionId, parseAxisPlotId } from "../../pgfplots/edit-ids.js";
 import { findAxisStatement } from "../pgfplots/axis-actions.js";
+import { fillsUsingDeleted } from "../../pgfplots/fill-between.js";
 import { applyReplacements, legendEntriesForDeletedPlots, readLegendAssociation, type Replacement } from "../pgfplots/legend-edits.js";
 import { parseCoordinate } from "../../domains/coordinates/parse.js";
 import { replaceSpan } from "../patch.js";
@@ -42,6 +43,16 @@ export function applyDeleteElementsAction(
   const parsed = parseTikzForEdit(source, {
     ...parseOptions,
   });
+  // AE: a deleted plot or path takes the fill between plots that use its `name path` with it
+  // (as it takes its legend entry), unless another item of the axis still writes that name.
+  for (const statement of parsed.figure.body) {
+    if (statement.kind !== "Axis") continue;
+    const ids = new Set(normalizedIds);
+    for (let added = true; added;) {
+      added = false;
+      for (const fill of fillsUsingDeleted(statement, ids)) { ids.add(fill.id); normalizedIds.push(fill.id); added = true; }
+    }
+  }
   const targets: DeleteTarget[] = [];
   for (const elementId of normalizedIds) {
     const target = resolveDeleteTarget(parsed.figure.body, elementId);

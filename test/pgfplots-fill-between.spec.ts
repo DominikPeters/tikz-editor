@@ -7,6 +7,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { AddPlotStatement, AxisStatement } from "../packages/core/src/ast/types.js";
+import { applyEditAction } from "../packages/core/src/edit/actions.js";
+import { FILL_BETWEEN_TYPE_REASON, readChartTypeConversions } from "../packages/core/src/edit/pgfplots/chart-type.js";
+import { buildPgfplotsInspectorDescriptor } from "../packages/core/src/edit/pgfplots/inspector.js";
 import { createStandaloneLatexExportArtifact } from "../packages/core/src/export/index.js";
 import { parseTikz } from "../packages/core/src/parser/index.js";
 import { getAxisEvaluations } from "../packages/core/src/pgfplots/evaluate-axis.js";
@@ -169,5 +172,54 @@ describe("fill between: export and caches", () => {
     expect(again.fills.map(again.text)).toEqual(first.fills.map(first.text));
     const changed = render(picture(LIM, `${A.replace("(2,1.5)", "(2,3.5)")}\n${B}\n\\addplot fill between[of=A and B];`));
     expect(changed.fills.map(changed.text)).toEqual(["M0,1 L1,2 L2,3.5 L3,3 L4,2.5 L4,0.5 L3,1 L2,0 L1,0.5 L0,0 Z"]);
+  });
+});
+
+describe("fill between: editing", () => {
+  const SOURCE = picture(LIM, `${A}\n\\addlegendentry{a}\n${B}\n\\addlegendentry{b}\n\\addplot[orange] fill between[of=A and B];\n\\addlegendentry{f}\n\\addplot[green] coordinates {(0,3) (4,3.5)};`);
+  const elements = () => {
+    const parsed = parseTikz(SOURCE, { includeContextDefinitions: true });
+    return evaluateTikzFigure(parsed.figure, SOURCE).scene.elements;
+  };
+
+  it("deleting a plot whose name a fill uses deletes the fill and its legend entry too, in one edit", () => {
+    const result = applyEditAction(SOURCE, [], { kind: "deleteElements", elementIds: ["axis:1:plot:0"] });
+    expect(result.kind).toBe("success");
+    if (result.kind !== "success") return;
+    expect(result.newSource).not.toContain("fill between");
+    expect(result.newSource).not.toContain("\\addlegendentry{f}");
+    expect(result.newSource).not.toContain("\\addlegendentry{a}");
+    expect(result.newSource).toContain("\\addlegendentry{b}");
+    expect(result.newSource).toContain("name path=B");
+  });
+
+  it("deleting the fill keeps its plots", () => {
+    const result = applyEditAction(SOURCE, [], { kind: "deleteElements", elementIds: ["axis:1:plot:2"] });
+    expect(result.kind === "success" && result.newSource.includes("name path=A") && !result.newSource.includes("fill between")).toBe(true);
+  });
+
+  it("the chart-type switch refuses the fill and the plots it uses, with a reason", () => {
+    const scene = elements();
+    const fill = readChartTypeConversions(SOURCE, "axis:1:plot:2", scene);
+    expect(fill?.options.every((option) => !option.available)).toBe(true);
+    expect(fill?.options.find((option) => !option.available && !option.current)?.reason).toBe(FILL_BETWEEN_TYPE_REASON);
+    const named = readChartTypeConversions(SOURCE, "axis:1:plot:0", scene);
+    expect(named?.options.filter((option) => !option.current).every((option) => !option.available && option.reason === "Plot is used by `fill between`.")).toBe(true);
+    const free = readChartTypeConversions(SOURCE, "axis:1:plot:3", scene);
+    expect(free?.options.some((option) => option.available)).toBe(true);
+    const axis = readChartTypeConversions(SOURCE, "axis:1", scene);
+    expect(axis?.options.some((option) => option.available)).toBe(false);
+  });
+
+  it("the plot inspector shows a fixed Type, the fill's colour and opacity, and writes `color`", () => {
+    const descriptor = buildPgfplotsInspectorDescriptor(SOURCE, "axis:1:plot:2", elements());
+    const properties = descriptor?.sections.flatMap((section) => section.properties) ?? [];
+    expect(properties.map((property) => property.id)).toEqual(["pgfplots-plot-type", "pgfplots-plot-color", "pgfplots-plot-fill-opacity", "pgfplots-plot-legend-entry"]);
+    const type = properties[0];
+    expect(type?.kind === "enum" && type.write.writable).toBe(false);
+    const color = properties[1];
+    expect(color?.kind === "color" ? color.value : null).toBe("orange");
+    const result = applyEditAction(SOURCE, [], { kind: "setProperty", elementId: "axis:1:plot:2", level: "command", key: "color", value: "blue" });
+    expect(result.kind === "success" && result.newSource.includes("\\addplot[orange, color=blue] fill between")).toBe(true);
   });
 });
