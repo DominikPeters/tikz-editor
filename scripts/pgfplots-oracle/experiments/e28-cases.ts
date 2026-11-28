@@ -194,6 +194,27 @@ export const l: Array<[string, string]> = [
   ...s.filter(([id]) => id === "softclip-smooth" || id === "split-smooth").flatMap(([id, body]) => [[id, body], [`${id}-nolua`, body.replace("\\begin{axis}[", "\\begin{axis}[lua backend=false,")]] as Array<[string, string]>),
 ];
 
+/** Fresh validation of the rules found on `b` (endpoint cuts, curve cut times, PGF intersections). */
+export const f: Array<[string, string]> = [
+  ["b-starts-on-a", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,0) (2,4) (5,0)};\n\\addplot[red,name path=Q] coordinates {(0.5,2) (5,2)};\n\\addplot[orange] fill between[of=P and Q,split,every segment no 1/.style={green}];")],
+  ["a-ends-on-b", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,4) (2,0) (4,2.5)};\n\\addplot[red,name path=Q] coordinates {(-1,2.5) (5,2.5)};\n\\addplot[orange] fill between[of=P and Q,split,every segment no 1/.style={green}];")],
+  ["curve-two-cuts", ax(L2, "\\addplot[blue,smooth,name path=P] coordinates {(-1,1) (2,5) (5,1)};\n\\addplot[red,name path=Q] coordinates {(-1,3) (5,3)};\n\\addplot[orange] fill between[of=P and Q,split,every odd segment/.style={green}];")],
+  ["curve-two-cuts-clip", ax(L2, "\\addplot[blue,smooth,name path=P] coordinates {(-1,1) (2,5) (5,1)};\n\\addplot[red,name path=Q] coordinates {(-1,0) (5,0)};\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:-0.5,-1) rectangle (axis cs:4.5,4)}];")],
+  ["smooth-smooth-split", ax(L2, "\\addplot[blue,smooth,name path=P] coordinates {(-1,0) (1,4) (3,1) (5,4)};\n\\addplot[red,smooth,name path=Q] coordinates {(-1,3) (2,2) (5,2.5)};\n\\addplot[violet!40] fill between[of=Q and P,split,every even segment/.style={yellow}];")],
+  ["clip-rect-reversed-corners", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:4,5) rectangle (axis cs:0.5,0.2)}];`)],
+  ["domain-y-lines", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,soft clip={domain y=0.5:3.5}];`)],
+];
+
+/** Discovery: the direction of one-segment pieces of a reversed, soft-clipped path; one curve cut twice. */
+export const g: Array<[string, string]> = [
+  ["clip-normal-corners", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:0.5,0.2) rectangle (axis cs:4,5)}];`)],
+  ["clip-second-only", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,soft clip second={(axis cs:0.5,0.2) rectangle (axis cs:4,5)}];`)],
+  ["clip-mid-single", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,4) (5,4)};\n\\addplot[red,name path=Q] coordinates {(-1,0) (0.5,1) (1,-1) (2,1) (2.5,-1) (3.5,1) (5,0)};\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:-1,0.2) rectangle (axis cs:5,5)}];")],
+  ["clip-mid-single-rev", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,4) (5,4)};\n\\addplot[red,name path=Q] coordinates {(-1,0) (0.5,1) (1,-1) (2,1) (2.5,-1) (3.5,1) (5,0)};\n\\addplot[orange] fill between[of=P and Q,reverse=false,soft clip={(axis cs:-1,0.2) rectangle (axis cs:5,5)}];")],
+  ["bezier-split", ax(L2, "\\draw[name path=P] (axis cs:-0.5,0) .. controls (axis cs:1,6) and (axis cs:3,6) .. (axis cs:4.5,0);\n\\addplot[red,name path=Q] coordinates {(-1,2) (5,2.5)};\n\\addplot[orange] fill between[of=P and Q,split,every segment no 1/.style={green}];")],
+  ["bezier-clip", ax(L2, "\\draw[name path=P] (axis cs:-0.5,0) .. controls (axis cs:1,6) and (axis cs:3,6) .. (axis cs:4.5,0);\n\\path[name path=Q] (axis cs:-1,0) -- (axis cs:5,0);\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:-1,-1) rectangle (axis cs:5,3)}];")],
+];
+
 const SET = process.env.E28_SET ?? "a";
-const SETS: Record<string, Array<[string, string]>> = { a, s, o, d, b, l };
+const SETS: Record<string, Array<[string, string]>> = { a, s, o, d, b, l, f, g };
 export const CASES: Array<{ id: string; body: string }> = (SETS[SET] ?? []).map(([id, body]) => ({ id: `${SET}-${id}`, body }));

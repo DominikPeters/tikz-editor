@@ -289,8 +289,6 @@ export function pathIntersections(first: FbPath, second: FbPath): FbIntersection
     .sort((p, q) => p.first - q.first);
 }
 
-type Cut = { time: number; point: FbPoint };
-
 /**
  * Where each cut of one segment falls. A line is cut at the solution point.
  * A curve is cut by de Casteljau; when one curve has several cuts, each later
@@ -311,14 +309,19 @@ function cutParameters(segment: FbSegment, times: readonly number[]): number[] {
   return out;
 }
 
+type SegmentCut = { segment: number; t: number; point: FbPoint };
+
 /**
- * Cuts a path at sorted global times into `cuts.length + 1` pieces (each a
- * path, possibly of several subpaths). A piece ending in a cut ends on the
+ * Cuts a path into `cuts.length + 1` pieces (each a path, possibly of
+ * several subpaths). `cuts` are grouped by segment in path order; within a
+ * segment they apply in the order given. A piece ending in a cut ends on the
  * line at the solution point, or on the curve where it is cut; the next piece
- * starts with a moveto to the solution point.
+ * starts with a moveto to the solution point. `probes` holds, per piece, a
+ * point of the original path inside the piece (to tell inside from outside).
  */
-function cutPath(path: FbPath, cuts: readonly Cut[]): FbPath[] {
+function cutPath(path: FbPath, cuts: readonly SegmentCut[]): { pieces: FbPath[]; probes: Array<FbPoint | null> } {
   const pieces: FbPath[] = [[]];
+  const probes: Array<FbPoint | null> = [null];
   const piece = (): FbPath => pieces[pieces.length - 1] ?? [];
   let next = 0;
   let index = 0;
@@ -331,35 +334,49 @@ function cutPath(path: FbPath, cuts: readonly Cut[]): FbPath[] {
     };
     let from = sub.start;
     for (const segment of sub.segments) {
-      const here: Cut[] = [];
-      while (next < cuts.length && (cuts[next]?.time ?? Infinity) <= index + 1) { const cut = cuts[next]; if (cut) here.push(cut); next += 1; }
-      const params = cutParameters(segment, here.map((cut) => Math.min(1, Math.max(0, cut.time - index))));
+      const here: SegmentCut[] = [];
+      while (next < cuts.length && cuts[next]?.segment === index) { const cut = cuts[next]; if (cut) here.push(cut); next += 1; }
+      const params = cutParameters(segment, here.map((cut) => cut.t));
       let t0 = 0;
+      let o0 = 0;
       let start = from;
       here.forEach((cut, j) => {
         const t = params[j] ?? 0;
-        if (t > t0 + 1e-12) {
-          const part = subSegment(from, segment, t0, t);
-          ensure(start).segments.push(segment.kind === "L" ? { kind: "L", to: cut.point } : part.segment);
+        if (probes[probes.length - 1] === null) probes[probes.length - 1] = pointAt(from, segment, (o0 + cut.t) / 2);
+        if (Math.abs(t - t0) > 1e-12) {
+          const part = t > t0 ? subSegment(from, segment, t0, t) : null;
+          ensure(start).segments.push(segment.kind === "L" || !part ? { kind: "L", to: cut.point } : part.segment);
         } else ensure(start);
         pieces.push([]);
+        probes.push(null);
         open = { start: cut.point, segments: [], closed: false };
         piece().push(open);
         start = cut.point;
         t0 = t;
+        o0 = cut.t;
       });
+      // A cut at the end of the segment leaves the next piece to the next segment for its probe.
+      if (probes[probes.length - 1] === null && o0 < 1 - 1e-12) probes[probes.length - 1] = pointAt(from, segment, (o0 + 1) / 2);
       if (t0 === 0) ensure(start).segments.push(segment);
+      else if (segment.kind === "L") { if (o0 < 1 - 1e-12) ensure(start).segments.push({ kind: "L", to: segment.to }); }
       else if (t0 < 1 - 1e-12) ensure(start).segments.push(subSegment(from, segment, t0, 1).segment);
       from = segment.to;
       index += 1;
     }
   }
-  return pieces;
+  return { pieces, probes };
+}
+
+/** The segment a global time falls on; a time at a vertex belongs to the segment it ends. */
+function segmentCut(time: number, count: number, point: FbPoint): SegmentCut {
+  const segment = Math.max(0, Math.min(count - 1, Number.isInteger(time) && time > 0 ? time - 1 : Math.floor(time)));
+  return { segment, t: Math.min(1, Math.max(0, time - segment)), point };
 }
 
 /** Cuts a path at intersections (`times` on this path, sorted) into `times.length + 1` pieces. */
 export function splitPathAt(path: FbPath, times: readonly number[], points: readonly FbPoint[]): FbPath[] {
-  return cutPath(path, times.map((time, i) => ({ time, point: points[i] ?? { x: 0, y: 0 } })));
+  const count = flatten(path).length;
+  return cutPath(path, times.map((time, i) => segmentCut(time, count, points[i] ?? { x: 0, y: 0 }))).pieces;
 }
 
 // ---------------------------------------------------------------------------
@@ -369,8 +386,11 @@ export function splitPathAt(path: FbPath, times: readonly number[], points: read
  * `soft clip` (manual `fill between/soft clip`, measured E28 `softclip-*`):
  * the parts of the path inside the rectangle, cut where the path crosses the
  * rectangle (PGF's intersections, as for `split`); each part after a cut
- * starts with a moveto. Nothing is added along the boundary. Inside or
- * outside is decided on the path between two crossings.
+ * starts with a moveto. Nothing is added along the boundary. Within one
+ * segment the cuts apply in the order PGF finds them (rectangle edges in
+ * order), not sorted along the segment (E28 `clip-normal-corners`: a line
+ * entering through the bottom and leaving through the right edge gives its
+ * piece from the right edge to the bottom).
  */
 export function softClipPath(path: FbPath, rect: FbRect): FbPath {
   const scale = Math.max(1, Math.abs(rect.x1 - rect.x0), Math.abs(rect.y1 - rect.y0));
@@ -378,16 +398,18 @@ export function softClipPath(path: FbPath, rect: FbRect): FbPath {
   const lo = { x: Math.min(rect.x0, rect.x1), y: Math.min(rect.y0, rect.y1) };
   const hi = { x: Math.max(rect.x0, rect.x1), y: Math.max(rect.y0, rect.y1) };
   const inside = (q: FbPoint) => q.x >= lo.x - eps && q.x <= hi.x + eps && q.y >= lo.y - eps && q.y <= hi.y + eps;
-  // PGF's rectangle (`\pgf@intersect@token@rect`): from the first corner up (or down) to the second's y first.
-  const boundary: FbPath = [{ start: { x: rect.x0, y: rect.y0 }, closed: true, segments: [
+  // PGF's rectangle (`\pgf@intersect@token@rect`): from the first corner along x = x0 to y1 first.
+  const boundary = flatten([{ start: { x: rect.x0, y: rect.y0 }, closed: true, segments: [
     { kind: "L", to: { x: rect.x0, y: rect.y1 } }, { kind: "L", to: { x: rect.x1, y: rect.y1 } },
     { kind: "L", to: { x: rect.x1, y: rect.y0 } }, { kind: "L", to: { x: rect.x0, y: rect.y0 } }
-  ] }];
+  ] }]);
   const flat = flatten(path);
   const found: Found[] = [];
+  const cuts: SegmentCut[] = [];
   // The input path is the first argument of the intersection (E28 `softclip-rect-smooth`: its cut times match TeX's).
   for (const fa of flat) {
-    for (const fb of flatten(boundary)) {
+    const before = found.length;
+    for (const fb of boundary) {
       if (fa.segment.kind === "L" && fb.segment.kind === "L") {
         const hit = pgfLineSolution(fa.from, fa.segment.to, fb.from, fb.segment.to);
         if (hit && !isDuplicate(found, hit.point)) found.push({ point: hit.point, ta: fa.index + hit.ta, tb: 0 });
@@ -395,18 +417,17 @@ export function softClipPath(path: FbPath, rect: FbRect): FbPath {
       }
       pgfCurveSolutions(cubicOf(fa.from, fa.segment), cubicOf(fb.from, fb.segment), found, fa.index, 0);
     }
+    for (const hit of found.slice(before)) {
+      const t = hit.ta - fa.index;
+      // A cut at the very start or end of the path cuts nothing off.
+      if ((fa.index === 0 && t <= 1e-12) || (fa.index === flat.length - 1 && t >= 1 - 1e-12)) continue;
+      cuts.push({ segment: fa.index, t, point: hit.point });
+    }
   }
-  const times = found.map((hit) => hit.ta).filter((time) => time > 1e-12 && time < flat.length - 1e-12);
-  const cuts = found.filter((hit) => times.includes(hit.ta)).sort((p, q) => p.ta - q.ta).map((hit) => ({ time: hit.ta, point: hit.point }));
-  const pieces = cutPath(path, cuts);
-  // Each piece is inside or outside as a whole: test the path between its two cut times.
-  const bounds = [0, ...cuts.map((cut) => cut.time), flat.length];
+  const { pieces, probes } = cutPath(path, cuts);
   const out: FbPath = [];
   pieces.forEach((piece, i) => {
-    const lo = bounds[i] ?? 0; const hi = bounds[i + 1] ?? flat.length;
-    const mid = (lo + hi) / 2;
-    const f = flat[Math.min(flat.length - 1, Math.floor(mid))];
-    const probe = f ? pointAt(f.from, f.segment, mid - f.index) : piece[0]?.start;
+    const probe = probes[i] ?? piece[0]?.start;
     if (probe && inside(probe)) out.push(...piece.filter((sub) => sub.segments.length > 0));
   });
   return out;
