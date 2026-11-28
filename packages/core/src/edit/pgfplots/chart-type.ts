@@ -493,27 +493,6 @@ function scatterMarks(context: AxisContext, plot: AddPlotStatement, entries: rea
   return null;
 }
 
-/** Whether the plot draws marks now: its own `mark=`, else the cycle list's (behaviour G1/G2). */
-function drawsMarks(context: AxisContext, plot: AddPlotStatement, entries: readonly OptionEntry[], cycle: readonly string[]): boolean {
-  let own: string | null = null;
-  for (const entry of entries) {
-    const kv = keyed(entry);
-    if (!kv) continue;
-    const key = plain(kv.key);
-    if (key === "no markers" || key === "no marks") return false;
-    if (key === "mark") own = valueOf(kv);
-  }
-  if (own !== null) return own !== "none";
-  if (!plot.increment && plot.options) return false;
-  const index = context.axis.body.filter((item) => item.kind === "AddPlot").indexOf(plot);
-  const entry = cycle.length > 0 ? cycle[(index + (context.evaluation?.model.cycleListShift ?? 0)) % cycle.length] ?? "" : "";
-  return /mark=(?!none)/u.test(entry);
-}
-
-function legendDrawn(context: AxisContext): boolean {
-  return context.evaluation?.legend.pairing.some((pairing) => pairing.drawn) ?? false;
-}
-
 type PlotPlan = { edits: ChartTypeEdit[] } | { reason: string };
 
 /** The edits that turn one plot into `target`, or why not. `axisLevel`: the axis switch handles an axis bar style. */
@@ -532,17 +511,6 @@ function planPlot(context: AxisContext, plot: AddPlotStatement, target: PlotType
   const data = readPlotData(context, plot);
   if (target === "step" || target === "comb") {
     if (input === "expression" || input === "parametric") return { reason: "For data plots only." };
-  }
-  if (target === "comb" && !context.logY) {
-    // Checked against LuaLaTeX (E26): with 0 outside the y range TeX starts the comb lines at the
-    // axis' internal origin, which the editor does not reproduce; with 0 inside they match.
-    const limits = context.evaluation?.layout.limits;
-    if (!limits || !(limits.ymin <= 0 && limits.ymax >= 0)) return { reason: "Y range must include 0." };
-  }
-  if (target === "bar" && !axisLevel && legendDrawn(context)) {
-    // E26: a `ybar` plot in a line chart with a legend: TeX lays out its legend row differently
-    // from the editor (1.5pt to 3pt), so it is not offered there.
-    return { reason: "Not available with a legend." };
   }
   if (target === "scatter") {
     if (input === "expression") return { reason: "For data plots only." };
@@ -651,12 +619,6 @@ export function chartTypeConversions(source: string, axis: AxisStatement, evalua
       if ("reason" in plan) return refuse(namePlot(plan.reason, plots, plot));
       // Bars: the plot's data must suit bars too (checked as a per-plot bar switch would).
       if (id === "bar" || id === "stacked-bar") {
-        // E26: plots with their own marks in a bar chart with a legend: TeX sizes the legend rows
-        // differently from the editor (up to 3.3pt), so not offered.
-        const reading = readPlotType(source, plot);
-        if (legendDrawn(context) && reading.kind === "type" && drawsMarks(context, plot, reading.entries, [])) {
-          return refuse(namePlot("Plot has marks.", plots, plot));
-        }
         const check = planPlot({ ...context, barKey: null }, plot, "bar", true);
         if ("reason" in check) return refuse(namePlot(check.reason, plots, plot));
       }

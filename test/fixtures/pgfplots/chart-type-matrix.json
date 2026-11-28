@@ -5,11 +5,11 @@
   },
   "template-data": {
     "axis": "function- data= scatter+ bar+ stacked-bar+ area+ semilogy-",
-    "plot0": "line= scatter+ smooth+ step+ comb- bar- area+"
+    "plot0": "line= scatter+ smooth+ step+ comb+ bar+ area+"
   },
   "template-scatter": {
     "axis": "function- data+ scatter= bar+ stacked-bar+ area+ semilogy-",
-    "plot0": "line+ scatter= smooth+ step+ comb- bar- area+"
+    "plot0": "line+ scatter= smooth+ step+ comb+ bar+ area+"
   },
   "template-bar": {
     "axis": "function- data+ scatter+ bar= stacked-bar+ area+ semilogy-",
@@ -29,9 +29,9 @@
     "plot0": "line= scatter- smooth+ step- comb- bar- area-"
   },
   "real-colours-legend": {
-    "axis": "function- data= scatter+ bar- stacked-bar- area+ semilogy-",
-    "plot0": "line= scatter+ smooth+ step+ comb- bar- area+",
-    "plot1": "line= scatter+ smooth+ step+ comb- bar- area+"
+    "axis": "function- data= scatter+ bar+ stacked-bar+ area+ semilogy-",
+    "plot0": "line= scatter+ smooth+ step+ comb+ bar+ area+",
+    "plot1": "line= scatter+ smooth+ step+ comb+ bar+ area+"
   },
   "real-symbolic-bars": {
     "axis": "function- data+ scatter+ bar= stacked-bar+ area+ semilogy-",
@@ -40,7 +40,7 @@
   },
   "real-table": {
     "axis": "function- data= scatter+ bar+ stacked-bar+ area+ semilogy-",
-    "plot0": "line= scatter+ smooth+ step+ comb- bar- area+"
+    "plot0": "line= scatter+ smooth+ step+ comb+ bar+ area+"
   },
   "real-log": {
     "axis": "function- data- scatter+ bar- stacked-bar- area- semilogy-",
@@ -64,8 +64,8 @@
   },
   "real-legend-no-marks": {
     "axis": "function- data= scatter- bar+ stacked-bar+ area+ semilogy-",
-    "plot0": "line= scatter- smooth+ step+ comb+ bar- area+",
-    "plot1": "line= scatter- smooth+ step+ comb+ bar- area+"
+    "plot0": "line= scatter- smooth+ step+ comb+ bar+ area+",
+    "plot1": "line= scatter- smooth+ step+ comb+ bar+ area+"
   },
   "real-areas": {
     "axis": "function- data+ scatter- bar+ stacked-bar+ area= semilogy-",

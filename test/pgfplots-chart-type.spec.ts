@@ -141,6 +141,20 @@ describe("exact edits", () => {
     expect(area?.kind === "Path" ? area.style.fillOpacity : null).toBeCloseTo(0.3);
   });
 
+  it("offers the switches that matched TeX only after behaviour AF (bars with a legend, marks, combs without 0)", () => {
+    const available = (source: string, elementId: string, kind: string) => conversions(source, elementId).find((option) => option.kind === kind)?.available;
+    // A plot-level `ybar` in a line chart with a legend (AF1).
+    expect(available(DATA, plotId, "bar")).toBe(true);
+    expect(change(DATA, plotId, "bar")).toBe(DATA.replace(line, "  \\addplot+[ybar] coordinates {(0,1.2) (1,2.3) (2,2.9) (3,4.1) (4,4.8)};"));
+    // A bar chart of plots that draw marks, with a legend (AF2).
+    const marks = `${CHART_TYPE_PREAMBLE}\\begin{tikzpicture}\n\\begin{axis}\n  \\addplot+[mark=*] coordinates {(1,2) (2,3)};\n  \\addlegendentry{a}\n\\end{axis}\n\\end{tikzpicture}`;
+    expect(available(marks, axisOf(marks).id, "bar")).toBe(true);
+    expect(available(marks, axisOf(marks).id, "stacked-bar")).toBe(true);
+    // A comb on a y range without 0 (AF5).
+    const high = `${CHART_TYPE_PREAMBLE}\\begin{tikzpicture}\n\\begin{axis}\n  \\addplot coordinates {(1,12) (2,15) (3,13)};\n\\end{axis}\n\\end{tikzpicture}`;
+    expect(available(high, `${axisOf(high).id}:plot:0`, "comb")).toBe(true);
+  });
+
   it("refuses with the reason in the action too", () => {
     const result = applyEditAction(DATA, [], { kind: "changeChartType", elementId: axisId, chartType: "semilogy" });
     expect(result.kind).toBe("unsupported");

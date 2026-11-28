@@ -401,13 +401,21 @@ test("inspector Ticks and Grid lines: tick positions, label size, grid dash; eac
 });
 
 test("change plot type from the context menu; a refused type is disabled with its reason", async ({ page }) => {
+  // Scatter is refused for the first plot: `\addplot[…]` without marks.
+  await select(page, `${AXIS}:plot:0`);
+  await openContextMenu(page, `${AXIS}:plot:0`);
+  await page.getByTestId("canvas-context-menu").getByRole("menuitem", { name: "Change Plot Type" }).hover();
+  const scatter = page.getByTestId("canvas-context-cmd-chart.plot-type-scatter");
+  await expect(scatter).toBeDisabled();
+  await expect(scatter).toHaveAttribute("title", refusal(SOURCE, `${AXIS}:plot:0`, "scatter"));
+  // Bars are offered with the legend (behaviour AF1).
+  await expect(page.getByTestId("canvas-context-cmd-chart.plot-type-bar")).toBeEnabled();
+  await shot(page, "context-menu-plot-type");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("canvas-context-menu")).toBeHidden();
   await select(page, `${AXIS}:plot:1`);
   await openContextMenu(page, `${AXIS}:plot:1`);
   await page.getByTestId("canvas-context-menu").getByRole("menuitem", { name: "Change Plot Type" }).hover();
-  const bar = page.getByTestId("canvas-context-cmd-chart.plot-type-bar");
-  await expect(bar).toBeDisabled();
-  await expect(bar).toHaveAttribute("title", refusal(SOURCE, `${AXIS}:plot:1`, "bar"));
-  await shot(page, "context-menu-plot-type");
   await runContextCommand(page, "chart.plot-type-smooth");
   await expect.poll(() => readSource(page)).toBe(SOURCE.replace("\\addplot coordinates {(0,2)", "\\addplot+[smooth] coordinates {(0,2)"));
   await settled(page);
