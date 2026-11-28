@@ -127,3 +127,21 @@ SETS.e = [
   ["wide-single", single("width=5cm,height=4cm,ymin=100000,ymax=900000")]
 ];
 
+
+// Fresh validation set (written after AD1-AD7 were fixed on sets a-f): new sizes, separations,
+// grids, switches and their combinations. No anchor reads: the harness probes every cell (Tier 1).
+const pv = (k: number) => `\\addplot coordinates {(0,${k}) (1,${(k * 7) % 5}) (3,${(k * 3) % 4 + 0.5})};`;
+const gv = (style: string, opts: string, cells: string[], pic = "", after = "") =>
+  `\\begin{tikzpicture}${pic ? `[${pic}]` : ""}\n\\begin{groupplot}[group style={${style}}${opts ? `,${opts}` : ""}]\n${cells.join("\n")}\n\\end{groupplot}\n${after}\\end{tikzpicture}`;
+const cellsv = (opts: string[]) => opts.map((o, k) => `\\nextgroupplot${o ? `[${o}]` : ""}\n${pv(k + 1)}`);
+SETS.v = [
+  ["v-3x2-mixed", gv("group size=3 by 2,horizontal sep=1.7cm,vertical sep=12pt", "width=4.5cm,height=3.2cm", cellsv(["height=5cm", "", "width=3.3cm", "", "height=2.6cm,width=6cm", "title=T"]))],
+  ["v-glued", gv("group size=2 by 2,horizontal sep=0pt,vertical sep=0pt,x descriptions at=edge bottom,y descriptions at=edge left", "width=4cm,height=3.5cm,xlabel=Time,ylabel=Value,xmin=0,xmax=3,ymin=0,ymax=5", cellsv(["", "", "", ""]))],
+  ["v-edges-other", gv("group size=2 by 3,xticklabels at=edge top,ylabels at=edge right,vertical sep=1.4cm", "width=4.2cm,height=3cm,ylabel=Y", cellsv(["", "", "", "xlabel=X", "", ""]))],
+  ["v-soa-sep-em", gv("columns=3,rows=1,horizontal sep=4em", "scale only axis,width=2.5cm,height=2cm", cellsv(["", "height=3cm", ""]))],
+  ["v-first-anchor", gv("group size=2 by 2", "width=4cm,height=3cm,anchor=north west", cellsv(["", "xshift=5mm", "", "anchor=north east"]))],
+  ["v-name-refs", gv("group size=2 by 1,group name=pair", "width=4.4cm,height=3.1cm", cellsv(["", "ymin=-2"]), "", "\\draw[->] (pair c1r1.north east) -- (pair c2r1.north west);\n\\node[draw] at (pair c2r1.south) {S};\n")],
+  ["v-empty-fewer", gv("group size=3 by 2", "width=3.6cm,height=3cm", ["\\nextgroupplot[group/empty plot]", ...cellsv(["", "ymode=log"]), "\\nextgroupplot", ...cellsv([""])])],
+  ["v-every-plot-legend", gv("group size=2 by 1,every plot/.style={width=5.2cm,height=3.4cm},horizontal sep=2.2cm", "width=3cm", ["\\nextgroupplot[legend pos=north west]", pv(2), "\\addlegendentry{p}", pv(3), "\\addlegendentry{q}", "\\nextgroupplot[ybar,legend style={at={(1.05,1)},anchor=north west}]", "\\addplot coordinates {(1,2) (2,3) (3,1)};", "\\addlegendentry{bars}"])],
+  ["v-scope-scale", gv("group size=2 by 2,vertical sep=2cm", "width=4cm,height=3cm", cellsv(["", "", "", ""]), "scale=0.75")]
+];

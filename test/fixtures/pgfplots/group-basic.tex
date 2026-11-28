@@ -1,0 +1,15 @@
+% pgfplots oracle fixture (hand-written): a 2 by 2 group plot with shared
+% size options, cells of other sizes, labels and a title per cell.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 2}, width=5cm, height=4cm, xlabel=$t$]
+\nextgroupplot[title=Rise]
+\addplot coordinates {(0,0) (1,0.8) (2,1.5) (3,1.7)};
+\nextgroupplot[height=3cm, ylabel=Load]
+\addplot+[mark=square*] coordinates {(0,3) (1,2) (2,2.5)};
+\addplot coordinates {(0,1) (2,1.2)};
+\nextgroupplot[width=6cm]
+\addplot[red, thick] {x^2};
+\nextgroupplot
+\addplot coordinates {(-1,5) (4,-2)};
+\end{groupplot}
+\end{tikzpicture}

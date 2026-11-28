@@ -9,5 +9,6 @@ import { SETS } from "./e28-sets.js";
 const set = process.env.E28_SET ?? "a";
 export const NAME = `e28-group-${set}`;
 export const EXTRA_PREAMBLE = "\\usepgfplotslibrary{groupplots}";
-export const PROBES = ["pictureBox"] as const;
+// Sets a-f read anchors themselves; the fresh set v is probed per cell by the harness (Tier 1).
+export const PROBES = set === "v" ? undefined : (["pictureBox"] as const);
 export const CASES = (SETS[set] ?? []).map(([id, body]) => ({ id: `${set}-${id}`, body }));
