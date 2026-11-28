@@ -1965,3 +1965,177 @@ into or out of a scope (its options would change it); deleting a plot in a
 scope removes its legend entry as anywhere else. Harness: the adapter now
 pops clips like PDF's `Q` (leaving a scope keeps the axis clip) instead of
 dropping all clips when the chain changes.
+
+---
+
+## AE. Fill between (2026-11-28)
+
+Sources: the manual (`pgfplots.libs.fillbetween.tex`, the area-plot part of
+`pgfplots.reference.2dplots.tex`, `pgfplots.reference.layers.tex`) and
+experiment E28: `e28-cases.ts` holds the discovery sets `a` (39 cases:
+inputs, styles, paint order, legend, names), `s` (23: `split`, `soft clip`,
+`on layer`), `o` (30: paint order with marks, labels, legend, `axis on top`,
+`set layers`; styles), `d` (13: split pairing, style order) and `l`
+(`lua backend` probe), and the fresh validation sets `b` (31), `f` (7) and
+`g` (6). `e28-fillbetween.mts` prints a digest per case (`E28_SET=…`),
+`e28-dump.mts` the fill paths at full precision, `check-cases.mts
+./e28-cases.js` compares the editor (the module's `PREAMBLE` loads the
+library on the TeX side). PGF's `intersections` library
+(pgflibraryintersections.code.tex, LPPL) was read for AE4; no pgfplots or
+fillbetween source was opened.
+
+**Result.** Discovery a 37/39, s 21/23, o 24/30, d 12/13 pass both tiers
+(the rest are diagnosed, below). Fresh set b **27/31** first time; its
+failures gave AE4's endpoint rule and the curve-cut rule (`a-starts-on-b`,
+`softclip-rect-smooth`) and two diagnoses (`xshift-fill`,
+`draw-smooth-tikz`, a pre-existing embedded-TikZ `plot[smooth]` difference
+of 2.1pt that is not fill between). Fresh set f **6/7** first time; the
+failure gave the soft-clip discovery order (AE5), checked on g (written for
+it; its two one-segment-piece cases were the discovery, the four others
+pass first time). Now b 29/31, f 7/7, g 6/6; max error over passing cases:
+layout **0.0063 pt**, paths **0.0115 pt**, glyphs **0.0045 pt**. Fixtures
+`fill-between-*` (16), unit tests `test/pgfplots-fill-between.spec.ts`.
+
+**AE1 — Named paths.** `name path=<n>` (and `name path global`, the same
+inside an axis: manual footnote) on an `\addplot` names the plot's line as
+its handler draws it, trailing operations included: sharp, `smooth` (its
+Béziers), `const plot`, expression, table, marks (the line only), stacked
+plots (the stacked values: o `stacked-sep`), `unbounded coords=jump` (with
+its inner movetos, AE2). On `\path`/`\draw` in the axis it names the TikZ
+path. A name defined in a scope or a brace group of the body is visible
+after it (o `scope-name`, `group-name`); a later `name path` with the same
+name replaces the earlier (a `reuse-name`); a name from an earlier axis of
+the same picture works (o `two-axes`). `name path` does not change how the
+plot is drawn. A name used before it is defined stops TeX ("Missing
+number", a `plot-after-name`; the manual: "forward references are
+unsupported"), as does an `only marks` plot (a `only-marks-named`).
+Bar plots give a path of their bars, and `\closedcycle` a closed path whose
+concatenation (a `closedcycle-named`, o `closed-b`: the closing and the
+reversed closed path's moveto) is not reproduced: both are diagnosed and
+not drawn. VERIFIED (b `table-down`, `draw-smooth-tikz`'s fill part,
+`innermoveto-keep-jump`).
+
+**AE2 — The region.** Without `split`: the first path, then the second —
+reversed when `reverse=auto` finds both running the same way — joined by a
+lineto and closed (`Z`). The direction of a path is the sign of x between
+its first two points, or of y when their x are equal (manual; a
+`vertical-first`, o `first-equal-x`, `first-equal-x-down`, d
+`vertical-b`). `reverse=true` always reverses the second path,
+`reverse=false` never. The join's lineto is left out when it repeats the
+current point (o `same-end`). End points are connected straight across, so
+paths of different x ranges give a trapezoid (a `ranges`,
+`baseline-short`). `inner moveto=connect` (initially) turns inner movetos
+into linetos before anything else (a `jump-named`); `keep` keeps them
+(s `innermoveto-keep`). Paint: the plot takes the cycle list like any
+`\addplot` (no options or `+`: entry of its index, so `\addplot fill
+between` is brown!60!black as the third plot, a `basic`) and advances it (a
+`cycle-default`); `\addplot[opts]` uses no cycle list (o `draw-black`,
+`thick-only`: black). The style is `every fill between plot` = `area
+legend, fill` (manual), then the cycle entry and the options: filled with
+the current colour, stroked only with `draw` (a `draw-fill`, o
+`legend-draw`); `fill=none` turns the fill off (manual). `every axis plot`,
+`every axis plot post` and `every axis plot no <i>` do **not** reach it (o
+`every-axis-plot`, d `post`, `plot-no`); `every fill between plot/.append
+style` in the axis options did nothing either (d `every-fb-plot`) and is
+not supported. `mark=` on it draws no marks (o `mark-option`). An option
+list after the input (`fill between[…] [orange]`) is applied too (a
+`opts-after`). `forget plot` keeps the cycle index (o `forget-cycle`) and
+the legend entry (a `legend-forget`). Fills do not count for the automatic
+limits (a `auto-limits`); with `clip=false` they count for the bounding box
+by their geometric extent (o `bbox-clipfalse`). Log axes work in the
+logarithm like the plots (a `log`, b `logx`). VERIFIED (b `expr-opacity`,
+`cycle-index`, `desc-first`, `both-desc`, `rev-true-asc`, `smooth-both`,
+`clipfalse`).
+
+**AE3 — Layers and paint order.** A fill between plot switches layered
+graphics on (manual) and is painted on `pre main`, under a clip of its own
+(one clip per fill plot, all its segments inside). Measured orders
+(G grid, T ticks, X axis lines/box, L tick labels, F fills, C clipped
+content in source order, M marks and nodes near coords, D descriptions,
+Lg legend; the axis background first):
+- fill, no `axis on top`: G T X F L C M D Lg (a `basic`, `order-grid`);
+- fill, `axis on top`: F C L M D Lg G T X (o `rich-aot`);
+- `set layers`: G T X L F C M D Lg (s `set-layers`, o `rich-setlayers`);
+- `set layers, axis on top`: F C M D G T X L Lg (o `rich-setlayers-aot`).
+Without a fill, `set layers` gives the same orders without F (b
+`setlayers-nofill`, `setlayers-aot-nofill`). `on layer=` (empty) behaves
+as the default (s `onlayer-empty`); `on layer=main` paints nothing (s
+`onlayer-main`), and other layers are not reproduced: both are diagnosed.
+With layers the harness sees the axis' own box empty and all text boxes one
+level higher (the adapter follows). Two TeX effects of layers are
+diagnosed, not reproduced: an `xshift` given to the axis moves the drawing
+but not `current axis`'s anchors nor the picture's box (b `xshift-fill`;
+without layers both move, b `xshift-nofill`), and in a picture with several
+axes the fills of one are painted before the other's plots (o `two-axes`).
+The legend image of a fill between plot is its `area legend` (filled and
+stroked in the plot's colour, a `legend`, o `legend-cycle`). VERIFIED (b
+`aot-rich`, `setlayers-fill`, `setlayers-aot-fill`, `legend-entries`,
+`forget-legend`, `fills-between-plots`).
+
+**AE4 — `split` and intersections.** With `split` the region is cut at
+the crossings of the two paths (the second oriented like the first, as in
+AE2): segment i is the first path's piece i, then the second path's piece i
+backwards, closed; segments are numbered from 0 along the first path. No
+crossing gives no path at all (s `split-none`; the plot's clip is still
+there). Styles per segment in the documented order (manual `every
+segment`), with the cycle entry among the options (d `seg-style-cycle`):
+`fill`, `every segment`, cycle entry and options, `every segment no <i>`,
+`every odd/even segment`, `every last segment`; without `split` the one
+region is segment 0 and the last (s `nosplit-styles`, o
+`nosplit-even-odd`). The crossings are PGF's (`\pgfintersectionofpaths`):
+two lines exactly; a pair with a curve by subdividing both (a line becomes
+a cubic with control points at its thirds), the second first, alternating,
+until both control boxes are under 0.1pt; the solution is the mean of the
+two boxes and its times the middles of the two parameter cells; a solution
+less than 1pt from an earlier one (in x and y) is dropped. A curve piece
+ends where de Casteljau cuts it at that time, the next starts with a moveto
+to the solution point (s `split-smooth`: exact intersections were 0.0144pt
+off, PGF's are 0.0014pt). A crossing at an end of the first path leaves an
+empty piece: that segment, with the second path's piece, is not drawn and
+not numbered (b `a-starts-on-b`, d `split-shared-start`; f `a-ends-on-b`).
+A tangential touch at a vertex is one crossing (s `split-touch`).
+`split` with an explicit `reverse` that disagrees with `auto` pairs the
+outer pieces differently (d `split-rev-false`) and is diagnosed. Collinear
+overlaps (infinitely many crossings, manual) report none. VERIFIED (b
+`split-two`, `split-smooth-line`, `split-desc-b`, `seg-even-cycle`,
+`shared-end-split`; f `b-starts-on-a`, `curve-two-cuts`,
+`smooth-smooth-split`; g `bezier-split`).
+
+**AE5 — `soft clip`.** `soft clip`, `soft clip first`, `soft clip second`
+(manual) cut both, the first or the second input at a rectangle after AE2's
+inner-moveto step: `domain=a:b` is `(a,ymin) rectangle (b,ymax)`, `domain
+y=a:b` is `(xmin,a) rectangle (xmax,b)`, `(p) rectangle (q)` the
+rectangle given, a name a named rectangular path. The parts inside are
+kept, each part after a cut starting with a moveto (inner movetos stay, the
+join replaces only the second path's first moveto): nothing is added along
+the boundary, so a path that leaves and re-enters gives separate subpaths
+(s `softclip-rect`, d `softclip-clip-hole`). The cuts are PGF's
+intersections of the path with the rectangle's edges, taken from the first
+corner along x = x0 to the other y first (PGF's `rect` token); **within one
+segment they apply in the order found, not sorted** (f
+`clip-rect-reversed-corners`, g `clip-normal-corners`: a line entering
+through the bottom edge and leaving through the right one gives its piece
+from the right edge to the bottom), and for a curve each later cut's time
+is applied to what is left after the previous cut (a_j = a_{j-1} + t_j(1 −
+a_{j-1}); b `softclip-rect-smooth`: the exit lies 0.6 data units beyond
+the clip, as in TeX). With `split`, the clip comes first (s
+`softclip-split`; d `softclip-rect-out`: no crossing left, nothing drawn).
+Non-rectangular named clips are diagnosed. VERIFIED (b `softclip-split`,
+`softclip-first-y`, `logx`; f `curve-two-cuts-clip`, `domain-y-lines`; g
+`clip-mid-single`, `clip-mid-single-rev`, `bezier-clip`).
+**OPEN — `domain` soft clips on curves:** where a curve crosses the side of
+a `domain` rectangle the solution point differs from TeX's by up to
+**0.026 pt** (s `softclip-smooth`; explicit rectangles match to 0.004 pt,
+b `softclip-rect-smooth`). The times match TeX's; the point does not match
+any cell of the subdivision above with the rectangle `(a,ymin) rectangle
+(b,ymax)`, its corners swapped, other extents or tolerances (tried
+0.005–0.5pt). `lua backend=false` gives the same points (l), so it is not
+the Lua backend. Not emulated; the fixtures use lines for `domain` clips.
+
+**Not supported, diagnosed.** `\tikzfillbetween` (o `tikzfillbetween`,
+`plain-tikz`: painted on main in source order without layers) and
+`intersection segments` (o `intersection-segments`) are reported as
+unsupported statements or keys; `\tikzsegmentindex` in a style is not
+expanded; `result stream name` is not a key of this version (TeX stops,
+o `result-stream`); shadings (`top color`) on a fill follow the editor's
+TikZ shading and are not compared (o `shade`).
