@@ -11,7 +11,7 @@
  */
 import type { AddPlotStatement, AxisBodyItem, AxisScopeBegin, AxisStatement, PathStatement, ScopeStatement, Span, Statement } from "../ast/types.js";
 import type { FeatureId } from "../capabilities/feature-ids.js";
-import { worldBounds, worldPoint, worldVector, type WorldPoint } from "../coords/points.js";
+import { worldBounds, worldPoint, worldVector, type WorldBounds, type WorldPoint } from "../coords/points.js";
 import { pt } from "../coords/scalars.js";
 import { worldTransform, type WorldTransform } from "../coords/transforms.js";
 import type { Diagnostic } from "../diagnostics/types.js";
@@ -246,7 +246,7 @@ function everyMarkLists(context: SemanticContext, frame: SemanticContextFrame): 
 }
 
 /** A frame for evaluating statements inside the axis. */
-function childFrame(parent: SemanticContextFrame, overrides: Partial<SemanticContextFrame>): SemanticContextFrame {
+export function childFrame(parent: SemanticContextFrame, overrides: Partial<SemanticContextFrame>): SemanticContextFrame {
   return {
     ...parent,
     customStyles: cloneCustomStyleRegistry(parent.customStyles),
@@ -276,8 +276,14 @@ function dedupeWarnings(diagnostics: Diagnostic[], items: ReadonlyArray<{ key: s
 
 const NUMBER_FORMAT_PREFIX = "/pgf/number format/";
 
+/**
+ * Where a group plot cell goes (behaviour AD2): the point its `anchor` lands
+ * on, in the enclosing frame's local coordinates, in place of `at`.
+ */
+export type AxisPlacement = { at: Point };
+
 /** Evaluates one axis; returns its scene elements in paint order. */
-export function evaluateAxisStatement(source: AxisStatement, context: SemanticContext, host: AxisHost): SceneElement[] {
+export function evaluateAxisStatement(source: AxisStatement, context: SemanticContext, host: AxisHost, placement?: AxisPlacement): SceneElement[] {
   source = axisOnOverlayStep(source, context);
   const outer = currentFrame(context);
   const t = outer.transform;
@@ -292,7 +298,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
     });
   }
   const linear = Math.abs(t.a - 1) > 1e-9 || Math.abs(t.b) > 1e-9 || Math.abs(t.c) > 1e-9 || Math.abs(t.d - 1) > 1e-9;
-  if (!linear) return evaluateAxisInFrame(source, context, host);
+  if (!linear) return evaluateAxisInFrame(source, context, host, placement);
   // Behaviour Z1 (manual scaling.tex: "/tikz/scale ... will scale the complete
   // resulting image, including all text labels"): the axis is computed in an
   // untransformed frame at the picture origin, and the TikZ transformation in
@@ -307,7 +313,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
   pushFrame(context, childFrame(outer, { transform: origin }));
   let elements: SceneElement[];
   try {
-    elements = evaluateAxisInFrame(source, context, host);
+    elements = evaluateAxisInFrame(source, context, host, placement);
   } finally {
     popFrame(context);
   }
@@ -350,7 +356,7 @@ export function evaluateAxisStatement(source: AxisStatement, context: SemanticCo
   return mappedElements;
 }
 
-function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, host: AxisHost): SceneElement[] {
+function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, host: AxisHost, placement?: AxisPlacement): SceneElement[] {
   const { diagnostics, markFeature } = host;
   const outer = currentFrame(context);
   // Macro definitions in the body (`\pgfmathsetmacro`, `\def`) take effect in
@@ -1004,9 +1010,9 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // Stage 5.
   // `at` is a point of the enclosing picture; TikZ shifts given to the axis (`xshift`) apply on top of it.
   const parentInverse = inverseMatrix(parent.transform) ?? parent.transform;
-  const atWorld = model.at ? evaluateTransformCoordinateInFrame(model.at, context, parent) : null;
-  const at = atWorld ? applyMatrix(parentInverse, atWorld) : null;
-  if (model.at && !at) diagnostics.push({ severity: "warning", code: "invalid-pgfplots-value:at", message: `Cannot read \`at=${model.at}\`; the axis is placed at the origin.`, span: axis.optionsSpan ?? axis.beginSpan });
+  const atWorld = model.at && !placement ? evaluateTransformCoordinateInFrame(model.at, context, parent) : null;
+  const at = placement ? placement.at : atWorld ? applyMatrix(parentInverse, atWorld) : null;
+  if (model.at && !placement && !at) diagnostics.push({ severity: "warning", code: "invalid-pgfplots-value:at", message: `Cannot read \`at=${model.at}\`; the axis is placed at the origin.`, span: axis.optionsSpan ?? axis.beginSpan });
   const baseLayout = computeAxisLayout({
     model, limits, ticks, labelStyles, lineWidth: axisScope.style.lineWidth,
     tickLineWidth: (letter, kind) => elementStyle(tickStyleNames(letter, kind)).lineWidth,
@@ -1826,7 +1832,7 @@ function unionBox(a: Box | null, b: Box): Box {
   return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) };
 }
 
-function transformBox(box: Box, toWorld: (q: Point) => WorldPoint) {
+export function transformBox(box: Box, toWorld: (q: Point) => WorldPoint): WorldBounds {
   const corners = [toWorld({ x: box.minX, y: box.minY }), toWorld({ x: box.maxX, y: box.minY }), toWorld({ x: box.minX, y: box.maxY }), toWorld({ x: box.maxX, y: box.maxY })];
   const xs = corners.map((c) => c.x); const ys = corners.map((c) => c.y);
   return worldBounds(pt(Math.min(...xs)), pt(Math.min(...ys)), pt(Math.max(...xs)), pt(Math.max(...ys)));
@@ -2041,6 +2047,12 @@ function splitArgs(raw: string): string[] {
   }
   if (current.trim()) out.push(current.trim());
   return out;
+}
+
+/** Registers an evaluated axis under a node name (a group plot cell's `group c1r1`, behaviour AD). */
+export function registerEvaluatedAxisNode(context: SemanticContext, name: string, evaluation: AxisEvaluation): void {
+  const t = evaluation.frameTransform;
+  registerAxisNode(context, name, evaluation.layout, (q) => applyMatrix(t, p(q.x, q.y)), evaluation.axisId);
 }
 
 function registerAxisNode(context: SemanticContext, name: string, layout: AxisLayout, toWorld: (q: Point) => WorldPoint, sourceId: string): void {

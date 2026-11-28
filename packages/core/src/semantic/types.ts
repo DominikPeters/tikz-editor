@@ -267,10 +267,20 @@ export type PgfplotsAxisEditInfo = {
   parentBasis: { x: { x: number; y: number }; y: { x: number; y: number } };
 };
 
+/** A pgfplots group plot (behaviour AD), on the group's edit carrier: its cells and their united bounding box (world). */
+export type PgfplotsGroupEditInfo = {
+  groupId: string;
+  /** The cells' axis ids, in order. */
+  cellIds: string[];
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number };
+};
+
 export type ScenePath = {
   kind: "Path";
   /** The edit geometry of a pgfplots axis, on the axis' edit carrier. */
   pgfplotsAxis?: PgfplotsAxisEditInfo;
+  /** The edit geometry of a pgfplots group plot, on the group's edit carrier. */
+  pgfplotsGroup?: PgfplotsGroupEditInfo;
   /**
    * The element only carries editing metadata (a pgfplots axis' edit
    * geometry, whatever the axis paints: `hide axis` included); it has no

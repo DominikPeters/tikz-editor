@@ -159,6 +159,7 @@ function statementDefinition(statement: Statement, source: string): ContextDefin
     case "OverlayGroup":
     case "OverlayDeclaration":
     case "Axis":
+    case "GroupPlot":
     case "UnknownStatement":
       return null;
   }

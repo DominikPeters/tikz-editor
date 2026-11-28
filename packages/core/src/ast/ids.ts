@@ -150,6 +150,11 @@ export function axisStatementId(statementIndex: number): string {
   return `axis:${statementIndex}`;
 }
 
+/** `\begin{groupplot}`: the group holding the cells, which are axes `axis:N` of their own (behaviour AD). */
+export function groupPlotStatementId(statementIndex: number): string {
+  return `group:${statementIndex}`;
+}
+
 export function addPlotId(axisId: string, plotIndex: number): string {
   return `${axisId}:plot:${plotIndex}`;
 }

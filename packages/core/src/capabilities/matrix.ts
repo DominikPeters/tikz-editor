@@ -1036,6 +1036,14 @@ export const capabilityMatrix: CapabilityMatrix = {
     fixtures: ["pgfplots_document_lengths"],
     notes: "`\\textwidth`, `\\linewidth`, `\\columnwidth`, `\\textheight`, paper sizes, `\\axisdefaultwidth/height` and `\\setlength` registers in axis options: the host's frame width, else the measured class values (article, standalone, amsart, beamer with size, paper and twocolumn options), else article 10pt with a diagnostic (behaviour Y)."
   },
+  pgfplots_groupplots: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_groupplots"],
+    notes: "`groupplot` with `\\nextgroupplot[...]` cells (library groupplots, behaviour AD): `group style` keys `group size`, `columns`, `rows`, `horizontal sep`, `vertical sep`, `every plot`, `empty plot`, `xlabels at`, `ylabels at`, `xticklabels at`, `yticklabels at`, `x/y descriptions at`, `group name`; cells placed by their neighbours' box anchors and named `<group name> c<i>r<j>`. Each cell is an axis for editing; cells cannot be moved on their own; a moved group writes the first cell's `at`."
+  },
   pgfplots_pgfplotsset: {
     parser: "partial",
     semantic: "partial",

@@ -131,7 +131,11 @@ const INITIAL_STYLES: Record<string, string> = {
   "every non boxed x axis": "xtick align=center,enlarge x limits=false,x axis line style={-stealth}",
   "every non boxed y axis": "ytick align=center,enlarge y limits=false,y axis line style={-stealth}",
   "every node near coord": "",
-  "axis background": ""
+  "axis background": "",
+  // Library groupplots (manual libs.groupplots.tex): `group/every plot` (initially empty) is a
+  // group cell's first style; `group/empty plot` (initially `hide axis`) is used as a cell option.
+  "group/every plot": "",
+  "group/empty plot": "hide axis"
 };
 
 export function createInitialStyleRegistry(): PgfplotsStyleRegistry {
@@ -175,6 +179,12 @@ export function expandPgfplotsOptions(
       const entry = argument === null ? rawEntry : substituteArgument(rawEntry, argument);
       const outer = origin ?? entry;
       if (entry.kind === "unknown") {
+        // A style named by a path (`group/empty plot`, `/pgfplots/group/empty plot`) reads as an unknown entry.
+        const named = registry.get(normalizePgfplotsKey(entry.raw));
+        if (named !== undefined && /\//u.test(entry.raw) && depth <= 32) {
+          for (const list of named) visit(list.entries, outer, depth + 1, null);
+          continue;
+        }
         sink({ key: entry.raw.trim(), value: null, origin: outer });
         continue;
       }
@@ -193,6 +203,12 @@ export function expandPgfplotsOptions(
         } else {
           options.onProblem?.({ key: `${name}/.${kind}`, span: outer.span, reason: "unsupported-handler" });
         }
+        continue;
+      }
+      // `group style={…}` sets its keys in the `group/` directory (manual libs.groupplots.tex).
+      if (key === "group style" && value !== null) {
+        const parsed = parseStyleValueAsOptionList(value, entry.kind === "kv" ? entry.valueSpan?.from ?? 0 : 0);
+        if (parsed) visit(parsed.entries.map((inner) => (inner.kind === "unknown" ? inner : { ...inner, key: `group/${normalizePgfplotsKey(inner.key).replace(/^group\//u, "")}` })), outer, depth + 1, null);
         continue;
       }
       const shortTarget = SHORT_STYLE_KEYS[key] ?? MULTI_STYLE_KEYS[key];
@@ -225,7 +241,7 @@ export function expandPgfplotsOptions(
  * which is never what a document means, so they are only read by the
  * evaluator when it builds that element.
  */
-const ELEMENT_STYLES = new Set(Object.keys(INITIAL_STYLES).filter((name) => name !== "every axis" && name !== "every linear axis" && name !== "every axis post"));
+const ELEMENT_STYLES = new Set(Object.keys(INITIAL_STYLES).filter((name) => name !== "every axis" && name !== "every linear axis" && name !== "every axis post" && !name.startsWith("group/")));
 
 function substituteArgument(entry: OptionEntry, argument: string): OptionEntry {
   if (!entry.raw.includes("#1")) return entry;

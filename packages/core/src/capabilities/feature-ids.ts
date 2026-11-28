@@ -145,6 +145,7 @@ export const FEATURE_IDS = [
   "pgfplots_symbolic_coords",
   "pgfplots_nodes_near_coords",
   "pgfplots_document_lengths",
+  "pgfplots_groupplots",
   "render_pipeline"
 ] as const;
 

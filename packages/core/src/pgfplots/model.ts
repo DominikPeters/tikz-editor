@@ -560,7 +560,9 @@ defineAxisKey("anchor", (ctx, v) => { if (v === null) return false; ctx.model.an
 defineAxisKey("name", (ctx, v) => { if (v === null) return false; ctx.model.name = stripBraces(v); return true; });
 defineAxisKey("clip", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.clip = b; return true; });
 defineAxisKey("axis on top", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.axisOnTop = b; return true; });
-defineAxisKey("title", (ctx, v, use) => { ctx.model.title = { text: stripBraces(v ?? ""), span: use.origin.span }; return true; });
+// An empty title or axis label draws nothing (E28 `e-title-empty`, `e-xlabel-empty`: the outer box is that of no label);
+// the groupplots switches (`xlabels at=edge bottom`) rely on it.
+defineAxisKey("title", (ctx, v, use) => { const text = stripBraces(v ?? ""); if (text === "") delete ctx.model.title; else ctx.model.title = { text, span: use.origin.span }; return true; });
 defineAxisKey("every axis title shift", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.titleShift = n; return true; });
 defineAxisKey("tickwidth", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.majorTickLength = n; return true; });
 defineAxisKey("subtickwidth", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.minorTickLength = n; return true; });
@@ -655,7 +657,7 @@ for (const letter of ["x", "y"] as const) {
   defineAxisKey(`minor ${letter} tick num`, (ctx, v) => { const n = v === null ? null : readPgfNumber(v); if (n === null || n < 0) return false; dir(ctx).minorTickNum = Math.round(n); return true; });
   defineAxisKey(`${letter}majorgrids`, (ctx, v) => { const b = readBoolean(v); if (b === null) return false; dir(ctx).majorGrids = b; return true; });
   defineAxisKey(`${letter}minorgrids`, (ctx, v) => { const b = readBoolean(v); if (b === null) return false; dir(ctx).minorGrids = b; return true; });
-  defineAxisKey(`${letter}label`, (ctx, v, use) => { dir(ctx).label = { text: stripBraces(v ?? ""), span: use.origin.span }; return true; });
+  defineAxisKey(`${letter}label`, (ctx, v, use) => { const text = stripBraces(v ?? ""); if (text === "") delete dir(ctx).label; else dir(ctx).label = { text, span: use.origin.span }; return true; });
   defineAxisKey(`${letter}label shift`, (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; dir(ctx).labelShift = n; return true; });
   defineAxisKey(`${letter}tick align`, forAxes(letter, (d, v) => setTickAlign(d, v)));
   defineAxisKey(`${letter}tick pos`, forAxes(letter, (d, v) => setTickPos(d, letter, v)));
@@ -973,6 +975,8 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
       model.tableKeys.push(keyUseToEntry(use));
       return;
     }
+    // Library groupplots: the group's own keys (`group style`, `group/…`) are read by the group (group-plot.ts).
+    if (use.key.startsWith("group/")) return;
     if (use.key.startsWith("error bars/")) {
       model.plotDefaults.push(use);
       return;

@@ -86,6 +86,7 @@ export type Statement = (
   | OverlayGroupStatement
   | OverlayDeclarationStatement
   | AxisStatement
+  | GroupPlotStatement
   | PgfplotsSetStatement
   | PgfplotsLibraryStatement
   | PgfplotsTableReadStatement
@@ -741,7 +742,7 @@ export type RelativeCoordinatePrefix = "+" | "++";
 // pgfplots (design/pgfplots.md, section 4.1). Parsed only; an axis is not yet
 // evaluated.
 
-/** The axis environments with a grammar rule. `groupplot` and `polaraxis` will join them. */
+/** The axis environments with a grammar rule (`groupplot` has its own, `GroupPlotStatement`). */
 export type AxisEnvironmentName = "axis" | "semilogxaxis" | "semilogyaxis" | "loglogaxis";
 
 /**
@@ -770,6 +771,45 @@ export type AxisStatement = {
   /** Between the option list (or `\begin{axis}`) and `\end{axis}`. */
   bodySpan: Span;
   body: AxisBodyItem[];
+  /**
+   * A cell of a `groupplot` (behaviour AD): `beginSpan` is its `\nextgroupplot`,
+   * the options are the cell's own, the body runs to the next cell or to
+   * `\end{groupplot}`, and there is no `endSpan`.
+   */
+  groupCell?: GroupPlotCellInfo;
+};
+
+export type GroupPlotCellInfo = {
+  /** `group:N`. */
+  groupId: string;
+  /** 0-based position among the group's `\nextgroupplot` commands. */
+  index: number;
+};
+
+/**
+ * `\begin{groupplot}[options] … \end{groupplot}` (pgfplots library
+ * groupplots). A container whose cells are axes: each `\nextgroupplot[…]`
+ * starts one, an `AxisStatement` with `groupCell` set and its own id
+ * (`axis:N`), so the axis machinery (evaluation, editing, plot ids
+ * `axis:N:plot:M`) applies to it unchanged. The group options apply to every
+ * cell; what stands before the first `\nextgroupplot` is `preamble`.
+ */
+export type GroupPlotStatement = {
+  kind: "GroupPlot";
+  /** `group:N`. */
+  id: string;
+  /** From `\begin{groupplot}` to the end of `\end{groupplot}` (or of the body read when unterminated). */
+  span: Span;
+  beginSpan: Span;
+  endSpan?: Span;
+  terminated: boolean;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** Between the option list (or `\begin{groupplot}`) and `\end{groupplot}`. */
+  bodySpan: Span;
+  /** Items before the first `\nextgroupplot`: settings for every cell, or TikZ drawn in the picture. */
+  preamble: AxisBodyItem[];
+  cells: AxisStatement[];
 };
 
 /** What an axis body holds, in source order. */
