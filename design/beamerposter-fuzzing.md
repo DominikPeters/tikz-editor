@@ -340,3 +340,23 @@ separator columns and the Berlin stock theme. Remaining: interpreted block
 templates (case 3, 7.6pt; case 4, 18.2pt), sub-point block shifts after an
 alertblock holding a TikZ picture (0.24pt, cases 1 and 6), 1–2.6pt in
 cases 0, 5, 11, and rectangle extents up to 10pt in cases 0 and 2.
+
+## Corpus after the fixes, 2026-11-28
+
+The 36 prepared posters, rerun on `abfc4138`
+(`artifacts/poster-compare/out/prepared-after/`): matched text lines 1,614 →
+1,720, unmatched LuaLaTeX lines 2,554 → 2,448.
+
+- Largest gains: UVT (53 → 104 lines), sc-2018 (23 → 36), quantum-modular-forms
+  (175 → 182, 15 → 8 unmatched), ICML ranking and loflex (worst dy 2,346 and
+  1,395pt → 48 and 97pt), oe-kist, atigb and surf-face (worst dy 54–155pt →
+  1–2pt).
+- Worst dy grew on atlas-susy, HRIA, manchester, Oxford, palette, spacelab,
+  swna and Dreuw. Where more lines are now matched this can be content that
+  used to be missing; swna and manchester gained no lines, so theirs need a
+  look.
+- Still open, by reach: content inside `beamercolorbox` > `minipage` >
+  `\parbox` (blocks inside a minipage, box registers `\sbox`/`\usebox`/`\ht0`,
+  `\shortstack`): atlas, coda, oe-kist, ibadai, surf-face, marinspin, each with
+  150–240 LuaLaTeX lines the editor does not draw. SJTU's beamerposter load
+  through a theme macro that picks a file at run time.
