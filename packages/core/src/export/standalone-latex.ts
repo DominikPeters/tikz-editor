@@ -452,9 +452,15 @@ function analyzeMinimalFigureDependencies(
   const contextStatements = [...collectStatementsById(parseResult.figure.body).values()].flat()
     .filter((statement) => !inside(statement.span, pictureSpan) && !otherFigureSpans.some((span) => inside(statement.span, span)));
   const figureSource = pickActiveFigureSource(options.source, parseResult);
-  const pgfplots = semanticResult.scene.requiredPackages?.includes("pgfplots")
+  const collectedPgfplots = semanticResult.scene.requiredPackages?.includes("pgfplots")
     ? collectPgfplotsPreamble(options.source, contextStatements, pictureSpan.from)
     : null;
+  // A `groupplot` needs the groupplots library; a document that uses one without loading it still exports.
+  const usesGroupPlot = [...collectStatementsById(parseResult.figure.body).values()].flat()
+    .some((statement) => statement.kind === "GroupPlot" && inside(statement.span, pictureSpan));
+  const pgfplots = collectedPgfplots && usesGroupPlot && !collectedPgfplots.libraries.includes("groupplots")
+    ? { ...collectedPgfplots, libraries: [...collectedPgfplots.libraries, "groupplots"] }
+    : collectedPgfplots;
 
   const usedIds = collectUsedSourceIds(semanticResult);
   const definitionByStatement = new Map<Statement, ContextDefinition>();

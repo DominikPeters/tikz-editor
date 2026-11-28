@@ -20,6 +20,7 @@ import {
 } from "@tikz-editor/core/edit/property-write-builders";
 import { resolvePropertyTarget } from "@tikz-editor/core/edit/property-target";
 import { buildPgfplotsInspectorDescriptor } from "@tikz-editor/core/edit/pgfplots/inspector";
+import { buildGroupPlotInspectorDescriptor } from "@tikz-editor/core/edit/pgfplots/group-inspector";
 import { buildStylesCascadeModel } from "@tikz-editor/core/edit/styles-cascade";
 import { resolveFigureBoundsState } from "@tikz-editor/core/edit/figure-bounds";
 import type { SceneElement } from "@tikz-editor/core/semantic/types";
@@ -322,6 +323,13 @@ export function useInspectorModel(args: {
 
       if (sourceId.startsWith("scope:")) {
         return buildScopeInspectorDescriptor(snapshot.source, sourceId, parseOptions);
+      }
+
+      if (sourceId.startsWith("group:")) {
+        const groupDescriptor = buildGroupPlotInspectorDescriptor(snapshot.source, sourceId, snapshot.scene?.elements ?? [], parseOptions);
+        if (groupDescriptor) {
+          return groupDescriptor;
+        }
       }
 
       if (sourceId.startsWith("axis:")) {

@@ -28,6 +28,7 @@ import { resolvePropertyTarget, type PropertyTarget } from "../property-target.j
 import { shortestDecimal, writeTolerancePt, type DragFormatPrecision } from "../format.js";
 import type { EditActionResultLike } from "../result-types.js";
 import type { ResizeRole } from "../actions.js";
+import { findGroupPlotStatement } from "./group-inspector.js";
 
 type Pt = { x: number; y: number };
 type Box = { minX: number; minY: number; maxX: number; maxY: number };
@@ -100,6 +101,13 @@ function resolveAxisTarget(source: string, axisId: string, parseOptions: EditPar
   return resolved.kind === "found" && resolved.target.kind === "pgfplots-axis" ? resolved.target : null;
 }
 
+/** Why a group plot cell is not moved or resized on its own: the group places it (behaviour AD2). */
+export const GROUP_CELL_MOVE_REASON = "Cells move with their group.";
+
+function isGroupCell(source: string, axisId: string, parseOptions: EditParseOptions): boolean {
+  return findAxisStatement(parseTikzForEdit(source, parseOptions).figure.body, axisId)?.groupCell !== undefined;
+}
+
 /** Moves an axis by a world delta: writes `at={(x,y)}` (behaviour A6), keeping `anchor=`. */
 export function applyMoveAxisAction(
   source: string,
@@ -107,10 +115,12 @@ export function applyMoveAxisAction(
   delta: WorldPoint,
   _formatPrecision: DragFormatPrecision | undefined,
   parseOptions: EditParseOptions = {},
-  geometry?: EditGeometrySession
+  geometry?: EditGeometrySession,
+  options: { groupCell?: "refuse" | "allow" } = {}
 ): EditActionResultLike {
   const target = resolveAxisTarget(source, axisId, parseOptions);
   if (!target) return { kind: "unsupported", reason: `Axis ${axisId} was not found.` };
+  if (options.groupCell !== "allow" && isGroupCell(source, axisId, parseOptions)) return { kind: "unsupported", reason: GROUP_CELL_MOVE_REASON };
   const info = readAxisEditInfo(sceneElements(source, parseOptions, geometry), axisId);
   if (!info) return { kind: "unsupported", reason: "The axis has no rendered geometry to move (is it drawn?)." };
   const localDelta = frameInverseLinear(info, delta);
@@ -124,6 +134,27 @@ export function applyMoveAxisAction(
   const existing = kvEntry(target.options?.entries, "at");
   const value = writeAxisAt(existing?.valueRaw ?? null, next, info.parentBasis, authoredLengthUnit(target.options?.entries));
   return success(source, target, new Map([[existing ? normalizeOptionKey(existing.key) : "at", { kind: "set", value }]]), axisId);
+}
+
+/**
+ * Moves a group plot (behaviour AD2): the first cell is placed at the origin
+ * unless it has an `at` of its own, and the others follow it, while an `at`
+ * in the group options reaches no cell (AD1). So the move writes the first
+ * cell's `at`.
+ */
+export function applyMoveGroupAction(
+  source: string,
+  groupId: string,
+  delta: WorldPoint,
+  formatPrecision: DragFormatPrecision | undefined,
+  parseOptions: EditParseOptions = {},
+  geometry?: EditGeometrySession
+): EditActionResultLike {
+  const group = findGroupPlotStatement(parseTikzForEdit(source, parseOptions).figure.body, groupId);
+  const first = group?.cells[0];
+  if (!group || !first) return { kind: "unsupported", reason: "Group not found." };
+  const result = applyMoveAxisAction(source, first.id, delta, formatPrecision, parseOptions, geometry, { groupCell: "allow" });
+  return result.kind === "success" || result.kind === "partial" ? { ...result, changedSourceIds: [groupId] } : result;
 }
 
 /** The point a fixed fraction along the box (or a fixed offset outside it) occupies after the box changes. */
@@ -205,8 +236,8 @@ export function applyResizeAxisAction(
   // A2: one given dimension implies the other; pin it so a one-direction drag changes one direction.
   if (affectsX && !affectsY && info.size.height === undefined) writeSize("height", currentHeightTarget);
   if (affectsY && !affectsX && info.size.width === undefined) writeSize("width", currentWidthTarget);
-  // Keep the opposite edge: the anchor follows the box.
-  const anchorPoint = info.anchors[info.anchor] ?? info.anchors["south west"];
+  // Keep the opposite edge: the anchor follows the box. A group plot cell keeps the place the group gives it.
+  const anchorPoint = isGroupCell(source, axisId, parseOptions) ? null : info.anchors[info.anchor] ?? info.anchors["south west"];
   if (anchorPoint) {
     const next = { x: carryAlong(anchorPoint.x, x0, x1, nx0, nx1), y: carryAlong(anchorPoint.y, y0, y1, ny0, ny1) };
     if (Math.hypot(next.x - anchorPoint.x, next.y - anchorPoint.y) > 1e-6) {

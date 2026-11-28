@@ -110,6 +110,8 @@ function* walkStatements(statements: readonly Statement[]): Generator<Statement>
     yield statement;
     if (statement.kind === "Scope") yield* walkStatements(statement.body);
     if (statement.kind === "Axis") yield* walkStatements(statement.body.filter((item): item is Statement => "kind" in item && item.kind !== "AddPlot" && item.kind !== "AddLegendEntry" && item.kind !== "AddLegendImage" && item.kind !== "Legend" && item.kind !== "PgfplotsExtra" && item.kind !== "AxisScopeBegin" && item.kind !== "AxisScopeEnd"));
+    // A group plot's cells are axes (behaviour AD).
+    if (statement.kind === "GroupPlot") yield* walkStatements(statement.cells);
   }
 }
 
@@ -117,6 +119,7 @@ function* walkPlots(statements: readonly Statement[]): Generator<AddPlotStatemen
   for (const statement of statements) {
     if (statement.kind === "Axis") for (const item of statement.body) if (item.kind === "AddPlot") yield item;
     if (statement.kind === "Scope") yield* walkPlots(statement.body);
+    if (statement.kind === "GroupPlot") yield* walkPlots(statement.cells);
   }
 }
 
