@@ -1,0 +1,13 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,legend pos=north west,ymax=6]
+\addplot+[name path=a] coordinates {(0,2) (2,3) (4,2.5)};
+\addlegendentry{$a$}
+\addplot+[name path=b] coordinates {(0,1) (2,0.5) (4,1.5)};
+\addlegendentry{$b$}
+\addplot[pink,draw=red] fill between[of=a and b];
+\addlegendentry{between}
+\addplot[forget plot,gray!30] fill between[of=b and a,soft clip={domain=1:3}];
+\end{axis}
+\end{tikzpicture}

@@ -141,6 +141,7 @@ export const FEATURE_IDS = [
   "pgfplots_pgfplotsset",
   "pgfplots_bars",
   "pgfplots_area",
+  "pgfplots_fill_between",
   "pgfplots_error_bars",
   "pgfplots_symbolic_coords",
   "pgfplots_nodes_near_coords",

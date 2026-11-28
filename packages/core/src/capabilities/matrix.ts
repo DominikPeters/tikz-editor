@@ -962,7 +962,7 @@ export const capabilityMatrix: CapabilityMatrix = {
     svg: "none",
     edit: "none",
     fixtures: ["pgfplots_addplot_other_inputs"],
-    notes: "gnuplot, function, shell, file, graphics and fill between inputs are recorded as raw text only."
+    notes: "gnuplot, function, shell, file and graphics inputs are recorded as raw text only (`fill between`: see pgfplots_fill_between)."
   },
   pgfplots_addplot3: {
     parser: "partial",
@@ -1003,6 +1003,14 @@ export const capabilityMatrix: CapabilityMatrix = {
     edit: "none",
     fixtures: ["pgfplots_area"],
     notes: "`\\closedcycle` (to y = 0 clamped into the limits; stacked areas back along the plot below), `-- (axis cs:…) -- cycle` after the input, `node[pos=…]`/`coordinate[pos=…]` on the plot by data-unit arc length, `area style` (behaviour W). Other trailing path operations are diagnosed."
+  },
+  pgfplots_fill_between: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_fill_between"],
+    notes: "The `fillbetween` library (behaviour AE): `name path` on plots (the line as drawn) and on TikZ paths in the axis or the picture; `\\addplot fill between[of=A and B]` with `reverse=auto|true|false`, `inner moveto=connect|keep`, `split` (exact intersections of lines and curves) with `every segment`, `every odd/even segment`, `every segment no <i>`, `every last segment`, `soft clip`, `soft clip first/second` with `domain`, `domain y`, a rectangle or a named rectangle; the cycle list, `area legend`, layer `pre main` and the paint order of layered axes (`set layers`, `axis on top`). Diagnosed: unknown or later names, `only marks`, bar and closed inputs, `on layer` other than `pre main`, non-rectangular soft clips, `split` with a `reverse` that disagrees with `auto`, `every fill between plot`, `\\tikzfillbetween` and `intersection segments`. Editing: select, delete (with the fills that use a plot's name), colour and opacity."
   },
   pgfplots_error_bars: {
     parser: "partial",

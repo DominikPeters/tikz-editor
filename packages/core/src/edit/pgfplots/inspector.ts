@@ -31,7 +31,7 @@ import { findAxisStatement, readAxisEditInfo } from "./axis-actions.js";
 import { applyReplacements, legendAssociationFor, readLegendAssociation, setPlotLegendEntry } from "./legend-edits.js";
 import { legendEntryOf } from "../../pgfplots/legend.js";
 import { applySetAxisElementAction, AXIS_ELEMENT_KINDS, AXIS_ELEMENT_LABELS, readAxisElements, type AxisElementKind } from "./chart-elements.js";
-import { applyChangeChartTypeAction, readChartTypeConversions, type ChartTypeConversion } from "./chart-type.js";
+import { applyChangeChartTypeAction, FILL_BETWEEN_TYPE_REASON, readChartTypeConversions, type ChartTypeConversion } from "./chart-type.js";
 
 /**
  * The Chart type / Plot type field: every type, the current one selected, the
@@ -417,7 +417,32 @@ function cycleMark(index: number): string {
   return /mark=([^,]+)/u.exec(entry)?.[1]?.trim() ?? "none";
 }
 
+/**
+ * A fill between plot (behaviour AE): its Type is fixed, its colour and
+ * opacity are the fill's (`color`, `fill opacity` on the plot); it has no
+ * line, marks or data.
+ */
+function buildFillBetweenDescriptor(source: string, axis: AxisStatement, plot: AddPlotStatement, elements: readonly SceneElement[], parseOptions: EditParseOptions): InspectorDescriptor {
+  const entries = plot.options?.entries;
+  const id = plot.id;
+  const region = elements.find((e) => e.sourceRef.sourceId === id && e.id.includes(":fill:") && e.kind === "Path" && e.commands.length > 0);
+  const fill = normalizeInspectorColorValue(region?.style.fill ?? null);
+  const association = legendAssociationFor(source, axis.id, parseOptions, elements);
+  const legendEntry = association ? legendEntryOf(association, plot.id) : null;
+  const style: InspectorSection = {
+    id: "pgfplots-plot-style", title: "Fill between", sourceLevel: "command",
+    properties: [
+      { kind: "enum", id: "pgfplots-plot-type", label: "Type", value: "fill-between", options: [{ value: "fill-between", label: "Fill between" }], write: write(id, PGFPLOTS_CHART_TYPE_KEY, false, FILL_BETWEEN_TYPE_REASON) },
+      { kind: "color", id: "pgfplots-plot-color", label: "Color", value: fill, syntaxValue: authored(entries, "color") ?? authored(entries, "fill"), options: colorOptionsForValue(fill), write: write(id, "color") },
+      { kind: "number", id: "pgfplots-plot-fill-opacity", label: "Opacity", value: region?.kind === "Path" ? region.style.fillOpacity : 1, step: 0.05, min: 0, max: 1, defaultValue: 1, write: write(id, "fill opacity") },
+      { kind: "text", id: "pgfplots-plot-legend-entry", label: "Legend entry", value: legendEntry?.text?.text ?? "", write: write(id, PGFPLOTS_LEGEND_ENTRY_KEY, legendEntry !== null, legendEntry === null ? "A `forget plot` has no legend entry." : undefined) }
+    ]
+  };
+  return { elementKind: "plot", elementId: id, writeTargetId: id, sections: [style] };
+}
+
 function buildPlotDescriptor(source: string, axis: AxisStatement, plot: AddPlotStatement, elements: readonly SceneElement[], parseOptions: EditParseOptions): InspectorDescriptor {
+  if (plot.input.kind === "fillBetween") return buildFillBetweenDescriptor(source, axis, plot, elements, parseOptions);
   const entries = plot.options?.entries;
   const id = plot.id;
   const line = elements.find((e) => e.sourceRef.sourceId === id && e.id.endsWith(":line"))

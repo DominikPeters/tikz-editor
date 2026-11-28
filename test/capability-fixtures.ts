@@ -528,6 +528,13 @@ Alpha.\newpage Beta.\par\framebreak Gamma.
     \addplot[fill=blue!20] coordinates {(1,2) (2,3) (4,1)} \closedcycle;
   \end{axis}
 \end{tikzpicture}`,
+  pgfplots_fill_between: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot[name path=A] coordinates {(0,1) (1,2) (2,1)};
+    \path[name path=B] (axis cs:0,0) -- (axis cs:2,0);
+    \addplot[gray] fill between[of=A and B, split];
+  \end{axis}
+\end{tikzpicture}`,
   pgfplots_error_bars: String.raw`\begin{tikzpicture}
   \begin{axis}
     \addplot+[error bars/.cd, y dir=both, y explicit] coordinates {(1,2) +- (0,0.5) (2,3) +- (0,1)};

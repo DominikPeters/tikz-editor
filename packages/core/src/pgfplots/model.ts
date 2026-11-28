@@ -146,6 +146,8 @@ export type AxisModel = {
   axisEveryMark?: boolean;
   clip: boolean;
   axisOnTop: boolean;
+  /** `set layers` (manual layers.tex): layered graphics with the standard layer list (behaviour AE3). */
+  setLayers: boolean;
   at?: string;
   anchor: string;
   name?: string;
@@ -563,6 +565,13 @@ defineAxisKey("anchor", (ctx, v) => { if (v === null) return false; ctx.model.an
 defineAxisKey("name", (ctx, v) => { if (v === null) return false; ctx.model.name = stripBraces(v); return true; });
 defineAxisKey("clip", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.clip = b; return true; });
 defineAxisKey("axis on top", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.axisOnTop = b; return true; });
+// `set layers` = `set layers=default` (`layers/standard`; `axis on top` picks `layers/axis on top`); `none` switches them off.
+defineAxisKey("set layers", (ctx, v) => {
+  const value = stripBraces(v ?? "default").trim().replace(/^\/pgfplots\/layers\//u, "");
+  if (value === "none") { ctx.model.setLayers = false; return true; }
+  if (value === "" || value === "default" || value === "standard" || value === "axis on top") { ctx.model.setLayers = true; return true; }
+  return false;
+});
 // An empty title or axis label draws nothing (E28 `e-title-empty`, `e-xlabel-empty`: the outer box is that of no label);
 // the groupplots switches (`xlabels at=edge bottom`) rely on it.
 defineAxisKey("title", (ctx, v, use) => { const text = stripBraces(v ?? ""); if (text === "") delete ctx.model.title; else ctx.model.title = { text, span: use.origin.span }; return true; });
@@ -955,6 +964,7 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
     titleShift: 6,
     clip: true,
     axisOnTop: false,
+    setLayers: false,
     anchor: "south west",
     styles,
     tikzOptions: [],

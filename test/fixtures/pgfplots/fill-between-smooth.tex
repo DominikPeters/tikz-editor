@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,ymin=-1]
+\addplot[red,smooth,name path=A] coordinates {(0,1) (1,3) (2,2) (3,3.5) (4,2.5)};
+\addplot[black,name path=B] coordinates {(0,0) (4,0.8)};
+\addplot[red!15,draw=red!50!black] fill between[of=A and B];
+\end{axis}
+\end{tikzpicture}

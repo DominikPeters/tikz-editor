@@ -7,7 +7,7 @@ import { parseDocumentRootId } from "../document/root-id.js";
 import { scanBeamerDocument } from "../beamer/scan.js";
 import { evaluateTikzFigure } from "../semantic/evaluate.js";
 import { nestedStatements } from "../ast/walk.js";
-import { collectPgfplotsPreamble, pgfplotsPackageLines, type PgfplotsPreamble } from "../pgfplots/preamble.js";
+import { collectPgfplotsPreamble, pgfplotsPackageLines, withRequiredPgfplotsLibraries, type PgfplotsPreamble } from "../pgfplots/preamble.js";
 
 export const STANDALONE_LATEX_EXPORT_MIME_TYPE = "application/x-tex;charset=utf-8";
 export const DEFAULT_STANDALONE_LATEX_EXPORT_FILE_NAME = "tikz-export.tex";
@@ -458,9 +458,10 @@ function analyzeMinimalFigureDependencies(
   // A `groupplot` needs the groupplots library; a document that uses one without loading it still exports.
   const usesGroupPlot = [...collectStatementsById(parseResult.figure.body).values()].flat()
     .some((statement) => statement.kind === "GroupPlot" && inside(statement.span, pictureSpan));
-  const pgfplots = collectedPgfplots && usesGroupPlot && !collectedPgfplots.libraries.includes("groupplots")
-    ? { ...collectedPgfplots, libraries: [...collectedPgfplots.libraries, "groupplots"] }
-    : collectedPgfplots;
+  // Libraries the picture uses (`fillbetween`) are written even when the document loads them otherwise (or not at all).
+  const pgfplots = collectedPgfplots
+    ? { ...collectedPgfplots, libraries: withRequiredPgfplotsLibraries(collectedPgfplots.libraries, [...(usesGroupPlot ? ["groupplots"] : []), ...(semanticResult.scene.requiredPgfplotsLibraries ?? [])]) }
+    : null;
 
   const usedIds = collectUsedSourceIds(semanticResult);
   const definitionByStatement = new Map<Statement, ContextDefinition>();

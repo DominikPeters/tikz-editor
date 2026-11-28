@@ -191,6 +191,7 @@ const PLOT_INPUT_LABELS: Record<AddPlotStatement["input"]["kind"], string> = {
   expression: "Function",
   parametric: "Parametric",
   table: "Table",
+  fillBetween: "Fill between",
   other: "Plot"
 };
 
@@ -230,7 +231,11 @@ function buildPlotNodes(axis: AxisStatement, selectedIds: ReadonlySet<string>, b
   return plots.map((plot, index) => {
     const next = axis.body[axis.body.indexOf(plot) + 1];
     const legend = next?.kind === "AddLegendEntry" ? next.text.trim() : "";
-    const input = plot.input.kind === "expression" ? `${PLOT_INPUT_LABELS.expression} ${plot.input.expression.trim()}` : PLOT_INPUT_LABELS[plot.input.kind];
+    const input = plot.input.kind === "expression"
+      ? `${PLOT_INPUT_LABELS.expression} ${plot.input.expression.trim()}`
+      : plot.input.kind === "fillBetween" && plot.input.of
+        ? `${PLOT_INPUT_LABELS.fillBetween} ${plot.input.of.first.raw} and ${plot.input.of.second.raw}`
+        : PLOT_INPUT_LABELS[plot.input.kind];
     const label = legend.length > 0 ? `${input} \u2014 ${legend}` : input;
     const node: ObjectsPanelNode = {
       id: plot.id,

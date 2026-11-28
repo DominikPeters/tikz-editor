@@ -109,6 +109,8 @@ export type SceneFigure = {
    * Absent when there are none.
    */
   requiredPackages?: readonly string[];
+  /** pgfplots libraries the picture needs (`fillbetween`); absent when there are none. */
+  requiredPgfplotsLibraries?: readonly string[];
   layers: SceneLayer[];
   elements: SceneElement[];
   bounds?: WorldBounds;

@@ -1,0 +1,12 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=8cm,height=5cm,xmin=0,xmax=6,ymin=-1.5,ymax=1.5]
+\addplot[black,name path=wave,domain=0:6,samples=37] {sin(deg(2*x))};
+\addplot[black,dashed,name path=level] coordinates {(0,0.3) (6,0.3)};
+\addplot[blue!25] fill between[of=wave and level,split,
+  every segment no 1/.style={red!40},
+  every segment no 3/.style={green!40},
+  every last segment/.style={yellow}];
+\end{axis}
+\end{tikzpicture}

@@ -1,0 +1,21 @@
+\documentclass{article}
+\usepackage{pgfplots}
+\usepgfplotslibrary{fillbetween}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+  \def\k{2}
+  \node[draw] (left) at (-2,1) {left};
+  \begin{axis}[name=main, at={(1cm,0cm)}, width=7cm, height=5cm, domain=0:4, samples=13, legend pos=north west]
+    \addplot+[name path=upper] {\k + sin(deg(x))};
+    \addlegendentry{upper}
+    \addplot+[name path=lower, smooth] coordinates {(0,1) (1,2.5) (2,0.5) (3,3) (4,1)};
+    \path[name path=base] (axis cs:0,0) -- (axis cs:4,0);
+    \addplot[orange!40] fill between[of=upper and lower, split, every odd segment/.style={cyan!30}];
+    \addlegendentry{between}
+    \addplot[gray!30] fill between[of=lower and base, soft clip={domain=1:3}];
+    \node at (axis cs:2,3.5) {n};
+  \end{axis}
+  \draw (left) -- (main.west);
+\end{tikzpicture}
+\end{document}

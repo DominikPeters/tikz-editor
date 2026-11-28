@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm]
+\addplot[blue,smooth,name path=s1] coordinates {(0,0) (1,2) (2,1) (3,2.5) (4,1)};
+\addplot[red,smooth,name path=s2] coordinates {(0,1.5) (2,1.2) (4,2)};
+\addplot[purple!30] fill between[of=s1 and s2,split,every odd segment/.style={cyan!30}];
+\end{axis}
+\end{tikzpicture}

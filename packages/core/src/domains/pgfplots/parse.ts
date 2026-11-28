@@ -327,6 +327,18 @@ function mapPlotInput(node: SyntaxNode, source: string): PlotInput {
   if (name === "expression" && argument && !options) {
     return { kind: "expression", span, keywordSpan: nameSpan, expression: source.slice(argument.from, argument.to), expressionSpan: argument };
   }
+  if (name === "fill between" && !argument) {
+    const parsed = options ? parseOptionListRaw(source.slice(options.from, options.to), options.from) : undefined;
+    const of = parsed ? readFillBetweenOf(parsed) : undefined;
+    return {
+      kind: "fillBetween",
+      span,
+      nameSpan,
+      ...(options && parsed ? { optionsSpan: toSpan(options), options: parsed } : {}),
+      ...(of ? { of } : {}),
+      raw: source.slice(span.from, span.to)
+    };
+  }
   return {
     kind: "other",
     span,
@@ -336,6 +348,39 @@ function mapPlotInput(node: SyntaxNode, source: string): PlotInput {
     ...(argument ? { argumentRaw: source.slice(argument.from, argument.to), argumentSpan: argument } : {}),
     raw: source.slice(span.from, span.to)
   };
+}
+
+/**
+ * `of=<first> and <second>` (manual `fill between/of`): names may hold spaces,
+ * and are split at the first ` and ` outside braces; an outer `{…}` is removed.
+ */
+function readFillBetweenOf(options: OptionListAst): { first: PlotSourceText; second: PlotSourceText; span: Span } | undefined {
+  const entry = options.entries.filter((candidate) => candidate.kind === "kv" && candidate.key.trim().replace(/^\/tikz\/fill between\//u, "") === "of").at(-1);
+  if (entry?.kind !== "kv" || !entry.valueSpan) return undefined;
+  const raw = entry.valueRaw;
+  let depth = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const char = raw[i];
+    if (char === "{") depth += 1;
+    else if (char === "}") depth -= 1;
+    else if (depth === 0 && /\s/u.test(char ?? "") && /^\s+and\s+/u.test(raw.slice(i))) {
+      const match = /^\s+and\s+/u.exec(raw.slice(i));
+      const separator = match?.[0].length ?? 0;
+      const part = (from: number, to: number): PlotSourceText => {
+        let a = from; let b = to;
+        while (a < b && /\s/u.test(raw[a] ?? "")) a += 1;
+        while (b > a && /\s/u.test(raw[b - 1] ?? "")) b -= 1;
+        if (raw[a] === "{" && raw[b - 1] === "}") { a += 1; b -= 1; }
+        const base = entry.valueSpan?.from ?? 0;
+        return { raw: raw.slice(a, b).trim(), span: { from: base + a, to: base + b } };
+      };
+      const first = part(0, i);
+      const second = part(i + separator, raw.length);
+      if (first.raw.length === 0 || second.raw.length === 0) return undefined;
+      return { first, second, span: entry.span };
+    }
+  }
+  return undefined;
 }
 
 /**

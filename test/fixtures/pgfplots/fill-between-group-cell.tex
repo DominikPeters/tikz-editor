@@ -1,0 +1,14 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE) in the cells of a group plot (AD)
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=5cm, height=4cm]
+\nextgroupplot[title=Left]
+\addplot[blue, name path=top] coordinates {(0,2) (1,3) (2,2.5) (3,3.5)};
+\addplot[red, name path=bottom] coordinates {(0,0.5) (1.5,1) (3,0.2)};
+\addplot[blue!20] fill between[of=top and bottom];
+\nextgroupplot[title=Right]
+\addplot[black, name path=wave, domain=0:3, samples=13] {sin(deg(2*x))};
+\path[name path=zero] (axis cs:0,0) -- (axis cs:3,0);
+\addplot[green!20] fill between[of=wave and zero, split, every odd segment/.style={red!20}];
+\end{groupplot}
+\end{tikzpicture}

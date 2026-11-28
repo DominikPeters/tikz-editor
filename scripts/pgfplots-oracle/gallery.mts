@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { renderObservedPicture } from "./adapter.js";
+import { splitFixturePreamble } from "./fixtures.js";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const fixtures = join(root, "test", "fixtures", "pgfplots");
@@ -32,7 +33,8 @@ for (const name of names) {
   const picture = await renderObservedPicture(body);
   writeFileSync(join(out, `${name}-editor.svg`), picture.svg);
   run("rsvg-convert", ["-d", String(DPI), "-p", String(DPI), "-z", String(DPI / 72), "-b", "white", "-o", `${name}-editor.png`, `${name}-editor.svg`]);
-  writeFileSync(join(out, `${name}-tex.tex`), `\\documentclass[border=0pt]{standalone}\n\\usepackage{pgfplots}\n${body.includes("\\begin{groupplot}") ? "\\usepgfplotslibrary{groupplots}\n" : ""}\\pgfplotsset{compat=1.18}\n\\begin{document}\n${body.trim()}\n\\end{document}\n`);
+  const { preamble, texBody } = splitFixturePreamble(body);
+  writeFileSync(join(out, `${name}-tex.tex`), `\\documentclass[border=0pt]{standalone}\n\\usepackage{pgfplots}\n${body.includes("\\begin{groupplot}") ? "\\usepgfplotslibrary{groupplots}\n" : ""}${preamble ? `${preamble}\\n` : ""}\\pgfplotsset{compat=1.18}\n\\begin{document}\n${texBody.trim()}\n\\end{document}\n`);
   run("lualatex", ["-interaction=nonstopmode", "-halt-on-error", `${name}-tex.tex`]);
   run("mutool", ["draw", "-q", "-r", String(DPI), "-o", `${name}-tex.png`, `${name}-tex.pdf`]);
   run("convert", [`${name}-editor.png`, `${name}-tex.png`, "-bordercolor", "white", "-border", "10", "+append", "-background", "white", "-gravity", "north", "-splice", "0x30", "-pointsize", "24", "-annotate", "+0+2", `${name}: editor (left) | LuaLaTeX (right)`, `${name}.png`]);
