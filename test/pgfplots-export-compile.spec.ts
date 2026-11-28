@@ -12,7 +12,8 @@
 import { applyEditAction } from "../packages/core/src/edit/actions.js";
 import { CHART_KINDS } from "../packages/core/src/edit/pgfplots/chart-kinds.js";
 import { describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -361,18 +362,30 @@ function exportCase(entry: ExportCase) {
 
 type Compiled = { status: number | null; pages: number; size: [number, number] | null; log: string };
 
-function compile(text: string): Compiled {
+const run = promisify(execFile);
+
+/**
+ * Asynchronous, so the worker's event loop keeps running between compiles: with ~90 synchronous
+ * compiles in a row vitest's reporter RPC timed out and failed the run with every test passing.
+ */
+async function compile(text: string): Promise<Compiled> {
   const directory = mkdtempSync(join(tmpdir(), "pgfplots-export-"));
   try {
     writeFileSync(join(directory, "doc.tex"), text);
-    const result = spawnSync("lualatex", ["-interaction=batchmode", "-halt-on-error", "doc.tex"], { cwd: directory, encoding: "utf8", timeout: 60_000 });
+    let status: number | null = 0;
+    try {
+      await run("lualatex", ["-interaction=batchmode", "-halt-on-error", "doc.tex"], { cwd: directory, encoding: "utf8", timeout: 60_000 });
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      status = typeof code === "number" ? code : null;
+    }
     let log = "";
     try { log = readFileSync(join(directory, "doc.log"), "utf8"); } catch { /* no log */ }
-    if (result.status !== 0) return { status: result.status, pages: 0, size: null, log };
-    const info = spawnSync("pdfinfo", [join(directory, "doc.pdf")], { encoding: "utf8", timeout: 10_000 }).stdout ?? "";
+    if (status !== 0) return { status, pages: 0, size: null, log };
+    const info = (await run("pdfinfo", [join(directory, "doc.pdf")], { encoding: "utf8", timeout: 10_000 }).catch(() => ({ stdout: "" }))).stdout;
     const pages = Number(/^Pages:\s+(\d+)/mu.exec(info)?.[1] ?? 0);
     const size = /^Page size:\s+([\d.]+) x ([\d.]+) pts/mu.exec(info);
-    return { status: result.status, pages, size: size ? [Number(size[1]), Number(size[2])] : null, log };
+    return { status, pages, size: size ? [Number(size[1]), Number(size[2])] : null, log };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -392,16 +405,16 @@ describe("pgfplots standalone export: completeness", () => {
 });
 
 describe.skipIf(!runTex)("pgfplots standalone export: compiles with LuaLaTeX", () => {
-  it.each(CASES.map((entry) => [entry.name, entry] as const))("%s compiles to one page", (_name, entry) => {
+  it.each(CASES.map((entry) => [entry.name, entry] as const))("%s compiles to one page", async (_name, entry) => {
     const artifact = exportCase(entry);
-    const compiled = compile(artifact.text);
+    const compiled = await compile(artifact.text);
     if (compiled.status !== 0) {
       const error = compiled.log.split("\n").filter((line) => line.startsWith("!") || line.startsWith("l.")).slice(0, 6).join("\n");
       throw new Error(`lualatex exited ${compiled.status} on:\n${artifact.text}\n${error}`);
     }
     expect(compiled.pages).toBe(1);
     if (entry.comparePageSize) {
-      const original = compile(originalAsStandalone(entry.source));
+      const original = await compile(originalAsStandalone(entry.source));
       expect(original.status).toBe(0);
       expect(original.size).not.toBeNull();
       expect(compiled.size).not.toBeNull();
@@ -469,13 +482,13 @@ describe("pgfplots group plot on a Beamer slide: standalone export", () => {
 
 describe.skipIf(!runTex)("pgfplots group plot on a Beamer slide: compiles with LuaLaTeX", () => {
   it("the deck (with the library added) and the exported picture compile", async () => {
-    const deck = compile(GROUP_DECK.replace("\\pgfplotsset{compat=1.18}", "\\usepgfplotslibrary{groupplots}\n\\pgfplotsset{compat=1.18}"));
+    const deck = await compile(GROUP_DECK.replace("\\pgfplotsset{compat=1.18}", "\\usepgfplotslibrary{groupplots}\n\\pgfplotsset{compat=1.18}"));
     expect(deck.status, deck.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
     const rendered = await renderBeamerFrame(GROUP_DECK);
     const picture = rendered.layout.embeddedTikz[0];
     const documentLengths = picture?.documentLengths;
     const artifact = createStandaloneLatexExportArtifact({ source: GROUP_DECK, activeFigureId: "frame:0:tikzpicture:0", ...(documentLengths ? { documentLengths } : {}) });
-    const compiled = compile(artifact.text);
+    const compiled = await compile(artifact.text);
     expect(compiled.status, compiled.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
     const [width, height] = compiled.size ?? [0, 0];
     // As for the axis decks above: the standalone class sets the tick labels in 10pt roman, not beamer's 10.95pt sans.
@@ -485,8 +498,8 @@ describe.skipIf(!runTex)("pgfplots group plot on a Beamer slide: compiles with L
 });
 
 describe.skipIf(!runTex)("pgfplots in Beamer decks: compiles with LuaLaTeX", () => {
-  it.each(["d2-columns", "d4-block", "d7-only", "d8-madrid", "d9-169", "d12-pause-inside", "d13-overlay-matrix", "d14-overfull", "d15-inserted", "d16-madrid169-heights"])("deck %s compiles", (name) => {
-    const compiled = compile(beamerDeck(name));
+  it.each(["d2-columns", "d4-block", "d7-only", "d8-madrid", "d9-169", "d12-pause-inside", "d13-overlay-matrix", "d14-overfull", "d15-inserted", "d16-madrid169-heights"])("deck %s compiles", async (name) => {
+    const compiled = await compile(beamerDeck(name));
     expect(compiled.status, compiled.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
     expect(compiled.pages).toBeGreaterThan(0);
   }, 180_000);
@@ -496,7 +509,7 @@ describe.skipIf(!runTex)("pgfplots in Beamer decks: compiles with LuaLaTeX", () 
     const picture = rendered.layout.embeddedTikz[0];
     const documentLengths = picture?.documentLengths;
     const artifact = createStandaloneLatexExportArtifact({ source, activeFigureId: `frame:${frameIndex}:tikzpicture:0`, ...(documentLengths ? { documentLengths } : {}) });
-    const compiled = compile(artifact.text);
+    const compiled = await compile(artifact.text);
     expect(compiled.status).toBe(0);
     const [width, height] = compiled.size ?? [0, 0];
     // pdfinfo reports bp; the slide picture's box (checked against LuaLaTeX by
@@ -543,14 +556,14 @@ describe.skipIf(!runTex)("charts inserted on a slide: compile with LuaLaTeX", ()
   it.each(CHART_KINDS.map((kind) => [kind.id] as const))("a deck with an inserted %s chart compiles and fits the slide", async (id) => {
     const inserted = await insertOnSlide(INSERT_DECK, id);
     expect(inserted.kind).toBe("success");
-    const compiled = compile(inserted.newSource);
+    const compiled = await compile(inserted.newSource);
     expect(compiled.status, compiled.log.split("\n").filter((line) => line.startsWith("!")).join("\n")).toBe(0);
     expect(overfullFrame(compiled.log)).toBe(0);
   }, 180_000);
   it.each([["data", "bar"], ["function", "semilogy"], ["stacked-bar", "area"]] as const)("two charts (%s, %s) on one frame compile; an overflow comes with the warning", async (first, second) => {
     const once = await insertOnSlide(INSERT_DECK, first);
     const twice = await insertOnSlide(once.newSource, second);
-    const compiled = compile(twice.newSource);
+    const compiled = await compile(twice.newSource);
     expect(compiled.status).toBe(0);
     // TeX measured 9.2pt (data, bar), 0 (function, semilogy) and 1.7pt (stacked-bar, area) past the frame.
     if (overfullFrame(compiled.log) > 0) expect(twice.kind).toBe("partial");
