@@ -60,6 +60,13 @@ The refresh command is the only way fixtures change. The spec fails with
 \pagestyle{empty}
 ```
 
+Library lines before the picture (`\usepgfplotslibrary{fillbetween}`,
+`\usetikzlibrary{…}`, one per line, with blank and comment lines among
+them) are preamble lines: `refresh` moves them into the preamble of a batch
+of their own (a library loaded inside the harness' per-case group is lost
+after the first case), the editor reads the body as written. The noise-floor,
+disturbance and timing commands skip such fixtures.
+
 `refresh` also writes `artifacts/pgfplots-oracle/standalone-example.tex`, an
 uninstrumented compilable document for the first fixture. Fixtures are written
 by us; never copy manual examples (they carry the GPL header).
@@ -137,6 +144,11 @@ and assigns glyphs to *text boxes* by their baseline probes only (origin
 and advance end): text boxes are tight, so the 0.6 em ink probe left
 x-height glyphs of a short box (a legend entry with `text depth`) to the
 enclosing box. Node quads keep the three probes.
+
+Layered axes (`set layers`, or a fill between plot, behaviour AE3): LuaTeX
+sees the axis' own box empty (zero size at the lower-left of its bounding
+box) and every text box one level higher (tick labels at nesting 0, legend
+entries at 1); the adapter follows (`AxisEvaluation.layered`).
 
 Harness version 4 (2026-11-27, merged with version 3's legend probe): the
 tick probe runs from the tick label node (`execute at begin node`) instead
@@ -241,6 +253,7 @@ come out as designed:
 | legend 2 pt low (fixtures with a legend) | yes/yes | yes/yes |
 | legend entry 1 pt right (fixtures with legend entries) | yes/yes | yes/yes |
 | swapped fill colour | no/yes | no/yes |
+| fill painted after the plots (fills under the clip moved after the last clipped stroke) | no/yes | no/yes |
 | tick label string changed | yes/yes | yes/yes |
 | axis box 0.05 pt wider | yes/yes | yes/yes |
 
