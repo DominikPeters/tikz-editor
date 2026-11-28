@@ -426,7 +426,8 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
   const scopeResizeSourceIds = useMemo(() => {
     const sourceIds = new Set<string>();
     for (const sourceId of selectedElementIds) {
-      if (!movableScopeSourceIds.has(sourceId)) {
+      // A group plot is resized by its cells (behaviour AD): no frame of its own.
+      if (!movableScopeSourceIds.has(sourceId) || /^group:\d+$/u.test(sourceId)) {
         continue;
       }
       const resolvedTarget = snapshot.parseResult
