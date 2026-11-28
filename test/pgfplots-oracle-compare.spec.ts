@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderObservedPicture, type AdaptedPicture } from "../scripts/pgfplots-oracle/adapter.js";
 import { compareTier1, compareTier2, type CompareResult } from "../scripts/pgfplots-oracle/compare.js";
-import { parsePgfplotsOracle } from "../scripts/pgfplots-oracle/schema.js";
+import { parsePgfplotsOracle, type Tier2 } from "../scripts/pgfplots-oracle/schema.js";
 
 const dir = join(__dirname, "fixtures", "pgfplots");
 const names = readdirSync(dir).filter((f) => f.endsWith(".tex")).map((f) => f.slice(0, -4)).sort();
@@ -69,6 +69,22 @@ const KNOWN: Record<string, { tier1?: Record<string, string>; tier2?: Record<str
 };
 
 type Row = { name: string; tier1: CompareResult; tier2: CompareResult; picture: AdaptedPicture };
+
+/**
+ * Behaviour AE3: the paint order of a layered axis as a discrete signature:
+ * fills under the clip, lines under the clip, unclipped paths (grid, ticks,
+ * box, marks, legend) and text, consecutive repeats merged. The geometric
+ * comparison checks order only where matched items overlap; this checks it
+ * everywhere, exactly.
+ */
+function paintOrder(tier2: Tier2): string[] {
+  const out: string[] = [];
+  for (const p of tier2.primitives) {
+    const kind = p.type === "glyphs" ? "text" : p.type === "path" ? (p.operation === "clip" ? null : p.clipDepth > 0 ? (p.operation === "fill" ? "fill" : "line") : "axis") : null;
+    if (kind && out[out.length - 1] !== kind) out.push(kind);
+  }
+  return out;
+}
 const rows: Row[] = [];
 
 function codes(result: CompareResult): string[] {
@@ -90,6 +106,12 @@ describe("pgfplots: editor vs LuaLaTeX oracle", () => {
     expect(codes(tier1), JSON.stringify(tier1.findings.slice(0, 5), null, 1)).toEqual(Object.keys(known.tier1 ?? {}).sort());
     expect(codes(tier2), JSON.stringify(tier2.findings.slice(0, 5), null, 1)).toEqual(Object.keys(known.tier2 ?? {}).sort());
     expect(picture.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  }, 60_000);
+
+  it.each(names.filter((name) => name.startsWith("fill-between-")))("%s: paint order (AE3)", async (name) => {
+    const oracle = parsePgfplotsOracle(JSON.parse(readFileSync(join(dir, `${name}.oracle.json`), "utf8")));
+    const picture = await renderObservedPicture(readFileSync(join(dir, `${name}.tex`), "utf8"));
+    expect(paintOrder(picture.tier2)).toEqual(paintOrder(oracle.tier2));
   }, 60_000);
 
   it("writes the result table to artifacts/pgfplots-oracle/compare.tsv", () => {

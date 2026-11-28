@@ -131,6 +131,69 @@ export const o: Array<[string, string]> = [
   ["every-axis-plot", ax(`${LIM},every axis plot/.append style={thick}`, `${A}\n${B}\n\\addplot[orange,draw=black] fill between[of=A and B];`)],
 ];
 
+const X1 = "\\addplot[blue,name path=A] coordinates {(0,0) (1,3) (2,0) (3,3) (4,0)};";
+/** Discovery: split pairing, style order details. */
+export const d: Array<[string, string]> = [
+  ["split-desc", ax(LIM, `${X1}\n\\addplot[red,name path=B] coordinates {(4,1.5) (0,1.5)};\n\\addplot[orange] fill between[of=A and B,split,every segment no 1/.style={green}];`)],
+  ["split-rev-false", ax(LIM, `${X1}\n\\addplot[red,name path=B] coordinates {(0,1.5) (4,1.5)};\n\\addplot[orange] fill between[of=A and B,split,reverse=false,every segment no 1/.style={green}];`)],
+  ["split-b-first", ax(LIM, `${X1}\n\\addplot[red,name path=B] coordinates {(0,1.5) (4,1.5)};\n\\addplot[orange] fill between[of=B and A,split,every segment no 1/.style={green}];`)],
+  ["seg-style-cycle", ax(LIM, "\\addplot+[name path=A] coordinates {(0,0) (4,3)};\n\\addplot+[name path=B] coordinates {(0,3) (4,0)};\n\\addplot fill between[of=A and B,split,every segment/.style={green},every segment no 1/.style={red}];")],
+  ["post", ax(`${LIM},every axis plot post/.append style={draw=black,thick}`, `${A}\n${B}\n\\addplot[orange] fill between[of=A and B];`)],
+  ["every-fb-plot", ax(`${LIM},every fill between plot/.append style={draw=green}`, `${A}\n${B}\n\\addplot[orange] fill between[of=A and B];`)],
+  ["plot-no", ax(`${LIM},every axis plot no 2/.style={draw=green}`, `${A}\n${B}\n\\addplot[orange] fill between[of=A and B];`)],
+  ["split-shared-start", ax(LIM, "\\addplot[blue,name path=A] coordinates {(0,0) (2,3) (4,1)};\n\\addplot[red,name path=B] coordinates {(0,0) (2,1) (4,3)};\n\\addplot[orange] fill between[of=A and B,split,every segment no 1/.style={green},every segment no 2/.style={blue}];")],
+  ["vertical-b", ax("xmin=-5,xmax=5,ymin=-5,ymax=5,width=6cm,height=5cm", "\\addplot[blue,name path=A,domain=-5:5,samples=11] {x};\n\\draw[name path=B] (axis cs:0,-5) -- (axis cs:0,5);\n\\addplot[gray] fill between[of=A and B];")],
+  ["vertical-b-split", ax("xmin=-5,xmax=5,ymin=-5,ymax=5,width=6cm,height=5cm", "\\addplot[blue,name path=A,domain=-5:5,samples=11] {x};\n\\draw[name path=B] (axis cs:0,-5) -- (axis cs:0,5);\n\\addplot[gray] fill between[of=A and B,split,every segment no 1/.style={green}];")],
+  ["split-jump", ax(LIM, "\\addplot[blue,name path=A,unbounded coords=jump] coordinates {(0,0) (1,3) (1.5,nan) (2,0) (3,3) (4,0)};\n\\addplot[red,name path=B] coordinates {(0,1.5) (4,1.5)};\n\\addplot[orange] fill between[of=A and B,split,every odd segment/.style={green}];")],
+  ["softclip-rect-out", ax(LIM, `${A}\n${B}\n\\addplot[orange] fill between[of=A and B,soft clip={(axis cs:1.5,0.2) rectangle (axis cs:3.2,2.4)},split];`)],
+  ["softclip-clip-hole", ax(LIM, "\\addplot[blue,name path=A] coordinates {(0,1) (1,3.5) (2,1) (3,3.5) (4,1)};\n\\addplot[red,name path=B] coordinates {(0,0) (4,0)};\n\\addplot[orange] fill between[of=A and B,soft clip={(axis cs:0.5,-1) rectangle (axis cs:3.5,3)}];")],
+];
+
+const L2 = "xmin=-1,xmax=5,ymin=-2,ymax=6,width=7cm,height=5.5cm";
+const P = "\\addplot+[name path=P] coordinates {(-1,1) (0.5,3) (2,2.2) (3.5,4.5) (5,3)};";
+const Q = "\\addplot+[name path=Q] coordinates {(-1,0) (1,1.2) (2.5,-0.5) (5,1)};";
+const W = "\\addplot[teal,name path=W,domain=-1:5,samples=13] {2+2*sin(deg(x))};";
+const V = "\\addplot[violet,name path=V,domain=-1:5,samples=3] {0.5*x+0.5};";
+/** Fresh validation (new values and combinations of every rule). */
+export const b: Array<[string, string]> = [
+  ["expr-opacity", ax(L2, `${W}\n${V}\n\\addplot[green!50!black,fill opacity=0.5] fill between[of=W and V];`)],
+  ["table-down", ax(L2, "\\addplot[blue,name path=T] table {\nx y\n-1 2\n1 4\n3 1.5\n5 3\n};\n\\path[name path=base] (axis cs:-1,-0.5) -- (axis cs:5,-0.5);\n\\addplot[blue!20] fill between[of=T and base];")],
+  ["cycle-index", ax(L2, `${P}\n${Q}\n\\addplot fill between[of=P and Q];\n\\addplot+ coordinates {(-1,5) (5,5.5)};`)],
+  ["desc-first", ax(L2, "\\addplot[blue,name path=P] coordinates {(5,3) (2,2) (-1,1)};\n\\addplot[red,name path=Q] coordinates {(-1,0) (5,1)};\n\\addplot[orange] fill between[of=P and Q];")],
+  ["both-desc", ax(L2, "\\addplot[blue,name path=P] coordinates {(5,3) (2,4) (-1,1)};\n\\addplot[red,name path=Q] coordinates {(5,1) (3,0) (-1,0)};\n\\addplot[orange] fill between[of=P and Q];")],
+  ["rev-true-asc", ax(L2, `${P}\n${Q}\n\\addplot[gray!60] fill between[of=Q and P,reverse=true];`)],
+  ["smooth-both", ax(L2, "\\addplot[blue,smooth,name path=P] coordinates {(-1,2) (1,4) (3,3) (5,5)};\n\\addplot[red,smooth,name path=Q] coordinates {(-1,0) (2,1) (5,0)};\n\\addplot[cyan!30] fill between[of=P and Q];")],
+  ["split-two", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,0) (1,4) (3,0) (5,3)};\n\\addplot[red,name path=Q] coordinates {(-1,2) (5,2.5)};\n\\addplot[orange] fill between[of=P and Q,split,every odd segment/.style={draw=black},every segment no 0/.style={fill=red}];")],
+  ["split-smooth-line", ax(L2, `${W}\n\\addplot[red,name path=H] coordinates {(-1,2.5) (5,1.5)};\n\\addplot[orange!60] fill between[of=W and H,split,every even segment/.style={green!60}];`)],
+  ["split-desc-b", ax(L2, `${W}\n\\addplot[red,name path=H] coordinates {(5,1.5) (-1,2.5)};\n\\addplot[orange!60] fill between[of=W and H,split,every segment no 1/.style={blue!40}];`)],
+  ["softclip-split", ax(L2, `${W}\n\\addplot[red,name path=H] coordinates {(-1,2.5) (5,1.5)};\n\\addplot[gray] fill between[of=W and H,split,soft clip={domain=0:4.5},every odd segment/.style={yellow}];`)],
+  ["softclip-rect-smooth", ax(L2, "\\addplot[blue,smooth,name path=P] coordinates {(-1,2) (1,5) (3,3) (5,5)};\n\\addplot[red,name path=Q] coordinates {(-1,0) (5,0)};\n\\addplot[orange] fill between[of=P and Q,soft clip={(axis cs:0,-1) rectangle (axis cs:4,4.2)}];")],
+  ["softclip-first-y", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,soft clip first={domain y=2:4}];`)],
+  ["legend-entries", ax(`${L2},legend entries={P,Q,F},legend pos=north west`, `${P}\n${Q}\n\\addplot[pink,draw=red] fill between[of=P and Q];`)],
+  ["aot-rich", ax(`${L2},axis on top,grid=both,minor tick num=1,xlabel=a,title=t,legend pos=south east`, `${P}\n\\addlegendentry{p}\n${Q}\n\\addplot[yellow] fill between[of=P and Q];\n\\addlegendentry{f}\n\\node at (axis cs:2,5) {n};`)],
+  ["setlayers-aot-nofill", ax(`${L2},set layers,axis on top,grid=major,xlabel=a,title=t,legend pos=south east`, `${P}\n\\addlegendentry{p}\n\\node at (axis cs:2,5) {n};`)],
+  ["setlayers-nofill", ax(`${L2},set layers,grid=major,xlabel=a,legend pos=south east`, `${P}\n\\addlegendentry{p}\n\\node at (axis cs:2,5) {n};`)],
+  ["setlayers-fill", ax(`${L2},set layers,grid=minor,minor tick num=1,ylabel=b`, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q];`)],
+  ["setlayers-aot-fill", ax(`${L2},set layers,axis on top,grid=major,xlabel=a,legend pos=south east`, `${P}\n\\addlegendentry{p}\n${Q}\n\\addplot[orange] fill between[of=P and Q];`)],
+  ["logx", "\\begin{tikzpicture}\n\\begin{semilogxaxis}[width=7cm,height=5.5cm]\n\\addplot[blue,name path=P] coordinates {(1,2) (10,4) (100,3)};\n\\addplot[red,name path=Q] coordinates {(1,1) (100,0)};\n\\addplot[orange] fill between[of=P and Q,soft clip={domain=3:50}];\n\\end{semilogxaxis}\n\\end{tikzpicture}"],
+  ["clipfalse", ax(`${L2},clip=false`, "\\addplot[blue,name path=P] coordinates {(-1,1) (2,7) (5,3)};\n\\path[name path=Q] (axis cs:-1.5,-3) -- (axis cs:5.5,-3);\n\\addplot[orange,draw=black] fill between[of=P and Q];")],
+  ["forget-legend", ax(`${L2},legend pos=north west`, `${P}\n\\addlegendentry{p}\n${Q}\n\\addlegendentry{q}\n\\addplot[orange,forget plot] fill between[of=P and Q];\n\\addplot+ coordinates {(-1,5) (5,5.5)};\n\\addlegendentry{r}`)],
+  ["xshift-fill", ax(`${L2},xshift=1cm`, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q];`)],
+  ["xshift-nofill", ax(`${L2},xshift=1cm`, `${P}\n${Q}`)],
+  ["a-starts-on-b", ax(L2, "\\addplot[blue,name path=P] coordinates {(0,1) (2,4) (4,0)};\n\\addplot[red,name path=Q] coordinates {(-1,1) (5,1)};\n\\addplot[orange] fill between[of=P and Q,split,every segment no 1/.style={green}];")],
+  ["seg-even-cycle", ax(L2, "\\addplot+[name path=P] coordinates {(-1,0) (2,4) (5,0)};\n\\addplot+[name path=Q] coordinates {(-1,2) (5,2)};\n\\addplot fill between[of=P and Q,split,every even segment/.style={fill=yellow}];")],
+  ["nosplit-last", ax(L2, `${P}\n${Q}\n\\addplot[orange] fill between[of=P and Q,every last segment/.style={draw=blue,thick}];`)],
+  ["draw-smooth-tikz", ax(L2, `${P}\n\\draw[name path=S] plot[smooth] coordinates {(-1,-1) (2,0) (5,-1.5)};\n\\addplot[orange] fill between[of=P and S];`)],
+  ["fills-between-plots", ax(L2, `${P}\n\\addplot[gray,name path=Z] coordinates {(-1,-1) (5,-1)};\n\\addplot[orange] fill between[of=P and Z];\n${Q}\n\\addplot[green] fill between[of=Q and Z];`)],
+  ["shared-end-split", ax(L2, "\\addplot[blue,name path=P] coordinates {(-1,0) (2,4) (5,0)};\n\\addplot[red,name path=Q] coordinates {(-1,3) (2,1) (5,0)};\n\\addplot[orange] fill between[of=P and Q,split,every segment no 1/.style={green}];")],
+  ["innermoveto-keep-jump", ax(L2, "\\addplot[blue,name path=P,unbounded coords=jump] coordinates {(-1,2) (1,3) (2,inf) (3,4) (5,3)};\n\\path[name path=Q] (axis cs:-1,0) -- (axis cs:5,0);\n\\addplot[orange] fill between[of=P and Q,inner moveto=keep];")],
+];
+
+/** Probe: does `lua backend` change the soft clip and split points? */
+export const l: Array<[string, string]> = [
+  ...s.filter(([id]) => id === "softclip-smooth" || id === "split-smooth").flatMap(([id, body]) => [[id, body], [`${id}-nolua`, body.replace("\\begin{axis}[", "\\begin{axis}[lua backend=false,")]] as Array<[string, string]>),
+];
+
 const SET = process.env.E28_SET ?? "a";
-const SETS: Record<string, Array<[string, string]>> = { a, s, o };
+const SETS: Record<string, Array<[string, string]>> = { a, s, o, d, b, l };
 export const CASES: Array<{ id: string; body: string }> = (SETS[SET] ?? []).map(([id, body]) => ({ id: `${SET}-${id}`, body }));

@@ -1,0 +1,12 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5.5cm,axis on top,grid=both,minor tick num=1,xlabel=$t$,legend pos=south east]
+\addplot+[name path=A] coordinates {(0,1) (1,2.5) (2,2) (3,3)};
+\addlegendentry{A}
+\addplot+[name path=B] coordinates {(0,0) (1.5,0.8) (3,0.2)};
+\addlegendentry{B}
+\addplot[blue!30] fill between[of=A and B];
+\addlegendentry{F}
+\end{axis}
+\end{tikzpicture}

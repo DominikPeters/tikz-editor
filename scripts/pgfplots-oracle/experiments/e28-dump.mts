@@ -14,7 +14,7 @@ for (const r of res) {
   const toData = inPt ? null : dataOf(r.axis);
   console.log(`== ${r.id}`);
   for (const p of r.tier2.primitives) {
-    if (p.type !== "path" || p.operation !== "fill") continue;
+    if (p.type !== "path" || (p.operation !== "fill" && !(process.env.STROKES && p.operation === "stroke" && (p.lineWidth ?? 0) > 0.3))) continue;
     const parts = p.segments.map((s) => {
       if (s.op === "Z") return "Z";
       const f = (x: number, y: number) => { const [u, v] = toData ? toData(x, y) : [x, y]; return `${u.toFixed(5)},${v.toFixed(5)}`; };

@@ -11,10 +11,11 @@ import { runExperiment } from "./lib.js";
 
 const modulePath = process.argv[2];
 if (!modulePath) throw new Error("usage: check-cases.mts <module> [id-prefix]");
-const mod = (await import(modulePath)) as { CASES: Array<{ id: string; body: string }>; NAME: string };
+const mod = (await import(modulePath)) as { CASES: Array<{ id: string; body: string }>; NAME: string; PREAMBLE?: string };
 const only = process.argv[3];
 const cases = mod.CASES.filter((c) => !only || c.id.startsWith(only));
-const results = runExperiment(mod.NAME, cases, { quiet: true });
+// A module's `PREAMBLE` (e.g. a pgfplots library) goes into the TeX preamble; the editor needs none.
+const results = runExperiment(mod.NAME, cases, { quiet: true, ...(mod.PREAMBLE ? { extraPreamble: mod.PREAMBLE } : {}) });
 let worstLayout = 0; let worstPath = 0; let worstGlyph = 0; let failing = 0;
 for (const r of results) {
   const body = cases.find((c) => c.id === r.id)?.body ?? "";

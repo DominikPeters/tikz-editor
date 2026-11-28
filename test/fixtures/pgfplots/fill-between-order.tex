@@ -1,0 +1,11 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5.5cm,grid=major,xlabel=$x$,ylabel=$y$,title=Order]
+\draw[green!50!black] (axis cs:0,3.5) -- (axis cs:4,3.5);
+\addplot+[name path=A] coordinates {(0,1) (1,2.5) (2,2) (3,3) (4,2.2)};
+\addplot+[name path=B] coordinates {(0,0) (2,0.8) (4,0.2)};
+\addplot[yellow!70!orange] fill between[of=A and B];
+\node[fill=white] at (axis cs:2,1.4) {in};
+\end{axis}
+\end{tikzpicture}

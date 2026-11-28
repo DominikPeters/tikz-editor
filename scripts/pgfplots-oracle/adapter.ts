@@ -60,10 +60,16 @@ export async function renderObservedSource(source: string, options: Omit<RenderT
   const tier1: Tier1 = { boundingBox: bbox, axes: axes.map((axis, index) => adaptAxis(axis, index, texts)) };
   // Each axis is typeset as a box of its own (LuaTeX sees it at nesting 0), spanning its bounding box (F1),
   // in the axis frame (a picture transformation acts on it as a canvas transformation, behaviour Z1).
+  // With layered graphics (`set layers`, or a fill between plot: behaviour AE3) the axis' box is empty and
+  // its texts sit one level higher, in the layer boxes (measured on the fill-between fixtures).
+  const layered = axes.length > 0 && axes.every((axis) => axis.layered);
+  const lift = layered ? 1 : 0;
   const axisBoxes = axes.map((axis): TextBox => {
     const m = axis.frameTransform;
     const o = applyMatrix(m, { x: axis.layout.bbox.minX, y: axis.layout.bbox.minY } as never);
-    return { type: "textbox", tag: 0, nesting: 0, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width: axis.layout.bbox.maxX - axis.layout.bbox.minX, height: axis.layout.bbox.maxY - axis.layout.bbox.minY, depth: 0, glyphs: [], text: "" };
+    const width = axis.layered ? 0 : axis.layout.bbox.maxX - axis.layout.bbox.minX;
+    const height = axis.layered ? 0 : axis.layout.bbox.maxY - axis.layout.bbox.minY;
+    return { type: "textbox", tag: 0, nesting: 0, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width, height, depth: 0, glyphs: [], text: "" };
   });
   // Legends: the entry nodes are typeset inside the matrix node's text box (nesting 2), with the
   // box height/depth TikZ gives them (`text depth=0.15em`); the matrix box itself is a nesting-1 box.
@@ -74,16 +80,16 @@ export async function renderObservedSource(source: string, options: Omit<RenderT
       const tb = record.textBox;
       const m = axis.frameTransform;
       const o = applyMatrix(m, { x: tb.origin.x, y: tb.origin.y } as never);
-      legendBoxes.push({ type: "textbox", tag: 0, nesting: 1, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width: tb.width, height: tb.height, depth: tb.depth, glyphs: [], text: "" });
+      legendBoxes.push({ type: "textbox", tag: 0, nesting: 1 - lift, origin: { x: o.x, y: o.y }, xAxis: { x: m.a, y: m.b }, yAxis: { x: m.c, y: m.d }, width: tb.width, height: tb.height, depth: tb.depth, glyphs: [], text: "" });
     }
     if (record.role === "legend-entry" && record.probe) {
       const probe = record.probe;
       const origin = canvasPoint(axis, probe.textOrigin);
       const text = texts.find((t) => Math.hypot(t.origin.x - origin.x, t.origin.y - origin.y) < 1e-6);
-      if (text) boxOverrides.set(text.element, { nesting: 2, height: probe.textHeight, depth: probe.textDepth });
+      if (text) boxOverrides.set(text.element, { nesting: 2 - lift, height: probe.textHeight, depth: probe.textDepth });
     }
   }
-  const tier2 = adaptTier2(scene.elements, bbox, textByElement, axisBoxes, axes.flatMap((axis) => (axis.clip ? [axis.clip] : [])), legendBoxes, boxOverrides);
+  const tier2 = adaptTier2(scene.elements, bbox, textByElement, axisBoxes, axes.flatMap((axis) => (axis.clip ? [axis.clip] : [])), legendBoxes, boxOverrides, 1 - lift);
   return { tier1, tier2, diagnostics: result.semantic.diagnostics, svg: result.svg.svg, axes };
 }
 
@@ -436,7 +442,7 @@ function strokeAttributes(style: ResolvedStyle): Pick<PathPrimitive, "lineWidth"
   };
 }
 
-function adaptTier2(elements: readonly SceneElement[], bbox: Box, texts: Map<SceneElement, TextGeometry>, axisBoxes: readonly TextBox[], axisClips: readonly SceneClipPath[], extraBoxes: readonly TextBox[] = [], boxOverrides: ReadonlyMap<SceneElement, { nesting: number; height: number; depth: number }> = new Map()): Tier2 {
+function adaptTier2(elements: readonly SceneElement[], bbox: Box, texts: Map<SceneElement, TextGeometry>, axisBoxes: readonly TextBox[], axisClips: readonly SceneClipPath[], extraBoxes: readonly TextBox[] = [], boxOverrides: ReadonlyMap<SceneElement, { nesting: number; height: number; depth: number }> = new Map(), textNesting = 1): Tier2 {
   const primitives: Tier2Primitive[] = [];
   // Each axis is typeset as a box of its own (LuaTeX sees it at nesting 0), spanning its bounding box (F1).
   const textBoxes: TextBox[] = axisBoxes.map((box, index): TextBox => ({ ...box, tag: index + 1 }));
@@ -517,7 +523,7 @@ function adaptTier2(elements: readonly SceneElement[], bbox: Box, texts: Map<Sce
       }
       const override = boxOverrides.get(element);
       textBoxes.push({
-        type: "textbox", tag: textBoxes.length + 1, nesting: override?.nesting ?? 1, origin: geometry.origin, xAxis: geometry.xAxis, yAxis: geometry.yAxis,
+        type: "textbox", tag: textBoxes.length + 1, nesting: override?.nesting ?? textNesting, origin: geometry.origin, xAxis: geometry.xAxis, yAxis: geometry.yAxis,
         width: geometry.width, height: override?.height ?? geometry.height, depth: override?.depth ?? geometry.depth, glyphs: [], text: geometry.text
       });
     }

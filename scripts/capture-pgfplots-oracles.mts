@@ -49,9 +49,15 @@ function runCases(cases: BatchCase[], engine: OracleEngine, options: Options, la
 function refresh(options: Options): void {
   const fixtures = listFixtures(FIXTURE_DIR, options.only);
   if (fixtures.length === 0) throw new Error("No fixtures selected.");
-  const report = runCases(fixtures.map((f) => ({ id: f.name, body: f.body, variant: FULL_VARIANT })), "lualatex", options, "refresh");
+  // Fixtures with library lines run in batches of their own, those lines in the preamble.
+  const results = new Map<string, CaseResult>();
+  for (const preamble of [...new Set(fixtures.map((f) => f.preamble))]) {
+    const group = fixtures.filter((f) => f.preamble === preamble);
+    const report = runCases(group.map((f) => ({ id: f.name, body: f.texBody, variant: FULL_VARIANT })), "lualatex", options, preamble === "" ? "refresh" : "refresh-libraries", preamble);
+    for (const [name, result] of report.results) results.set(name, result);
+  }
   for (const fixture of fixtures) {
-    const result = report.results.get(fixture.name);
+    const result = results.get(fixture.name);
     if (!result) throw new Error(`No result for ${fixture.name}`);
     const oracle = parsePgfplotsOracle(JSON.parse(JSON.stringify(oracleFromResult(fixture, result))));
     const path = join(FIXTURE_DIR, `${fixture.name}.oracle.json`);
@@ -94,7 +100,8 @@ function variantName(variant: CaseVariant): string {
  * compile (no oracle macros at all) anchors the bare variant.
  */
 function disturbance(options: Options): void {
-  const fixtures = listFixtures(FIXTURE_DIR, options.only);
+  // Fixtures with preamble lines (libraries) are refreshed in batches of their own only.
+  const fixtures = listFixtures(FIXTURE_DIR, options.only).filter((f) => f.preamble === "");
   const variants: CaseVariant[] = [
     BARE_VARIANT,
     { probes: [], textboxTrace: true },
@@ -222,7 +229,8 @@ function spawnOut(command: string, args: string[]): string {
  * typeset with the same TFM metrics: pure arithmetic/driver noise).
  */
 function noiseFloor(options: Options): void {
-  const fixtures = listFixtures(FIXTURE_DIR, options.only);
+  // Fixtures with preamble lines (libraries) are refreshed in batches of their own only.
+  const fixtures = listFixtures(FIXTURE_DIR, options.only).filter((f) => f.preamble === "");
   const variant: CaseVariant = { probes: PROBE_KINDS, textboxTrace: false };
   const cases = fixtures.map((f) => ({ id: f.name, body: f.body, variant }));
   const loose = { ...DEFAULT_TOLERANCES, layoutPt: Infinity, curvePt: Infinity, glyphPt: Infinity, strokePt: Infinity, tickRelative: Infinity, colour: Infinity };
@@ -254,7 +262,8 @@ function round(record: Record<string, number>): Record<string, number> {
 }
 
 function timing(options: Options): void {
-  const fixtures = listFixtures(FIXTURE_DIR, options.only);
+  // Fixtures with preamble lines (libraries) are refreshed in batches of their own only.
+  const fixtures = listFixtures(FIXTURE_DIR, options.only).filter((f) => f.preamble === "");
   // Ten distinct cases: fixture copies whose sources differ (by a comment) to defeat the cache.
   const ten: BatchCase[] = Array.from({ length: 10 }, (_, i) => {
     const f = fixtures[i % fixtures.length];

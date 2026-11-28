@@ -1,0 +1,11 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,set layers,grid=major,ylabel=$v$]
+\addplot+[name path=A,smooth] coordinates {(0,2) (1,3) (2,2.5) (3,3.5)};
+\addplot+[name path=B] coordinates {(0,1) (3,1.5)};
+\addplot[green!30] fill between[of=A and B,split];
+\path[name path=zero] (axis cs:0,0.5) -- (axis cs:3,0.5);
+\addplot[gray!30] fill between[of=B and zero];
+\end{axis}
+\end{tikzpicture}

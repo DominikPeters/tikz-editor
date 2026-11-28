@@ -11,7 +11,30 @@ export const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)
 export const FIXTURE_DIR = join(REPO_ROOT, "test", "fixtures", "pgfplots");
 export const ARTIFACT_DIR = join(REPO_ROOT, "artifacts", "pgfplots-oracle");
 
-export interface Fixture { name: string; path: string; body: string; sha256: string }
+/**
+ * A fixture is one tikzpicture; library lines before it (`\usepgfplotslibrary{…}`,
+ * `\usetikzlibrary{…}`) are preamble lines: the harness moves them to the TeX
+ * preamble (they do not work inside the harness' per-case groups), the editor
+ * reads them where they are. `texBody` is the body without them.
+ */
+export interface Fixture { name: string; path: string; body: string; sha256: string; preamble: string; texBody: string }
+
+const LIBRARY_LINE = /^\\use(?:pgfplots|tikz)library\{[^{}]*\}\s*(?:%.*)?$/u;
+
+/** Splits the leading library lines off a fixture body. */
+export function splitFixturePreamble(body: string): { preamble: string; texBody: string } {
+  const lines = body.split("\n");
+  const preamble: string[] = [];
+  let index = 0;
+  for (; index < lines.length; index += 1) {
+    const line = (lines[index] ?? "").trim();
+    if (LIBRARY_LINE.test(line)) { preamble.push(line); continue; }
+    if (line === "" || line.startsWith("%")) continue;
+    break;
+  }
+  const texBody = lines.filter((line, i) => i >= index || !LIBRARY_LINE.test(line.trim())).join("\n");
+  return { preamble: preamble.join("\n"), texBody };
+}
 
 export function listFixtures(dir = FIXTURE_DIR, only?: readonly string[]): Fixture[] {
   return readdirSync(dir)
@@ -22,7 +45,7 @@ export function listFixtures(dir = FIXTURE_DIR, only?: readonly string[]): Fixtu
     .map((name) => {
       const path = join(dir, `${name}.tex`);
       const body = readFileSync(path, "utf8");
-      return { name, path, body, sha256: createHash("sha256").update(body).digest("hex") };
+      return { name, path, body, sha256: createHash("sha256").update(body).digest("hex"), ...splitFixturePreamble(body) };
     });
 }
 

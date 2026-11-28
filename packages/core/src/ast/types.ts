@@ -858,9 +858,27 @@ export type PlotInput =
   | PlotExpressionInput
   | PlotParametricInput
   | PlotTableInput
+  | PlotFillBetweenInput
   | PlotOtherInput;
 
 export type PlotInputKind = PlotInput["kind"];
+
+/**
+ * `fill between [of=A and B, split, soft clip=…, every segment no 1/.style=…]`
+ * (the `fillbetween` library; behaviour AE). The option list keeps every key
+ * with its spans; `of` is split into the two path names.
+ */
+export type PlotFillBetweenInput = {
+  kind: "fillBetween";
+  span: Span;
+  /** `fill between`. */
+  nameSpan: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** The names in `of=<first> and <second>`, trimmed, with their spans; absent when `of` is missing or has no ` and `. */
+  of?: { first: PlotSourceText; second: PlotSourceText; span: Span };
+  raw: string;
+};
 
 /** `coordinates {(x,y) (x,y) +- (ex,ey) [meta] …}`. */
 export type PlotCoordinatesInput = {

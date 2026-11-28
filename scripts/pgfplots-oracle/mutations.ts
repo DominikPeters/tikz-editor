@@ -251,6 +251,22 @@ export const MUTATIONS: Mutation[] = [
     },
   },
   {
+    // A fill between region (or any fill under the clip) painted after the plot lines instead of before them (behaviour AE3).
+    name: "fill painted after the plots",
+    expected: { tier1: false, tier2: true },
+    apply(copy) {
+      const prims = copy.tier2.primitives;
+      const isPlot = (p: (typeof prims)[number]) => p.type === "path" && p.operation === "stroke" && p.clipDepth > 0;
+      const lastPlot = prims.reduce((last, p, i) => (isPlot(p) ? i : last), -1);
+      const fills = prims.filter((p, i): p is PathPrimitive => p.type === "path" && p.operation === "fill" && p.clipDepth > 0 && i < lastPlot);
+      if (fills.length === 0) return false;
+      const rest = prims.filter((p) => !fills.includes(p as PathPrimitive));
+      const at = rest.indexOf(prims[lastPlot] as (typeof prims)[number]) + 1;
+      copy.tier2.primitives = [...rest.slice(0, at), ...fills, ...rest.slice(at)].map((p, order) => ({ ...p, order }));
+      return true;
+    },
+  },
+  {
     name: "tick label string changed",
     expected: { tier1: true, tier2: true },
     apply(copy) {

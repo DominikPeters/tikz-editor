@@ -144,6 +144,8 @@ export type AxisModel = {
   titleShift: number;
   clip: boolean;
   axisOnTop: boolean;
+  /** `set layers` (manual layers.tex): layered graphics with the standard layer list (behaviour AE3). */
+  setLayers: boolean;
   at?: string;
   anchor: string;
   name?: string;
@@ -560,6 +562,13 @@ defineAxisKey("anchor", (ctx, v) => { if (v === null) return false; ctx.model.an
 defineAxisKey("name", (ctx, v) => { if (v === null) return false; ctx.model.name = stripBraces(v); return true; });
 defineAxisKey("clip", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.clip = b; return true; });
 defineAxisKey("axis on top", (ctx, v) => { const b = readBoolean(v); if (b === null) return false; ctx.model.axisOnTop = b; return true; });
+// `set layers` = `set layers=default` (`layers/standard`; `axis on top` picks `layers/axis on top`); `none` switches them off.
+defineAxisKey("set layers", (ctx, v) => {
+  const value = stripBraces(v ?? "default").trim().replace(/^\/pgfplots\/layers\//u, "");
+  if (value === "none") { ctx.model.setLayers = false; return true; }
+  if (value === "" || value === "default" || value === "standard" || value === "axis on top") { ctx.model.setLayers = true; return true; }
+  return false;
+});
 defineAxisKey("title", (ctx, v, use) => { ctx.model.title = { text: stripBraces(v ?? ""), span: use.origin.span }; return true; });
 defineAxisKey("every axis title shift", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.titleShift = n; return true; });
 defineAxisKey("tickwidth", (ctx, v) => { const n = v === null ? null : readLength(v); if (n === null) return false; ctx.model.majorTickLength = n; return true; });
@@ -950,6 +959,7 @@ export function resolveAxisModel(input: AxisModelInput): AxisModel {
     titleShift: 6,
     clip: true,
     axisOnTop: false,
+    setLayers: false,
     anchor: "south west",
     styles,
     tikzOptions: [],

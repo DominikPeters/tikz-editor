@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,domain=0:3]
+\addplot[teal,name path=g,samples=21] {1+sin(deg(2*x))};
+\addplot[violet,name path=h,samples=4] {0.3*x-0.5};
+\addplot[green!40!black,fill opacity=0.4] fill between[of=g and h];
+\end{axis}
+\end{tikzpicture}

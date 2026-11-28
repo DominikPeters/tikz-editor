@@ -70,6 +70,7 @@ export function collectPlotData(statement: AddPlotStatement, plot: PlotModel, so
     if (!xc || !yc || rest.length > 0) return { kind: "unsupported", reason: "this parametric form", span: input.span };
     raw = sampleExpressions(expand(stripBraces(xc.raw)), expand(stripBraces(yc.raw)), plot, input.span, env);
   }
+  else if (input.kind === "fillBetween") return { kind: "unsupported", reason: "`fill between` input", span: input.nameSpan };
   else return { kind: "unsupported", reason: `\`${input.name}\` input`, span: input.nameSpan };
   if (raw.kind !== "points") return raw;
   if (input.kind !== "table") {

@@ -1,0 +1,11 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,xmin=0,xmax=4,ymin=0,ymax=4]
+\addplot[blue,name path=rise] coordinates {(0,0.5) (2,2) (4,3.5)};
+\addplot[red,name path=fall] coordinates {(0,3) (1.5,1.5) (4,0.5)};
+\addplot[green!20] fill between[of=rise and fall,split,
+  every even segment/.style={red!20},
+  every odd segment/.style={draw=black}];
+\end{axis}
+\end{tikzpicture}
