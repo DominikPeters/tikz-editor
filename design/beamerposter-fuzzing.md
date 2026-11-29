@@ -399,3 +399,21 @@ Found, not yet fixed:
   separator columns (2.75pt), and 0.3–0.65pt vertical offsets in four cases.
 - The paint check samples a block body at its centre; when a plot fills the
   block it measures the plot. The sample should avoid painted content.
+
+## Poster mode and renderer fixes, 2026-11-29
+
+`399803fc`: poster editing mode (single-frame posters drop the slide strip
+and slide chrome; editable size, orientation, scale; column and gutter drags
+write `\colwidth`/`\sepwidth`; zoom to column, fit page) and the open
+renderer findings (length registers in TikZ coordinates and pgfmath, the
+trailing trivlist skip in blocks, block colour combinations, template
+`\parskip` around lists, image paint height, NFSS nearest sizes for stock
+Computer Modern math; type1cm tables in `9b9daeea`). Both poster fuzz sets
+pass 12/12 (seed 20261129, run12b). Corpus: 1,735 → 1,850 matched lines,
+2,433 → 2,318 unmatched LuaLaTeX lines, no poster losing lines.
+
+Open in poster mode: block moving and logos (design items not yet built);
+widening a shared column register runs the row off the page as in TeX, which
+may want a row-preserving option; column-edge and gutter handles are 4px
+apart at fit-page zoom; Zoom to Column does nothing with a drawing inside a
+block selected.
