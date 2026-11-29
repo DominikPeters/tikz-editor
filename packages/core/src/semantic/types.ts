@@ -540,6 +540,9 @@ export type ResolvedStyle = {
   fontStyle: "normal" | "italic";
   fontWeight: "normal" | "bold";
   fontFamily: "serif" | "sans" | "monospace";
+  /** Last /tikz/node font and /tikz/font assignments, executed in that order at a node. */
+  nodeFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
+  textFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
   /** Ambient TeX font, independent of the last /tikz/font assignment. */
   fontContext?: {
     fontSize: number; fontStyle: "normal" | "italic"; fontWeight: "normal" | "bold";

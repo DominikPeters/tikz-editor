@@ -2021,7 +2021,7 @@ export function InspectorPanel() {
                   />
                 ))}
                 {imageElementId ? <ShapeOverlaySection elementId={imageElementId} source={inspectorSource} snapshot={snapshot} /> : null}
-                {renderedDescriptor.elementKind === "plot" ? <PlotDataSection plotId={renderedDescriptor.elementId} source={inspectorSource} onOpen={setDataPanelPlotId} /> : null}
+                {renderedDescriptor.elementKind === "plot" ? <PlotDataSection plotId={renderedDescriptor.elementId} onOpen={setDataPanelPlotId} /> : null}
               </div>
             </SidePanel.Content>
           </>

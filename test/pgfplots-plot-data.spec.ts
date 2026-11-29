@@ -11,6 +11,7 @@ import { getAxisEvaluations } from "../packages/core/src/pgfplots/evaluate-axis.
 import { editorReducer, makeInitialState } from "../packages/app/src/store/reducer.js";
 import { makeEmptySnapshot } from "../packages/app/src/compute.js";
 import type { EditorState } from "../packages/app/src/store/types.js";
+import { collectAxes } from "../packages/core/src/ast/walk.js";
 
 const picture = (axisOptions: string, body: string) => `\\begin{tikzpicture}\n\\begin{axis}[${axisOptions}]\n${body}\n\\end{axis}\n\\end{tikzpicture}`;
 
@@ -77,6 +78,24 @@ describe("coordinates", () => {
     const meta = picture("", "  \\addplot+[scatter, only marks] coordinates {(0,1) [a] (1,2) [b]};");
     expect(edit(meta, { type: "set", row: 0, column: 2, value: "c" })).toBe(meta.replace("[a]", "[c]"));
   });
+
+  it.each(["+-", "+=", "-="])("pastes appended error and meta columns (%s) without dropping data", (operator) => {
+    const source = picture("", `\\addplot coordinates {(0,1) ${operator} (0,0.1) [a] (1,2) ${operator} (0,0.2) [b]};`);
+    const next = edit(source, { type: "paste", row: 1, column: 0, values: [["2", "3", "0", "0.3", "c"], ["3", "4", "0", "0.4", "d"]] });
+    expect(readPlotDataGrid(next, plotId(next))).toMatchObject({ rows: [["0", "1", "0", "0.1", "a"], ["2", "3", "0", "0.3", "c"], ["3", "4", "0", "0.4", "d"]] });
+    expect(next).toContain(`(3,4) ${operator} (0,0.4) [d]`);
+  });
+
+  it("copies all error parts and metadata when inserting a neighbouring point", () => {
+    const source = picture("", String.raw`\addplot coordinates {(0,1) += (0,0.1) -= (0,0.2) [a] (1,2) += (0,0.3) -= (0,0.4) [b]};`);
+    expect(edit(source, { type: "insertRow", at: 1 })).toBe(source.replace("(1,2) += (0,0.3) -= (0,0.4) [b]", "(1,2) += (0,0.3) -= (0,0.4) [b] (1,2) += (0,0.3) -= (0,0.4) [b]"));
+  });
+
+  it("refuses incomplete error parts and extra columns in newly pasted points", () => {
+    const source = picture("", String.raw`\addplot coordinates {(0,1) +- (0,0.1)};`);
+    expect(run(source, { type: "paste", row: 1, column: 0, values: [["1", "2", "0"]] }).kind).toBe("unsupported");
+    expect(run(source, { type: "paste", row: 1, column: 0, values: [["1", "2", "0", "0.2", "extra"]] }).kind).toBe("unsupported");
+  });
 });
 
 describe("symbolic x coordinates", () => {
@@ -137,6 +156,36 @@ describe("inline tables", () => {
     expect(readPlotDataGrid(file, plotId(file))).toMatchObject({ kind: "readonly", reason: expect.stringContaining("data.dat") });
     const expression = picture("", "  \\addplot {x^2};");
     expect(readPlotDataGrid(expression, plotId(expression)).kind).toBe("none");
+  });
+});
+
+describe("table definition scope and order", () => {
+  const read = (value: number) => `\\pgfplotstableread{\nx y\n0 ${String(value)}\n1 ${String(value + 1)}\n}\\data\n`;
+  const chart = picture("", String.raw`\addplot table[x=x,y=y]{\data};`).replace(/^\\begin\{tikzpicture\}|\\end\{tikzpicture\}$/gu, "");
+  const scoped = `\\begin{tikzpicture}\n${read(1)}${chart}\n\\begin{scope}\n${read(10)}${chart}\n\\end{scope}\n${chart}\n${read(100)}${chart}\n\\end{tikzpicture}`;
+
+  it("resolves shadowed tables per plot and counts users of the same definition", () => {
+    const axes = collectAxes(parseTikz(scoped).figure.body);
+    expect(axes).toHaveLength(4);
+    axes.forEach((axis, index) => {
+      const id = `${axis.id}:plot:0`;
+      const grid = readPlotDataGrid(scoped, id);
+      const value = [1, 10, 1, 100][index] ?? 0;
+      expect(grid).toMatchObject({ kind: "table", rows: [["0", String(value)], ["1", String(value + 1)]] });
+      expect(grid.kind === "table" ? grid.note : "").toContain(`used by ${index === 0 || index === 2 ? "2 plots" : "1 plot"}`);
+      const edited = applyEditAction(scoped, [], { kind: "editPlotData", plotId: id, change: { type: "set", row: 0, column: 1, value: "99" } });
+      expect(edited.kind === "success" ? edited.newSource : "").toBe(scoped.replace(`0 ${String(value)}\n`, "0 99\n"));
+    });
+  });
+
+  it("does not resolve a table declared after the plot or inside a sibling scope", () => {
+    for (const source of [
+      `\\begin{tikzpicture}${chart}${read(1)}\\end{tikzpicture}`,
+      `\\begin{tikzpicture}\\begin{scope}${read(1)}\\end{scope}${chart}\\end{tikzpicture}`
+    ]) {
+      expect(readPlotDataGrid(source, plotId(source))).toMatchObject({ kind: "readonly" });
+      expect(run(source, { type: "set", row: 0, column: 1, value: "99" }).kind).toBe("unsupported");
+    }
   });
 });
 

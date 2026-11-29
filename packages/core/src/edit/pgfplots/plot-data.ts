@@ -22,7 +22,8 @@
  *   the desktop shell does not write user data files in this version);
  *   expression plots have no grid (their fields are in the inspector).
  */
-import type { AddPlotStatement, AxisStatement, PgfplotsTableReadStatement, PlotCoordinatePoint, Span, Statement } from "../../ast/types.js";
+import type { AddPlotStatement, AxisBodyItem, AxisStatement, PgfplotsTableReadStatement, PlotCoordinatePoint, Span, Statement } from "../../ast/types.js";
+import { axisBodyGroupPaths } from "../../ast/walk.js";
 import type { OptionEntry, OptionListAst } from "../../options/types.js";
 import { readInlineTable, type InlineTableColumnSeparator, type InlineTableReading, type InlineTableRow } from "../../pgfplots/inline-table.js";
 import { parseAxisPlotId } from "../../pgfplots/edit-ids.js";
@@ -105,22 +106,37 @@ function tableFormat(lists: ReadonlyArray<OptionListAst | undefined>): TableForm
   return { columnSeparator, rowSeparator: row === null || row === "newline" ? "newline" : "\\\\", header: header === null ? "auto" : header === "true" };
 }
 
-function* walkStatements(statements: readonly Statement[]): Generator<Statement> {
-  for (const statement of statements) {
-    yield statement;
-    if (statement.kind === "Scope") yield* walkStatements(statement.body);
-    if (statement.kind === "Axis") yield* walkStatements(statement.body.filter((item): item is Statement => "kind" in item && item.kind !== "AddPlot" && item.kind !== "AddLegendEntry" && item.kind !== "AddLegendImage" && item.kind !== "Legend" && item.kind !== "PgfplotsExtra" && item.kind !== "AxisScopeBegin" && item.kind !== "AxisScopeEnd"));
-    // A group plot's cells are axes (behaviour AD).
-    if (statement.kind === "GroupPlot") yield* walkStatements(statement.cells);
-  }
-}
-
-function* walkPlots(statements: readonly Statement[]): Generator<AddPlotStatement> {
-  for (const statement of statements) {
-    if (statement.kind === "Axis") for (const item of statement.body) if (item.kind === "AddPlot") yield item;
-    if (statement.kind === "Scope") yield* walkPlots(statement.body);
-    if (statement.kind === "GroupPlot") yield* walkPlots(statement.cells);
-  }
+/** Resolve each table at its plot, retaining TeX scope and definition order. */
+function plotTableDefinitions(statements: readonly Statement[], source: string): Map<string, PgfplotsTableReadStatement> {
+  const result = new Map<string, PgfplotsTableReadStatement>();
+  type Bindings = Map<string, PgfplotsTableReadStatement>;
+  const visit = (items: readonly AxisBodyItem[], bindings: Bindings): void => {
+    for (const item of items) {
+      if (item.kind === "PgfplotsTableRead") bindings.set(item.macroName, item);
+      else if (item.kind === "MacroDefinition" || item.kind === "MacroAlias" || item.kind === "MacroCommandDefinition") bindings.delete(item.nameRaw.trim());
+      else if (item.kind === "AddPlot" && item.input.kind === "table" && item.input.source.kind === "macro") {
+        const read = bindings.get(item.input.source.name);
+        if (read) result.set(item.id, read);
+      } else if (item.kind === "Scope") visit(item.body, new Map(bindings));
+      else if (item.kind === "GroupPlot") {
+        const groupBindings = new Map(bindings);
+        visit(item.preamble, groupBindings);
+        visit(item.cells, groupBindings);
+      } else if (item.kind === "Axis") {
+        const { paths } = axisBodyGroupPaths(item, source);
+        const open: number[] = [];
+        const frames = [new Map(bindings)];
+        item.body.forEach((nested, index) => {
+          const path = paths[index] ?? [];
+          while (open.length > path.length || (open.length > 0 && open.at(-1) !== path[open.length - 1])) { open.pop(); frames.pop(); }
+          while (open.length < path.length) { frames.push(new Map(frames.at(-1))); open.push(path[open.length] ?? -1); }
+          visit([nested], frames.at(-1) ?? new Map<string, PgfplotsTableReadStatement>());
+        });
+      }
+    }
+  };
+  visit(statements, new Map());
+  return result;
 }
 
 function locate(source: string, plotId: string, parseOptions: EditParseOptions): Located {
@@ -149,12 +165,13 @@ function locate(source: string, plotId: string, parseOptions: EditParseOptions):
   }
   // `\pgfplotstableread{…}\macro`: the read statement's data, shared by every plot of that table.
   const macro = input.source.name;
-  const read = [...walkStatements(parsed.figure.body)].filter((statement): statement is PgfplotsTableReadStatement => statement.kind === "PgfplotsTableRead" && statement.macroName === macro).at(-1);
-  if (!read) return { kind: "readonly", reason: `The table \`${macro}\` is read outside this picture.`, axis, plot };
+  const definitions = plotTableDefinitions(parsed.figure.body, source);
+  const read = definitions.get(plotId);
+  if (!read) return { kind: "readonly", reason: `The table \`${macro}\` is not defined at this plot.`, axis, plot };
   if (!/[\n]|\\\\/u.test(read.dataRaw)) return { kind: "readonly", reason: `The table \`${macro}\` is read from the file \`${read.dataRaw.trim()}\`.`, axis, plot };
   const format = tableFormat([read.options, input.options]);
   if ("unsupported" in format) return { kind: "readonly", reason: `Unsupported table option: ${format.unsupported}.`, axis, plot };
-  const users = [...walkPlots(parsed.figure.body)].filter((other) => other.input.kind === "table" && other.input.source.kind === "macro" && other.input.source.name === macro).length;
+  const users = [...definitions.values()].filter((other) => other === read).length;
   return { kind: "table", axis, plot, dataSpan: read.dataSpan, options: format, shared: { macro, users } };
 }
 
@@ -282,11 +299,21 @@ function coordinateEdits(source: string, located: Extract<Located, { kind: "coor
     }
     throw new Refusal("No such column.");
   };
-  const newPoint = (values: readonly string[]) => {
+  const newPoint = (values: readonly string[], neighbour?: PlotCoordinatePoint) => {
     const [x = "", y = ""] = values;
     if (x.trim().length === 0 || y.trim().length === 0) throw new Refusal("A new point needs an x and a y value.");
+    if (values.length > 2 + layout.errors + (layout.meta ? 1 : 0)) throw new Refusal("The pasted data has more columns than this plot.");
     checkCategory(x);
-    return `(${coordinateText(x)},${coordinateText(y)})`;
+    let text = `(${coordinateText(x)},${coordinateText(y)})`;
+    const errors = values.slice(2, 2 + layout.errors);
+    if (errors.some((value) => value.trim().length > 0)) {
+      if (errors.length !== layout.errors || errors.some((value) => value.trim().length === 0)) throw new Refusal("A new error part needs every component.");
+      const operator = neighbour?.errors[0]?.kind ?? points.find((point) => point.errors[0])?.errors[0]?.kind ?? "+-";
+      text += ` ${operator} (${errors.map(coordinateText).join(",")})`;
+    }
+    const meta = layout.meta ? values[2 + layout.errors]?.trim() : undefined;
+    if (meta) text += ` [${meta}]`;
+    return text;
   };
   /** Insert points before index `at`, with the separator the neighbours use. */
   const insertAt = (at: number, texts: readonly string[]) => {
@@ -316,7 +343,7 @@ function coordinateEdits(source: string, located: Extract<Located, { kind: "coor
       change.values.forEach((values, offset) => {
         const point = points[change.row + offset];
         if (point) values.forEach((value, index) => { if (change.column + index < 2 + layout.errors + (layout.meta ? 1 : 0)) setCell(point, change.column + index, value); });
-        else if (change.column === 0) appended.push(newPoint(values));
+        else if (change.column === 0) appended.push(newPoint(values, points.at(-1)));
         else throw new Refusal("New rows need an x value.");
       });
       insertAt(points.length, appended);
@@ -324,8 +351,9 @@ function coordinateEdits(source: string, located: Extract<Located, { kind: "coor
     }
     case "insertRow": {
       const neighbour = points[Math.min(change.at, points.length - 1)] ?? points[change.at - 1];
-      const values = change.values ?? (neighbour ? [neighbour.components[0]?.raw ?? "0", neighbour.components[1]?.raw ?? "0"] : ["0", "0"]);
-      insertAt(Math.max(0, Math.min(change.at, points.length)), [newPoint(values)]);
+      const text = change.values ? newPoint(change.values, neighbour)
+        : neighbour ? source.slice(neighbour.span.from, neighbour.span.to) : newPoint(["0", "0"]);
+      insertAt(Math.max(0, Math.min(change.at, points.length)), [text]);
       break;
     }
     case "deleteRows": {

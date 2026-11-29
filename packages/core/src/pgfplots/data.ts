@@ -62,8 +62,8 @@ export function collectPlotData(statement: AddPlotStatement, plot: PlotModel, so
   const input = statement.input;
   if (statement.dimension === 3) return { kind: "unsupported", reason: "`\\addplot3`", span: statement.commandSpan };
   let raw: PlotData;
-  if (input.kind === "coordinates") raw = collectCoordinates(statement, expand, io.symbolic ?? {});
-  else if (input.kind === "table") raw = collectTable(input, source, plot, io, expand);
+  if (input.kind === "coordinates") raw = collectCoordinates(statement, expand, io.symbolic ?? {}, env);
+  else if (input.kind === "table") raw = collectTable(input, source, plot, io, expand, env);
   else if (input.kind === "expression") raw = sampleExpressions(null, expand(input.expression), plot, input.expressionSpan, env);
   else if (input.kind === "parametric") {
     const [xc, yc, ...rest] = input.components;
@@ -74,7 +74,7 @@ export function collectPlotData(statement: AddPlotStatement, plot: PlotModel, so
   else return { kind: "unsupported", reason: `\`${input.name}\` input`, span: input.nameSpan };
   if (raw.kind !== "points") return raw;
   if (input.kind !== "table") {
-    const filtered = applyFilters(raw.points.map((point, index) => ({ point, coordindex: index, lineno: index, cells: [] })), plot, null);
+    const filtered = applyFilters(raw.points.map((point, index) => ({ point, coordindex: index, lineno: index, cells: [] })), plot, null, env);
     if (filtered.kind !== "points") return filtered;
     return { ...raw, points: normalizeUnbounded(filtered.points, plot.unboundedCoords) };
   }
@@ -88,7 +88,7 @@ function symbolicIndex(raw: string, names: readonly string[] | undefined): numbe
   return at >= 0 ? at : null;
 }
 
-function collectCoordinates(statement: AddPlotStatement, expand: (text: string) => string, symbolic: NonNullable<PlotDataIo["symbolic"]>): PlotData {
+function collectCoordinates(statement: AddPlotStatement, expand: (text: string) => string, symbolic: NonNullable<PlotDataIo["symbolic"]>, env: PlotMathEnvironment): PlotData {
   const input = statement.input;
   if (input.kind !== "coordinates") throw new Error("coordinates expected");
   const points: PlotPoint[] = [];
@@ -97,8 +97,8 @@ function collectCoordinates(statement: AddPlotStatement, expand: (text: string) 
     if (!xRaw || !yRaw || point.components.length > 2) {
       return { kind: "unsupported", reason: "coordinates with more than x and y", span: point.span };
     }
-    const x = symbolic.x ? symbolicIndex(expand(xRaw.raw), symbolic.x) : readCoordinateNumber(expand(xRaw.raw));
-    const y = symbolic.y ? symbolicIndex(expand(yRaw.raw), symbolic.y) : readCoordinateNumber(expand(yRaw.raw));
+    const x = symbolic.x ? symbolicIndex(expand(xRaw.raw), symbolic.x) : readCoordinateNumber(expand(xRaw.raw), env);
+    const y = symbolic.y ? symbolicIndex(expand(yRaw.raw), symbolic.y) : readCoordinateNumber(expand(yRaw.raw), env);
     if (x === null || y === null) {
       const missing = (symbolic.x !== undefined && x === null) || (symbolic.y !== undefined && y === null);
       return { kind: "unsupported", reason: missing ? `coordinate \`(${xRaw.raw},${yRaw.raw})\` outside the symbolic coordinate list (TeX stops: "the input coordinate has not been defined")` : `non-numeric coordinate \`(${xRaw.raw},${yRaw.raw})\` (symbolic coordinates without \`symbolic x coords\`)`, span: point.span };
@@ -108,8 +108,8 @@ function collectCoordinates(statement: AddPlotStatement, expand: (text: string) 
     if (point.errors.length > 0) {
       const error: NonNullable<PlotPoint["error"]> = {};
       for (const part of point.errors) {
-        const ex = readCoordinateNumber(expand(part.components[0]?.raw ?? "0")) ?? 0;
-        const ey = readCoordinateNumber(expand(part.components[1]?.raw ?? "0")) ?? 0;
+        const ex = readCoordinateNumber(expand(part.components[0]?.raw ?? "0"), env) ?? 0;
+        const ey = readCoordinateNumber(expand(part.components[1]?.raw ?? "0"), env) ?? 0;
         // `+-` both sides, `+=` upper, `-=` lower (manual errorbars.tex).
         if (part.kind !== "-=") { error.xPlus = ex; error.yPlus = ey; }
         if (part.kind !== "+=") { error.xMinus = ex; error.yMinus = ey; }
@@ -126,14 +126,14 @@ function collectCoordinates(statement: AddPlotStatement, expand: (text: string) 
 }
 
 /** `1`, `-2.5e3`, `inf`, `nan`; a braced pgfmath expression is evaluated (float mode, as pgfplots reads coordinates). */
-function readCoordinateNumber(raw: string): number | null {
+function readCoordinateNumber(raw: string, env: PlotMathEnvironment): number | null {
   const text = raw.trim();
   if (/^[-+]?(?:inf|infty)$/iu.test(text)) return text.startsWith("-") ? -Infinity : Infinity;
   if (/^[-+]?nan$/iu.test(text)) return Number.NaN;
   if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/u.test(text)) return Number(text);
-  if (text.startsWith("{")) return readPgfFloat(text);
+  if (text.startsWith("{")) return readPgfFloat(text, env);
   // Unbraced math (`2*3`, an expanded `\h*8`); text that pgfmath cannot read stays symbolic.
-  if (/^[-+*/^().\d\sA-Za-z]+$/u.test(text) && /[\d(]/u.test(text)) return readPgfFloat(text);
+  if (/^[-+*/^().\d\sA-Za-z]+$/u.test(text) && /[\d(]/u.test(text)) return readPgfFloat(text, env);
   return null;
 }
 
@@ -165,12 +165,12 @@ type FilterRow = { point: PlotPoint; coordindex: number; lineno: number; cells: 
  * domain` sets x (or y) to ±inf outside [min, max] (the starred forms clamp
  * x, or y, to the bound instead; E17 `restrict-expr*`).
  */
-function applyFilters(rows: readonly FilterRow[], plot: PlotModel, names: readonly string[] | null): PlotData & { kind: "points" } | PlotData {
+function applyFilters(rows: readonly FilterRow[], plot: PlotModel, names: readonly string[] | null, env: PlotMathEnvironment): PlotData & { kind: "points" } | PlotData {
   if (plot.filters.length === 0) return { kind: "points", points: rows.map((row) => row.point) };
   const compiled = new Map<PlotFilter, CompiledTableExpression>();
   for (const filter of plot.filters) {
     if (filter.kind === "restrict expr") {
-      const c = compileTableExpression(filter.expr, names);
+      const c = compileTableExpression(filter.expr, names, env);
       if (!c.ok) return { kind: "unsupported", reason: `\`restrict expr to domain\` expression \`${filter.expr}\` (${c.message})`, span: filter.span };
       compiled.set(filter, c);
     }
@@ -202,7 +202,7 @@ function applyFilters(rows: readonly FilterRow[], plot: PlotModel, names: readon
 const TABLE_UNREADABLE = "pgfplots-table-file-unavailable";
 
 /** Table input (behaviour V): inline rows, a file through the host, or a table read by `\pgfplotstableread`. */
-function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io: PlotDataIo, expand: (text: string) => string): PlotData {
+function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io: PlotDataIo, expand: (text: string) => string, env: PlotMathEnvironment): PlotData {
   const settings: TableSettings = defaultTableSettings();
   const notes: PlotDataNote[] = [];
   const note = (problems: ReturnType<typeof applyTableKeys>): void => {
@@ -276,7 +276,7 @@ function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io
   type Getter = (cells: readonly number[], coordindex: number, lineno: number) => number;
   const getter = (letter: "x" | "y", sourceSpec: ColumnSource): Getter | string => {
     if (sourceSpec.expr !== undefined) {
-      const compiled = compileTableExpression(expand(sourceSpec.expr), names);
+      const compiled = compileTableExpression(expand(sourceSpec.expr), names, env);
       if (!compiled.ok) return `\`${letter} expr=${sourceSpec.expr}\` (${compiled.message})`;
       return (cells, coordindex, lineno) => compiled.evaluate({ cells, coordindex, lineno });
     }
@@ -328,7 +328,7 @@ function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io
     filterRows.push({ point, coordindex, lineno: row.lineno, cells });
   }
   const tableFilters = settings.eachNthPoint !== undefined ? { ...plot, filters: [{ kind: "each nth point" as const, n: settings.eachNthPoint, span: input.span }, ...plot.filters] } : plot;
-  const filtered = applyFilters(filterRows, tableFilters, names);
+  const filtered = applyFilters(filterRows, tableFilters, names, env);
   if (filtered.kind !== "points") return filtered;
   return notes.length > 0 ? { kind: "points", points: filtered.points, notes } : { kind: "points", points: filtered.points };
 }
@@ -337,6 +337,8 @@ function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io
 export type PlotMathEnvironment = {
   functions?: ReadonlyMap<string, PgfMathDeclaredFunction>;
   trigFormat: PgfMathTrigFormat;
+  /** Only sampled expressions use `trig format plots`; table/coordinate math uses the scope. */
+  plotTrigFormat?: PgfMathTrigFormat;
   /** The x direction is logarithmic: `domain` is sampled logarithmically (manual axis-addplot.tex; behaviour Z11). */
   logSamples?: boolean;
 };
@@ -391,7 +393,7 @@ type CompiledComponent = (x: number) => number | { error: string };
 function compileComponent(expression: string, variable: string, env: PlotMathEnvironment): CompiledComponent | { error: string } {
   const compiled = compilePgfMathExpression(expression, {
     mode: "float",
-    trigFormat: env.trigFormat,
+    trigFormat: env.plotTrigFormat ?? env.trigFormat,
     ...(env.functions ? { functions: env.functions } : {}),
     variables: [variable, `\\${variable}`]
   });

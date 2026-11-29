@@ -247,6 +247,46 @@ describe("pgfplots function plots (behaviour M)", () => {
   });
 });
 
+describe("math scope across plot inputs", () => {
+  const declaration = String.raw`declare function={twice(\t)=2*\t;}`;
+  const inputs = [
+    ["coordinates", String.raw`coordinates {(0,{twice(1)}) (1,{twice(2)})}`],
+    ["table", "table[x=a,y expr=twice(\\thisrow{b})]{\na b\n0 1\n1 2\n}"],
+    ["expression", "{twice(x+1)}"],
+    ["parametric", "({x},{twice(x+1)})"]
+  ];
+  for (const site of ["picture", "axis", "plot"]) {
+    it.each(inputs)(`${site} declaration is available in %s input`, (_name, input) => {
+      const axisOptions = site === "axis" ? declaration : "";
+      const plotOptions = ["domain=0:1", "samples=2", ...(site === "plot" ? [declaration] : [])].join(",");
+      const source = `\\begin{tikzpicture}${site === "picture" ? `\\tikzset{${declaration}}` : ""}\\begin{axis}[${axisOptions}]\\addplot[${plotOptions}] ${input ?? ""};\\end{axis}\\end{tikzpicture}`;
+      const result = evaluateTikzFigure(parseTikz(source).figure, source);
+      expect(result.diagnostics.filter((d) => d.code === "unsupported-pgfplots-plot")).toEqual([]);
+      expect(getAxisEvaluations(result.scene)[0]?.layout.limits.ymax).toBeCloseTo(4.2, 8);
+    });
+  }
+
+  it("keeps axis math declarations scoped and includes them in cache invalidation", () => {
+    const source = (factor: number) => `\\begin{tikzpicture}\\begin{axis}[declare function={twice(\\t)=${String(factor)}*\\t;}]\\addplot coordinates {(0,{twice(1)}) (1,{twice(2)})};\\end{axis}\\begin{axis}\\addplot coordinates {(0,{twice(1)}) (1,{twice(2)})};\\end{axis}\\end{tikzpicture}`;
+    for (const factor of [2, 3, 2]) {
+      const text = source(factor);
+      const result = evaluateTikzFigure(parseTikz(text).figure, text);
+      expect(getAxisEvaluations(result.scene)[0]?.layout.limits.ymax).toBeCloseTo(2.1 * factor, 8);
+      expect(result.diagnostics.filter((d) => d.code === "unsupported-pgfplots-plot")).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    String.raw`coordinates {(0,{sin(0)}) (1,{sin(pi/2)})}`,
+    "table[x=a,y expr=sin(\\thisrow{b})]{\na b\n0 0\n1 1.5707963267948966\n}"
+  ])("uses scoped trig format for data math: %s", (input) => {
+    const source = `\\begin{tikzpicture}\\begin{axis}[trig format=rad]\\addplot ${input};\\end{axis}\\end{tikzpicture}`;
+    const result = evaluateTikzFigure(parseTikz(source).figure, source);
+    expect(result.diagnostics.filter((d) => d.code === "unsupported-pgfplots-plot")).toEqual([]);
+    expect(getAxisEvaluations(result.scene)[0]?.layout.limits.ymax).toBeCloseTo(1.1, 7);
+  });
+});
+
 describe("TikZ fixes the pgfplots oracle exposed", () => {
   it("densely/loosely dashed follow tikz.code.tex", () => {
     const result = evaluateTikzFigure(parseTikz(String.raw`\begin{tikzpicture}\draw[densely dashed] (0,0)--(1,0);\draw[loosely dashed] (0,1)--(1,1);\end{tikzpicture}`).figure, "");

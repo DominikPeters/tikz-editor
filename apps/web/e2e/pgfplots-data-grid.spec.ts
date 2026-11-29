@@ -127,6 +127,56 @@ test("inline table: header rename updates the plot's column references; cells ke
   await settled(page);
 });
 
+test("Edit Data reads and edits the selected article picture", async ({ page }) => {
+  const first = String.raw`\begin{tikzpicture}\begin{axis}\addplot coordinates {(0,1) (1,2)};\end{axis}\end{tikzpicture}`;
+  const second = first.replace("(0,1) (1,2)", "(0,20) (1,30)");
+  const source = `\\pgfplotsset{compat=1.18}\n${first}\n${second}`;
+  await setSource(page, source);
+  await page.getByRole("button", { name: "Figure 2" }).click();
+  await waitForHitRegions(page);
+  await page.evaluate(() => (window as unknown as TestApi).__TIKZ_EDITOR_APP_TEST_API__.selectSourceIds(["axis:1:plot:0"]));
+  await page.getByRole("button", { name: "Edit Data…" }).click();
+  await expect(cell(page, 0, 1)).toHaveText("20");
+  await expect(cell(page, 1, 1)).toHaveText("30");
+  await typeInto(page, 0, 1, "99");
+  await expect.poll(() => readSource(page)).toBe(source.replace("(0,20)", "(0,99)"));
+  await settled(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => readSource(page)).toBe(source);
+  await expect(cell(page, 0, 1)).toHaveText("20");
+});
+
+test("Edit Data reads and edits a picture on the second Beamer frame", async ({ page }) => {
+  const source = String.raw`\documentclass{beamer}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{frame}{First}
+\begin{tikzpicture}\begin{axis}\addplot coordinates {(0,1) (1,2)};\end{axis}\end{tikzpicture}
+\end{frame}
+\begin{frame}{Second}
+\begin{tikzpicture}\begin{axis}\addplot coordinates {(0,20) (1,30)};\end{axis}\end{tikzpicture}
+\end{frame}
+\end{document}`;
+  await setSource(page, source);
+  await page.locator(".cm-line").filter({ hasText: "\\begin{frame}{Second}" }).click();
+  const picture = page.locator("[data-hit-region-deck-object-id$='frame:1:tikz:0']").first();
+  await expect(picture).toBeAttached({ timeout: 30_000 });
+  await expect(async () => {
+    await picture.click({ force: true, timeout: 2_000 });
+    await expect(page.getByRole("button", { name: "Edit Drawing" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Edit Drawing" }).click();
+  await expect(page.getByTestId("nested-figure-breadcrumb")).toBeVisible();
+  await waitForHitRegions(page);
+  await page.evaluate(() => (window as unknown as TestApi).__TIKZ_EDITOR_APP_TEST_API__.selectSourceIds(["axis:1:plot:0"]));
+  await page.getByRole("button", { name: "Edit Data…" }).click();
+  await expect(cell(page, 0, 1)).toHaveText("20");
+  await typeInto(page, 0, 1, "99");
+  await expect.poll(() => readSource(page)).toBe(source.replace("(0,20)", "(0,99)"));
+  await settled(page);
+});
+
 test("a 20,000-row table opens and commits without freezing", async ({ page }) => {
   const rows = Array.from({ length: 20000 }, (_, index) => `    ${String(index)} ${String((index * 7) % 13)}`).join("\n");
   const big = doc(`\\begin{axis}\n  \\addplot table {\n    x y\n${rows}\n  };\n\\end{axis}`);

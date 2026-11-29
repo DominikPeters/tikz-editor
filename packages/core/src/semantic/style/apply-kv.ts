@@ -640,7 +640,7 @@ const EXACT_KV_HANDLERS = createKvHandlerMap([
   },
   {
     keys: ["node font", "font"],
-    handle: ({ valueRaw, style, transform, resolveColorAlias }) => {
+    handle: ({ key, valueRaw, style, transform, resolveColorAlias }) => {
       // `font=\color{c}` (matlab2tikz writes it for every label): the font
       // code runs inside the node's text box, so the colour applies to the
       // text (pgfmoduleshapes/tikz.code.tex: \tikz@textfont is executed in
@@ -648,16 +648,17 @@ const EXACT_KV_HANDLERS = createKvHandlerMap([
       const fontColor = /\\color\s*\{([^{}]*)\}/u.exec(valueRaw)?.[1];
       const colored = fontColor === undefined ? style : { ...style, textColor: normalizeOptionColor(fontColor, style, resolveColorAlias) };
       const parsed = parseFontStyle(valueRaw, style.fontContext?.namedSizes);
-      if (!parsed) {
-        return { style: colored, transform, diagnostics: [] };
-      }
+      const nodeFont = key === "node font" ? parsed ?? {} : style.nodeFont;
+      const textFont = key === "font" ? parsed ?? {} : style.textFont;
       return {
         style: {
           ...colored,
-          fontStyle: parsed.fontStyle ?? style.fontContext?.fontStyle ?? "normal",
-          fontWeight: parsed.fontWeight ?? style.fontContext?.fontWeight ?? "normal",
-          fontFamily: parsed.fontFamily ?? style.fontContext?.fontFamily ?? "serif",
-          fontSize: parsed.fontSize ?? style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE
+          fontStyle: style.fontContext?.fontStyle ?? "normal",
+          fontWeight: style.fontContext?.fontWeight ?? "normal",
+          fontFamily: style.fontContext?.fontFamily ?? "serif",
+          fontSize: style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE,
+          ...(nodeFont ? { nodeFont, ...nodeFont } : {}),
+          ...(textFont ? { textFont, ...textFont } : {})
         },
         transform,
         diagnostics: []

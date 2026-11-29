@@ -9,7 +9,7 @@ import { parseOptionListRaw } from "../options/parse.js";
 import type { OptionEntry, OptionListAst } from "../options/types.js";
 import { parseLength } from "../semantic/coords/parse-length.js";
 import { expandForeachList } from "../foreach/list.js";
-import { convertQuantityToLength, evaluatePgfMathExpression } from "../semantic/pgfmath/evaluator.js";
+import { convertQuantityToLength, evaluatePgfMathExpression, type EvaluatePgfMathOptions } from "../semantic/pgfmath/evaluator.js";
 import { DOCUMENTED_PGFPLOTS_KEYS } from "./documented-keys.generated.js";
 import {
   cloneStyleRegistry,
@@ -363,14 +363,14 @@ export function readPgfNumber(raw: string): number | null {
 }
 
 /** Like `readPgfNumber`, but `inf`/`nan` (and fpu's results of errors such as 1/0) come back as ±Infinity/NaN. */
-export function readPgfFloat(raw: string): number | null {
+export function readPgfFloat(raw: string, options: EvaluatePgfMathOptions = {}): number | null {
   const text = stripBraces(raw);
   if (text.length === 0) return null;
   const direct = Number(text);
   if (Number.isFinite(direct) && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/u.test(text)) return direct;
   if (/^[-+]?(?:inf|infty)$/iu.test(text)) return text.startsWith("-") ? -Infinity : Infinity;
   if (/^[-+]?nan$/iu.test(text)) return Number.NaN;
-  const result = evaluatePgfMathExpression(text, { mode: "float" });
+  const result = evaluatePgfMathExpression(text, { ...options, mode: "float" });
   return result.ok ? result.quantity.value : null;
 }
 

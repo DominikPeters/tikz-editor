@@ -41,6 +41,19 @@ const doc = (preamble: string, body: string): string =>
 
 const CASES: ExportCase[] = [
   {
+    name: "axis functions in coordinates and table expressions",
+    source: doc(String.raw`\pgfplotsset{compat=1.18}`, String.raw`\begin{tikzpicture}
+\begin{axis}[declare function={twice(\t)=2*\t;}]
+\addplot coordinates {(0,{twice(1)}) (1,{twice(2)})};
+\addplot table[x=a,y expr=twice(\thisrow{b})]{
+a b
+0 1
+1 2
+};
+\end{axis}
+\end{tikzpicture}`)
+  },
+  {
     name: "bare picture",
     source: String.raw`\begin{tikzpicture}
 \begin{axis}[xlabel=$x$, ylabel=$y$]

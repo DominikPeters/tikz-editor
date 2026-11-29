@@ -26,6 +26,8 @@ import { DEFAULT_TEXT_FONT_SIZE } from "../style/constants.js";
 import type { ResolvedStyle } from "../types.js";
 import type { NodeLayout, NodeShape } from "./types.js";
 import { normalizeOptionValue } from "./utils.js";
+import { defaultTexTextFontProfile } from "../../text/tex/fonts/text-profile.js";
+import { texLength } from "../../text/tex/coordinates.js";
 
 const PLAIN_TEXT_SERIF_FONT_STACK = "Latin Modern Roman, CMU Serif, Times New Roman, serif";
 const PLAIN_TEXT_SANS_FONT_STACK = "Latin Modern Sans, CMU Sans Serif, Helvetica, Arial, sans-serif";
@@ -55,10 +57,24 @@ export function resolveNodeLayout(
   const fontSize = style.fontSize;
   const charWidth = fontSize * 0.7;
   const lineHeight = fontSize * 1.05;
-  // `font=` acts inside the node's text box only (\tikz@textfont), so `em` in
-  // inner sep and friends is the ambient font's, not the node font's.
+  // `node font` runs before the shape is measured; `font` runs only inside
+  // its text box. Keep their units separate even when both keys are present.
+  const ambientSize = style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE;
+  let em = ambientSize;
+  let ex = 0.430554 * ambientSize;
+  if (style.nodeFont) {
+    const font = { fontSize: ambientSize, fontFamily: style.fontContext?.fontFamily ?? "serif",
+      fontWeight: style.fontContext?.fontWeight ?? "normal", fontStyle: style.fontContext?.fontStyle ?? "normal", ...style.nodeFont };
+    const resolved = defaultTexTextFontProfile.resolveTextFont({
+      family: font.fontFamily === "serif" ? "roman" : font.fontFamily === "sans" ? "sans" : "typewriter",
+      series: font.fontWeight === "bold" ? "bold" : "medium", shape: font.fontStyle === "italic" ? "italic" : "upright"
+    }, texLength(font.fontSize));
+    const scale = resolved.atPt;
+    em = resolved.data.fontdimen.quad * scale;
+    ex = resolved.data.fontdimen.xheight * scale;
+  }
   const parseNodeLength = (raw: string): number | null =>
-    parseLength(raw, "pt", { unitFactors: { em: style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE } });
+    parseLength(raw, "pt", { unitFactors: { em, ex } });
 
   const defaultInner = requireDefined(parseNodeLength(".3333em"), "Expected an internal layout value");
   let innerXSep = defaultInner;
@@ -217,7 +233,7 @@ export function resolveNodeLayout(
     baseLineY = measuredText.baselineY;
     // PGF's `mid` anchor is the baseline raised by .5ex, evaluated outside the
     // text box (pgfmoduleshapes.code.tex), i.e. in the ambient font (cmr10: ex = 0.430554 em).
-    midLineY = measuredText.baselineY + 0.5 * 0.430554 * (style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE);
+    midLineY = measuredText.baselineY + 0.5 * ex;
     textRenderInfo = {
       mode: "tex",
       cacheKey: measuredText.cacheKey,
@@ -249,12 +265,12 @@ export function resolveNodeLayout(
     baseLineY = 0;
     // `mid` is the baseline raised by .5ex of the ambient font (pgfmoduleshapes.code.tex,
     // rectangle `\anchor{mid}`), also for an empty box (pgfplots' empty tick labels, E28 `v-glued`).
-    midLineY = 0.5 * 0.430554 * (style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE);
+    midLineY = 0.5 * ex;
   } else if (normalizedText.length === 0) {
     // An empty text box whose \ht/\dp are set (`text height`/`text depth`,
     // e.g. the pgfplots legend matrix): `mid` is the baseline raised by .5ex
     // of the ambient font, as above, not the node font's plain metrics.
-    midLineY = baseLineY + 0.5 * 0.430554 * (style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE);
+    midLineY = baseLineY + 0.5 * ex;
   }
 
   const resolvedMinWidth = Math.max(minWidth, minSize ?? minWidth);

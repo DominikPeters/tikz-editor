@@ -1,6 +1,7 @@
 import type {
   AxisBodyItem,
   AxisCommand,
+  AxisScopeBegin,
   AxisStatement,
   CoordinateOperationItem,
   GroupPlotStatement,
@@ -162,4 +163,50 @@ export function walkPathItems(items: readonly PathItem[], visitor: AstWalkVisito
       walkPathItems(item.body, visitor);
     }
   }
+}
+
+/**
+ * The groups of the axis body (behaviour AB4) and its scopes (AC5). The body
+ * is flat; a brace group's braces are the stray `{`/`}` between items, a
+ * scope is its begin and end markers. `paths`: per body item, the ids of the
+ * groups and scopes around it, outermost first (a marker is outside its own
+ * scope). `scopes`: the scope ids, with their begin markers.
+ */
+type AxisBodyGroups = { paths: Array<readonly number[]>; scopes: ReadonlyMap<number, AxisScopeBegin> };
+export function axisBodyGroupPaths(axis: AxisStatement, source: string): AxisBodyGroups {
+  const paths: Array<readonly number[]> = [];
+  const scopes = new Map<number, AxisScopeBegin>();
+  const scopeIds = new Map<string, number>();
+  const stack: number[] = [];
+  let next = 0;
+  let pos = axis.bodySpan.from;
+  const scan = (from: number, to: number): void => {
+    for (let i = from; i < to; i += 1) {
+      const ch = source[i];
+      if (ch === "\\") { i += 1; continue; }
+      if (ch === "%") { while (i < to && source[i] !== "\n") i += 1; continue; }
+      // A stray `}` never closes a scope: its group would have been opened inside it.
+      if (ch === "{") { stack.push(next); next += 1; } else if (ch === "}" && stack.length > 0 && !scopes.has(stack[stack.length - 1] ?? -1)) stack.pop();
+    }
+  };
+  for (const item of axis.body) {
+    if (item.span.from > pos) scan(pos, item.span.from);
+    if (item.kind === "AxisScopeEnd") {
+      // Groups left open inside the scope end with it.
+      const id = scopeIds.get(item.beginId);
+      if (id !== undefined && stack.includes(id)) while (stack.length > 0 && stack.pop() !== id) { /* close inner groups */ }
+    }
+    paths.push([...stack]);
+    if (item.kind === "AxisScopeBegin") {
+      scopeIds.set(item.id, next);
+      scopes.set(next, item);
+      stack.push(next);
+      next += 1;
+      // The scope's items follow its option list; its own markers are not scanned for braces.
+      pos = item.span.to;
+      continue;
+    }
+    pos = Math.max(pos, item.span.to);
+  }
+  return { paths, scopes };
 }

@@ -2396,3 +2396,28 @@ quarter interval) is not explained by the U7 formula alone; not swept. Corpus
 2301.09778/010 and /022: the 6 colour differences each are coincident `o` marks of
 three plots at the same point (BLER = 1) in different colours, paired arbitrarily by
 the comparison's geometric matching; not an editor rule.
+
+## AG. Review regression checks (2026-11-29)
+
+**AG1 — Math declarations apply to data inputs.** An axis with
+`declare function={twice(\t)=2*\t;}` accepts both
+`\addplot coordinates {(0,{twice(1)}) (1,{twice(2)})};` and
+`\addplot table[x=a,y expr=twice(\thisrow{b})]{a b<newline>0 1<newline>1 2<newline>};`.
+LuaLaTeX with `compat=1.18` reports `ymax=4.2000122` for each through
+`\pgfplotsextra{\typeout{\pgfkeysvalueof{/pgfplots/ymax}}}`. The editor's
+coordinate and table readers must receive the same declared functions as sampled
+expressions. Scope trig format also applies to data expressions; `trig format plots`
+is the separate override for sampled expressions. Covered across picture, axis and
+plot declarations in `test/pgfplots-evaluate.spec.ts`, including scope isolation and
+cache invalidation; the coordinate/table case is also in the export compile suite.
+
+**AG2 — `node font` precedes shape measurement.** PGF's `tikz.code.tex` executes
+`\tikz@node@textfont` before entering the node text box, and `\tikz@textfont`
+inside it. Thus `node font` changes the `em`/`ex` used by the shape, whereas `font`
+changes only its text. With TU Latin Modern (`\usepackage{fontspec}`), LuaLaTeX's
+east-to-west anchor distance of an empty `\node[node font=\Huge] (n) {};` is
+16.98486pt, versus 7.06595pt for `font=\Huge`. Adding `font=\tiny` to the former,
+in either option order, keeps the shape width. The path widths exclude 0.4pt of
+outer separation. The editor agrees within 0.001pt; no oracle tolerance changed.
+Regression checks in `test/semantic-font-context.spec.ts` keep geometry independent
+of the later text font and exercise replacement of inherited assignments.

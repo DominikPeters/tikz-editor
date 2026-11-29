@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { applyEditPlotDataAction, readPlotDataGrid, type PlotDataChange } from "@tikz-editor/core/edit/pgfplots/plot-data";
+import { readPlotDataGrid, type PlotDataChange } from "@tikz-editor/core/edit/pgfplots/plot-data";
+import { findAxisStatement } from "@tikz-editor/core/ast/walk";
+import { parseTikzForEdit } from "@tikz-editor/core/edit/parse-options";
 import { owningAxisId } from "@tikz-editor/core/pgfplots/edit-ids";
 import { useEditorStore } from "../../store/store";
 import { CustomDropdown } from "../CustomDropdown";
 import { Modal } from "../Modal";
 import css from "./PlotDataPanel.module.css";
+import { usePlotDataContext } from "./usePlotDataContext";
+import { executeDocumentEdit } from "../../edit-execution";
 
 /**
  * Edit Data…: the data of one plot as a grid (core plot-data.ts). A floating
@@ -34,11 +38,11 @@ export function parsePastedBlock(text: string): string[][] {
 }
 
 export function PlotDataPanel(props: { plotId: string; onClose: () => void }): JSX.Element {
-  const source = useEditorStore((s) => s.source);
+  const { source, parseOptions, editContext } = usePlotDataContext();
   const dispatch = useEditorStore((s) => s.dispatch);
   const [plotId, setPlotId] = useState(props.plotId);
   useEffect(() => { setPlotId(props.plotId); }, [props.plotId]);
-  const grid = useMemo(() => readPlotDataGrid(source, plotId), [plotId, source]);
+  const grid = useMemo(() => readPlotDataGrid(source, plotId, parseOptions), [parseOptions, plotId, source]);
   const [active, setActive] = useState<Active>({ row: 0, column: 0 });
   const [draft, setDraftState] = useState<string | null>(null);
   // The draft as of now: an editor removed after Enter or Escape still fires its blur, which must not commit again.
@@ -52,13 +56,11 @@ export function PlotDataPanel(props: { plotId: string; onClose: () => void }): J
 
   const plots = useMemo(() => {
     const axisId = owningAxisId(plotId);
-    const parsed = useEditorStore.getState().snapshot.parseResult;
-    const axis = parsed?.figure.body.find((statement) => statement.kind === "Axis" && statement.id === axisId);
+    const parsed = parseTikzForEdit(source, parseOptions);
+    const axis = axisId ? findAxisStatement(parsed.figure.body, axisId) : null;
     if (axis?.kind !== "Axis") return [{ value: plotId, label: "Plot" }];
     return axis.body.flatMap((item) => (item.kind === "AddPlot" ? [{ value: item.id, label: `Plot ${String(item.plotIndex + 1)} (${item.input.kind === "table" ? "table" : item.input.kind})` }] : []));
-    // The parse result follows `source`; re-read when the source changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plotId, source]);
+  }, [parseOptions, plotId, source]);
 
   const rows = grid.kind === "coordinates" || grid.kind === "table" || grid.kind === "readonly" ? grid.rows : [];
   const columns = grid.kind === "coordinates" || grid.kind === "table" || grid.kind === "readonly" ? grid.columns : [];
@@ -86,7 +88,7 @@ export function PlotDataPanel(props: { plotId: string; onClose: () => void }): J
   }, []);
 
   const apply = useCallback((change: PlotDataChange): boolean => {
-    const result = applyEditPlotDataAction(source, plotId, change);
+    const result = executeDocumentEdit(editContext, { kind: "editPlotData", plotId, change }, { parseOptions: { preparedParse: parseOptions.preparedParse } });
     if (result.kind !== "success" && result.kind !== "partial") {
       setMessage(result.kind === "unsupported" ? result.reason : "The change could not be made.");
       return false;
@@ -94,7 +96,7 @@ export function PlotDataPanel(props: { plotId: string; onClose: () => void }): J
     setMessage(null);
     dispatch({ type: "APPLY_EDIT_ACTION", action: { kind: "editPlotData", plotId, change } });
     return true;
-  }, [dispatch, plotId, source]);
+  }, [dispatch, editContext, parseOptions.preparedParse, plotId]);
 
   const valueAt = (cell: Active): string => (cell.row < 0 ? columns[cell.column]?.label ?? "" : rows[cell.row]?.[cell.column] ?? "");
 

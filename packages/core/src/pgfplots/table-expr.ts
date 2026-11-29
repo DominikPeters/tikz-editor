@@ -9,7 +9,7 @@
  * to `compilePgfMathExpression` in float mode; this is the table-specific
  * part (column references to variables).
  */
-import { compilePgfMathExpression } from "../semantic/pgfmath/evaluator.js";
+import { compilePgfMathExpression, type PgfMathScope } from "../semantic/pgfmath/evaluator.js";
 
 export type RowValues = { cells: readonly number[]; coordindex: number; lineno: number };
 
@@ -28,7 +28,7 @@ function letters(index: number): string {
 }
 
 /** `names` are the table's column names (null without a header: names are then the indices). */
-export function compileTableExpression(expression: string, names: readonly string[] | null): CompiledTableExpression {
+export function compileTableExpression(expression: string, names: readonly string[] | null, scope: PgfMathScope = {}): CompiledTableExpression {
   const columns: number[] = [];
   const variableOf = new Map<number, string>();
   const missing: string[] = [];
@@ -54,7 +54,7 @@ export function compileTableExpression(expression: string, names: readonly strin
     });
   if (missing.length > 0) return { ok: false, message: `the table has no column \`${missing[0] ?? ""}\`` };
   const variables = [...columns.map((index) => variableOf.get(index) ?? ""), "\\coordindex", "\\lineno"];
-  const compiled = compilePgfMathExpression(rewritten, { mode: "float", variables });
+  const compiled = compilePgfMathExpression(rewritten, { ...scope, mode: "float", variables });
   if (!compiled.ok) return { ok: false, message: compiled.message };
   const fn = compiled.fn;
   const bindings: number[] = Array.from({ length: variables.length }, () => 0);
