@@ -84,4 +84,33 @@ describe("TEXINPUTS in the document graphics context", () => {
     expect(watched).toContain(`${directory}/.latexmkrc`);
     expect(watched).toContain(`${directory}/colorthemes/beamercolorthemegemini.sty`);
   });
+  it("finds pgfplots table files through TEXINPUTS, and reads them as data", async () => {
+    // Merge of the poster and pgfplots strands: table files go through the
+    // same search folders as themes and inputs (\openin uses kpathsea).
+    const directory = "/tmp/tex-search-tables";
+    const files = new Map([
+      [`${directory}/.latexmkrc`, String.raw`$ENV{'TEXINPUTS'} = './data//:' . ($ENV{'TEXINPUTS'} || '');`],
+      [`${directory}/data/points.dat`, "x y\n0 0\n1 2\n% \\usetheme{nothing}\n"],
+    ]);
+    const reads: string[] = [];
+    setActiveEditorPlatform({ id: directory, persistence: { load: () => null, save() {} }, files: {
+      readLocalAsset: async (path) => {
+        reads.push(path);
+        const text = files.get(path);
+        return text === undefined ? { status: "missing", path }
+          : { status: "ok", path, revision: String(text.length), size: text.length, bytesBase64: Buffer.from(text, "utf8").toString("base64") };
+      },
+      listGraphicsFiles: async () => ({ files: [], directories: [] }),
+    } });
+    const source = String.raw`\documentclass{beamer}
+\usepackage{pgfplots}
+\begin{document}\begin{frame}\begin{tikzpicture}\begin{axis}\addplot table {points.dat};\end{axis}\end{tikzpicture}\end{frame}\end{document}`;
+    const documentFileRef = { kind: "file" as const, name: "plot.tex", provider: "desktop-fs" as const, path: `${directory}/plot.tex` };
+    const context = await prepareDocumentGraphicsContext({ source, documentFileRef });
+    expect(context.projectFiles?.readText("points.dat")).toContain("1 2");
+    expect(reads).toContain(`${directory}/data/points.dat`);
+    // A table is data: nothing in it is followed as a theme.
+    expect(reads.some(path => path.endsWith("beamerthemenothing.sty"))).toBe(false);
+    expect(documentGraphicsWatchPaths({ source, documentFileRef })).toContain(`${directory}/data/points.dat`);
+  });
 });
