@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { buildRuntimeTexFont, createRuntimeOutlines, type RuntimeHarfBuzz } from "../packages/core/src/text/tex/fonts/runtime-opentype.js";
+import { buildRuntimeTexFont, createRuntimeOutlines } from "../packages/core/src/text/tex/fonts/runtime-opentype.js";
 
 type OracleFont = {
   file: string;
@@ -26,7 +26,7 @@ function texLiveFont(file: string): Uint8Array | null {
   }
 }
 
-const hb = await import("harfbuzzjs") as unknown as RuntimeHarfBuzz;
+const hb = await import("harfbuzzjs");
 
 describe.each(oracle.fonts)("runtime OpenType font $file against LuaLaTeX", (expected) => {
   const bytes = texLiveFont(expected.file);

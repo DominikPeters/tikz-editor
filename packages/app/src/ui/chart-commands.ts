@@ -15,7 +15,7 @@ import { legendAssociationFor } from "@tikz-editor/core/edit/pgfplots/legend-edi
 import { applyReorderPlotsAction } from "@tikz-editor/core/edit/pgfplots/axis-actions";
 import type { EditParseOptions } from "@tikz-editor/core/edit/parse-options";
 import { resolvePropertyTarget } from "@tikz-editor/core/edit/property-target";
-import { isAxisId, owningAxisId, parseAxisDescriptionId, parseAxisPlotId } from "@tikz-editor/core/pgfplots/edit-ids";
+import { isAxisId, parseAxisDescriptionId, parseAxisPlotId } from "@tikz-editor/core/pgfplots/edit-ids";
 import { legendEntryOf } from "@tikz-editor/core/pgfplots/legend";
 import type { SceneElement } from "@tikz-editor/core/semantic/types";
 import { normalizeOptionKey } from "@tikz-editor/core/edit/option-key";
@@ -215,11 +215,4 @@ export function plotReorderAvailability(
   if (selection?.kind !== "plot") return null;
   const result = applyReorderPlotsAction(source, [selection.plotId], direction, parseOptions);
   return result.kind === "unsupported" ? { enabled: false, reason: result.reason } : { enabled: true };
-}
-
-/** The owning axis of the single selected id, if any. */
-export function selectedAxisId(selectedElementIds: ReadonlySet<string>): string | null {
-  if (selectedElementIds.size !== 1) return null;
-  const [id = ""] = selectedElementIds;
-  return owningAxisId(id);
 }

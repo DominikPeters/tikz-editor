@@ -362,7 +362,8 @@ ${word} text.
   const project = files({ "blocks/a.tex": "\\begin{block}{B}\nIncluded.\n\\end{block}\n" });
   const trees = (source: string, extra: object) => {
     const prepared = prepareBeamerDocument(source, { projectFiles: project, ...extra });
-    return { prepared, tree: String(prepared.syntax.tree) };
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string -- lezer Tree.toString prints the parse structure.
+    return { prepared, tree: prepared.syntax.tree.toString() };
   };
 
   for (const masked of [false, true]) {

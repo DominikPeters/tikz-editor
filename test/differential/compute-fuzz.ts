@@ -334,6 +334,7 @@ export async function runOps(documents: readonly FuzzDocument[], ops: readonly F
     recordReach(reach, actual.snapshot);
     if (request.source.includes("fuzz-images/")) {
       const svg = actual.snapshot.deck?.activeFrame?.svg ?? actual.snapshot.svg?.svg ?? "";
+      // eslint-disable-next-line vitest/no-conditional-tests -- This is RegExp.test, not a conditional test declaration.
       if (fuzzProjectDiskKey() === startingFiles && /data-tex-includegraphics-status="(?:missing|unsupported)"/u.test(svg)) throw new Mismatch("image-assets", request, ["Controlled image was unresolved"]);
       count(reach, "graphics:resolved", (svg.match(/<image\b/gu) ?? []).length);
     }

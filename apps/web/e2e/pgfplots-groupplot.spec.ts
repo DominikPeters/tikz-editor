@@ -39,8 +39,8 @@ const parsed = parseTikz(SOURCE, { includeContextDefinitions: true, recover: tru
 const group = parsed.figure.body.find((statement): statement is GroupPlotStatement & typeof statement => statement.kind === "GroupPlot");
 if (!group) throw new Error("no group");
 const GROUP = group.id;
-const LEFT = group.cells[0]!.id;
-const RIGHT = group.cells[1]!.id;
+const LEFT = group.cells[0].id;
+const RIGHT = group.cells[1].id;
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(screenshotDir, `${name}.png`) });

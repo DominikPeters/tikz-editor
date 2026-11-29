@@ -70,7 +70,7 @@ describe("TeX primitives in text", () => {
     expect(all.map(glyph => String.fromCharCode(glyph.code)).join("")).not.toContain("boldmath");
     const xs = all.filter(glyph => glyph.code === 120);
     expect(xs).toHaveLength(2);
-    expect(xs[0]!.fontName).not.toBe(xs[1]!.fontName);
+    expect(xs[0].fontName).not.toBe(xs[1].fontName);
   });
 });
 

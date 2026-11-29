@@ -3,7 +3,7 @@
 // group, resizing a cell, the group inspector).
 import { describe, expect, it } from "vitest";
 
-import type { AxisStatement, GroupPlotStatement, Statement } from "../packages/core/src/ast/types.js";
+import type { GroupPlotStatement, Statement } from "../packages/core/src/ast/types.js";
 import { collectAxes, walkStatements } from "../packages/core/src/ast/walk.js";
 import { applyEditAction, type EditAction } from "../packages/core/src/edit/actions.js";
 import { GROUP_CELL_MOVE_REASON, readAxisEditInfo } from "../packages/core/src/edit/pgfplots/axis-actions.js";
@@ -72,12 +72,12 @@ describe("groupplots: parsing", () => {
       expect(slice(GROUP, cell.beginSpan)).toBe("\\nextgroupplot");
       expect(cell.endSpan).toBeUndefined();
     }
-    expect(slice(GROUP, group.cells[0]!.optionsSpan!)).toBe("[title=A]");
-    expect(group.cells[1]!.optionsSpan).toBeUndefined();
+    expect(slice(GROUP, group.cells[0].optionsSpan!)).toBe("[title=A]");
+    expect(group.cells[1].optionsSpan).toBeUndefined();
     // Plot ids stay axis:N:plot:M, numbered per cell.
-    expect(group.cells[1]!.body.filter((item) => item.kind === "AddPlot").map((item) => item.id)).toEqual([`${group.cells[1]!.id}:plot:0`, `${group.cells[1]!.id}:plot:1`]);
+    expect(group.cells[1].body.filter((item) => item.kind === "AddPlot").map((item) => item.id)).toEqual([`${group.cells[1].id}:plot:0`, `${group.cells[1].id}:plot:1`]);
     // The cell spans the \nextgroupplot through its last item.
-    expect(slice(GROUP, group.cells[3]!.span).trim()).toBe("\\nextgroupplot\n\\addplot coordinates {(0,0) (1,2)};");
+    expect(slice(GROUP, group.cells[3].span).trim()).toBe("\\nextgroupplot\n\\addplot coordinates {(0,0) (1,2)};");
     // Walks see the cells (and their TikZ statements) as axes.
     const body = parseTikz(GROUP, { includeContextDefinitions: true }).figure.body;
     expect(collectAxes(body).map((axis) => axis.id)).toEqual(group.cells.map((cell) => cell.id));
@@ -161,10 +161,10 @@ describe("groupplots: group style and placement (AD1-AD5)", () => {
     const boxes = cells.map((cell) => readAxisEditInfo(result.scene.elements, cell.id)!.box);
     // Measured: c2r1 box x from 223.451, c1r2 box top at -28.453 (1cm below), boxes 195 x 162.
     expect(boxes[0]).toMatchObject({ x0: 0, y0: 0 });
-    expect(boxes[1]!.x0).toBeCloseTo(223.451, 2);
-    expect(boxes[2]!.y1).toBeCloseTo(-28.453, 2);
-    expect(boxes[3]!.x0).toBeCloseTo(223.451, 2);
-    expect(boxes[3]!.y0).toBeCloseTo(-190.451, 2);
+    expect(boxes[1].x0).toBeCloseTo(223.451, 2);
+    expect(boxes[2].y1).toBeCloseTo(-28.453, 2);
+    expect(boxes[3].x0).toBeCloseTo(223.451, 2);
+    expect(boxes[3].y0).toBeCloseTo(-190.451, 2);
     // The group's edit carrier unites the cells' bounding boxes.
     const carrier = result.scene.elements.find((element): element is ScenePath => element.kind === "Path" && element.pgfplotsGroup !== undefined);
     expect(carrier?.pgfplotsGroup?.cellIds).toEqual(cells.map((cell) => cell.id));
@@ -185,8 +185,8 @@ describe("groupplots: group style and placement (AD1-AD5)", () => {
     // The last cell draws both plot lines (its own and the extra cell's).
     const cells = groupOf(source).cells;
     const lines = (axisId: string) => result.scene.elements.filter((element) => element.kind === "Path" && element.sourceRef.sourceId.startsWith(`${axisId}:plot:`) && element.id.includes("line")).length;
-    expect(lines(cells[0]!.id)).toBe(1);
-    expect(lines(cells[1]!.id) + lines(cells[2]!.id)).toBe(2);
+    expect(lines(cells[0].id)).toBe(1);
+    expect(lines(cells[1].id) + lines(cells[2].id)).toBe(2);
   });
 
   it("reports a cell name that the next cell cannot be placed by (AD3)", () => {
@@ -203,15 +203,15 @@ describe("groupplots: editing basics", () => {
 
   it("a cell is an axis target whose options are the \\nextgroupplot's", () => {
     const [first, second] = cellIds(GROUP);
-    const target = resolvePropertyTarget(GROUP, second!, {});
+    const target = resolvePropertyTarget(GROUP, second, {});
     expect(target.kind === "found" ? target.target.kind : null).toBe("pgfplots-axis");
     const titled = succeed(GROUP, { kind: "setProperty", elementId: second, level: "command", key: "title", value: "B" });
     expect(titled).toContain("\\nextgroupplot[title=B]\n\\addplot coordinates {(0,1) (2,0)};");
     const retitled = succeed(GROUP, { kind: "setProperty", elementId: first, level: "command", key: "title", value: "Z" });
     expect(retitled).toContain("\\nextgroupplot[title=Z]");
     // The axis inspector works for a cell; the group inspector for the group.
-    expect(buildPgfplotsInspectorDescriptor(GROUP, second!, evaluate(GROUP).result.scene.elements)?.elementKind).toBe("axis");
-    expect(buildPgfplotsInspectorDescriptor(GROUP, `${second!}:plot:1`, evaluate(GROUP).result.scene.elements)?.elementKind).toBe("plot");
+    expect(buildPgfplotsInspectorDescriptor(GROUP, second, evaluate(GROUP).result.scene.elements)?.elementKind).toBe("axis");
+    expect(buildPgfplotsInspectorDescriptor(GROUP, `${second}:plot:1`, evaluate(GROUP).result.scene.elements)?.elementKind).toBe("plot");
   });
 
   it("shows a cell's inherited width and height as the group writes them", () => {
@@ -220,10 +220,10 @@ describe("groupplots: editing basics", () => {
       return Object.fromEntries(props.filter((p) => p.id === "pgfplots-width" || p.id === "pgfplots-height").map((p) => [p.id, p.kind === "text" ? p.placeholder : null]));
     };
     const [first] = cellIds(GROUP);
-    expect(sizeFields(GROUP, first!)).toEqual({ "pgfplots-width": "4cm", "pgfplots-height": "3cm" });
+    expect(sizeFields(GROUP, first)).toEqual({ "pgfplots-width": "4cm", "pgfplots-height": "3cm" });
     // A cell's own height wins; the width is still the group's.
     const own = GROUP.replace("\\nextgroupplot[title=A", "\\nextgroupplot[height=5cm, title=A");
-    expect(sizeFields(own, cellIds(own)[0]!)).toMatchObject({ "pgfplots-width": "4cm" });
+    expect(sizeFields(own, cellIds(own)[0])).toMatchObject({ "pgfplots-width": "4cm" });
   });
 
   it("refuses to move a cell, and moves the group by its first cell's at", () => {
@@ -246,10 +246,10 @@ describe("groupplots: editing basics", () => {
 
   it("resizes a cell by its own width, without an at", () => {
     const [, second] = cellIds(GROUP);
-    const info = readAxisEditInfo(evaluate(GROUP).result.scene.elements, second!)!;
+    const info = readAxisEditInfo(evaluate(GROUP).result.scene.elements, second)!;
     const right = info.frame.e + info.bbox.maxX;
     const resized = succeed(GROUP, { kind: "resizeElement", elementId: second, role: "right", newWorld: { x: right + 28.452756, y: 0 }, referenceBounds: { minX: info.frame.e + info.bbox.minX, minY: info.frame.f + info.bbox.minY, maxX: right, maxY: info.frame.f + info.bbox.maxY } });
-    const cell = groupOf(resized).cells[1] as AxisStatement;
+    const cell = groupOf(resized).cells[1];
     expect(slice(resized, cell.optionsSpan!)).toMatch(/^\[width=5cm(, height=3cm)?\]$/u);
     expect(resized).not.toContain("at={");
   });

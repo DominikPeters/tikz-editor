@@ -39,7 +39,7 @@ function targets(source: string): Array<[string, string]> {
 function conversions(source: string, elementId: string): Array<ChartTypeConversion<string>> {
   const list = readChartTypeConversions(source, elementId, evaluate(source).result.scene.elements);
   if (!list) throw new Error(`no conversions for ${elementId}`);
-  return list.options as Array<ChartTypeConversion<string>>;
+  return list.options;
 }
 
 function change(source: string, elementId: string, chartType: string): string {

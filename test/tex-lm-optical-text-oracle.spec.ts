@@ -82,7 +82,7 @@ function measure(text: string) {
 function renderedFaces(text: string): string[] {
   const { metrics } = measure(text);
   const body = engine.renderFromCache(metrics.cacheKey)?.body ?? "";
-  return [...new Set([...body.matchAll(/data-tex-font="([^"]+)"/g)].map(match => match[1]!))];
+  return [...new Set([...body.matchAll(/data-tex-font="([^"]+)"/g)].map(match => match[1]))];
 }
 
 describe("Latin Modern optical sizes against LuaLaTeX", () => {
@@ -106,7 +106,7 @@ describe("Latin Modern optical sizes against LuaLaTeX", () => {
       let maxError = 0;
       let checked = 0;
       oracle.strings.forEach((text, index) => {
-        const [wd, ht, dp] = oracle.faces[face]!.boxes[index]!;
+        const [wd, ht, dp] = oracle.faces[face].boxes[index];
         const got = measure(prefix + text);
         const widthKnown = knownAccentKernWidth(config.font, text);
         const errors = [widthKnown ? 0 : got.wd - wd, got.ht - ht, got.dp - dp];

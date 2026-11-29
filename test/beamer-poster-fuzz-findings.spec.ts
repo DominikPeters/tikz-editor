@@ -39,7 +39,7 @@ describe("poster fuzzer findings, 2026-11-27", () => {
 \begin{frame}\hspace{\colw}X\end{frame}
 \end{document}`);
     expect(diagnostics.filter(item => item.code === "beamer-length-unsupported")).toEqual([]);
-    expect(paragraphs[0]!.firstX - 28.452756).toBeCloseTo(113.81102, 3);
+    expect(paragraphs[0].firstX - 28.452756).toBeCloseTo(113.81102, 3);
   });
 
   // rej-20261130 case 6: LuaLaTeX puts the second block directly below the first;

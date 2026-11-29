@@ -78,7 +78,7 @@ describe("pgfplots axis scopes: grammar and AST", () => {
     const axis = axisOf(SOURCE);
     expect(axisBodyStatements(axis).map((statement) => statement.kind)).toEqual(["Path"]);
     const kinds: string[] = [];
-    walkStatements([axis as Statement], { onStatement: (statement) => { kinds.push(statement.kind); } });
+    walkStatements([axis], { onStatement: (statement) => { kinds.push(statement.kind); } });
     expect(kinds).toEqual(["Axis", "Path"]);
   });
 

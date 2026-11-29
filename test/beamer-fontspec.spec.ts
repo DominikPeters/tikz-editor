@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { prepareBeamerDocument, scanBeamerDocument } from "../packages/core/src/beamer/index.js";
 import { beamerFontFileRequests, createBeamerProjectFiles } from "../packages/core/src/beamer/project-files.js";
 import { scanBeamerFontspecDeclarations } from "../packages/core/src/beamer/theme/fontspec.js";
-import { buildRuntimeTexFont, type RuntimeHarfBuzz } from "../packages/core/src/text/tex/fonts/runtime-opentype.js";
+import { buildRuntimeTexFont } from "../packages/core/src/text/tex/fonts/runtime-opentype.js";
 import { registerRuntimeTexFont, runtimeTexFontId } from "../packages/core/src/text/tex/fonts/runtime-registry.js";
 
 const preamble = (lines: string) => String.raw`\documentclass{beamer}
@@ -90,7 +90,7 @@ describe("runtime fonts in a frame", () => {
   const bytes = texLiveFont("Lato-Light.ttf");
 
   it.skipIf(!bytes)("sets text in the runtime font, with kerns against spaces added to the glue", async () => {
-    const hb = await import("harfbuzzjs") as unknown as RuntimeHarfBuzz;
+    const hb = await import("harfbuzzjs");
     const id = runtimeTexFontId("Lato-Light.ttf");
     const data = buildRuntimeTexFont(hb, bytes!, "Lato-Light.ttf");
     registerRuntimeTexFont(id, data);
