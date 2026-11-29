@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,xmin=-2,xmax=2,ymin=-0.5,ymax=4.5]
+\addplot[blue,thick,name path=f,domain=-2:2,samples=17] {4-x^2};
+\path[name path=axis] (axis cs:-2,0) -- (axis cs:2,0);
+\addplot[blue!20] fill between[of=f and axis];
+\end{axis}
+\end{tikzpicture}

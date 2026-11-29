@@ -74,6 +74,22 @@ export const capabilityMatrix: CapabilityMatrix = {
     edit: "none",
     fixtures: ["pgfmath_random_functions"]
   },
+  pgfmath_number_printing: {
+    parser: "none",
+    semantic: "stable",
+    svg: "stable",
+    edit: "none",
+    fixtures: ["pgfmath_number_printing"]
+  },
+  pgfmath_declare_function: {
+    parser: "none",
+    semantic: "partial",
+    svg: "stable",
+    edit: "none",
+    fixtures: ["pgfmath_declare_function"],
+    notes:
+      "declare function and trig format=deg|rad apply to pgfmath expressions in the picture, scope, path or pic that sets them. trig format does not yet change polar coordinates or angle keys such as rotate, and a \\foreach variable still replaces a parameter of the same name."
+  },
   options_structured: {
     parser: "stable",
     semantic: "stable",
@@ -136,6 +152,24 @@ export const capabilityMatrix: CapabilityMatrix = {
     fixtures: ["backgrounds_library"],
     notes:
       "V1 supports background scopes and documented end-picture background rectangle/grid/side hooks via semantic scene layers."
+  },
+  pgf_layers: {
+    parser: "stable",
+    semantic: "stable",
+    svg: "stable",
+    edit: "partial",
+    fixtures: ["pgf_layers"],
+    notes:
+      "Layers declared before or in the picture, painted in the order of the list at the picture's end; layer content resets the PDF graphic state and escapes enclosing clips as in pdfTeX; unlisted, discard and lost-to-main content is dropped with diagnostics. `on background layer` shares the mechanism. Statements inside are edited like a scope's; the environment cannot take options."
+  },
+  pgf_environments: {
+    parser: "stable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgf_environments"],
+    notes:
+      "{pgfscope} groups like a scope; {pgfinterruptboundingbox} keeps its content out of the bounding box; {pgflowlevelscope} and {pgfviewboxscope} apply their canvas transformation to coordinates only (line widths and text unscaled) and leave the bounding box alone; {pgftransparencygroup} draws its content ungrouped. Each warns where it differs from TeX."
   },
   arrow_tips: {
     parser: "stable",
@@ -431,6 +465,22 @@ export const capabilityMatrix: CapabilityMatrix = {
     svg: "partial",
     edit: "none",
     fixtures: ["plot_operation"]
+  },
+  plot_marks: {
+    parser: "stable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["plot_marks"],
+    notes: "Basic marks (*, x, +, ball) with mark size, mark options (style and local transform), mark repeat/phase/indices, mark=none and only marks, painted after the path under the canvas transform; geometry matches PGF within 0.01pt. ball uses an SVG radial-gradient approximation of the ball shading; the text mark is not rendered."
+  },
+  plot_marks_library: {
+    parser: "stable",
+    semantic: "stable",
+    svg: "stable",
+    edit: "none",
+    fixtures: ["plot_marks_library"],
+    notes: "Every mark of the PGF plotmarks library, including mark color for the half-filled marks; geometry matches PGF within 0.01pt. Export infers \\usetikzlibrary{plotmarks}."
   },
   to_operation: {
     parser: "stable",
@@ -833,6 +883,182 @@ export const capabilityMatrix: CapabilityMatrix = {
     edit: "partial",
     fixtures: ["beamer_frame_continuations"],
     notes: "Beamer allowframebreaks renders forced and automatic continuation pages at legal vertical breaks, with stock continuation titles, list glue, split topskip, and footnotes on the final page. Continuation page count is distinct from overlay step count. LuaLaTeX glyph and rule snapshots cover these contracts. Arbitrary continuation template definitions and custom output-routine changes are not implemented.",
+  },
+  pgfplots_axis: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_axis"],
+    notes: "`axis` (linear; log axes: pgfplots_log_axes): size model (width, height, scale only axis, unit vectors, scale, `axis equal`, `axis equal image`, `unit vector ratio(*)`, `unit rescale keep size`: behaviour AA), automatic and explicit limits with enlargement, axis box, clip, grids, tick marks, paint order, at/anchor and `name`/`current axis` anchors, checked against LuaLaTeX on the oracle fixtures (test/pgfplots-oracle-compare.spec.ts). The axis is one selectable object. Unsupported keys warn by name. Editing: move writes `at=`, resize writes `width`/`height` (inverse size model), inspector sections (elements, labels, size, limits, axis lines, modes, ticks: step, positions, labels, label size/colour/rotation, number format; grid line colour and dash, legend position), one-click title/label/legend add and remove, insert plot, reset plot style (test/pgfplots-chart-elements.spec.ts), Change Chart Type for the axis and each plot where the switch is known clean, each offered switch checked against LuaLaTeX (test/pgfplots-chart-type.spec.ts, experiment E26), a data grid for coordinates and inline or `\\pgfplotstableread` tables (test/pgfplots-plot-data.spec.ts), insert templates for seven chart kinds (test/pgfplots-editing.spec.ts). On Beamer slides: the lengths and text colour of the picture's place (behaviour Y4), `\\only`/`\\alt`/`\\pause` in the axis body as pgfplots applies them (Y5), Insert on a slide adds a picture with the axis, checked against LuaLaTeX (test/pgfplots-beamer.spec.ts)."
+  },
+  pgfplots_ticks: {
+    parser: "not-applicable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_ticks"],
+    notes: "Automatic ticks (step, list, few-ticks fallback), explicit lists with `...`, `\\empty`, `data`, `xtick distance`, `xticklabels`, minor ticks, tick align/pos, tick label position, number formatting via `\\pgfmathprintnumber`, scaled ticks with the scale label (`true|false|base 10:e|real:num|manual:{label}{\\pgfmathparse{…}}`, `scale ticks above/below exponent`; behaviour T6), `extra x ticks` with labels, `xmajorticks`/`ticks=none`, `tickwidth`, rotated tick labels (behaviour I, J, D, T); `xminorticks=false` is diagnosed."
+  },
+  pgfplots_axis_descriptions: {
+    parser: "not-applicable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_axis_descriptions"],
+    notes: "`xlabel`, `ylabel`, `title` placed per behaviour E1-E3 as nodes through the TikZ node pipeline, with label/title styles, `label shift`, fonts; the picture bounding box per F1. Editing: labels and title are sub-selections, edited in place on the canvas (text spans into `xlabel=` and friends)."
+  },
+  pgfplots_axis_coordinates: {
+    parser: "not-applicable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_axis_coordinates"],
+    notes: "Embedded TikZ in an axis: `axis cs`, `rel axis cs`, `axis description cs` through a coordinate-system registry, bare coordinates as axis cs (the data map is the frame transform, so coordinate edit handles work), clipped at the right paint slot; unknown `<name> cs:` is diagnosed instead of being read as canvas. `\\begin{scope}[...]` in the body (any depth, in loops and groups) holds plots too: its options are appended to theirs, its transformation moves plot lines twice and marks once, its `\\clip` clips the lines (behaviour AC5); a scope `on background layer` is diagnosed."
+  },
+  pgfplots_log_axes: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_log_axes"],
+    notes: "`semilogxaxis`, `semilogyaxis`, `loglogaxis`, `xmode=log` (from options or `every axis` styles; a bare `\\pgfplotsset{xmode=log}` has no effect, as in pgfplots): internal log coordinate, `log basis x`, enlargement in log space, non-positive points discarded, the measured automatic tick rule (decade and fractional steps), minor log ticks, `10^k`, `m·10^k` (extra ticks) and `log ticks with fixed point` labels, `xtickten`, explicit lists (behaviour Q). Bare coordinates and `axis cs` map their logarithm and dragging writes data values. Fractional-step tick positions ignore TeX's fixed-point drift (Q3b); `try min ticks log` other than 3 is diagnosed."
+  },
+  pgfplots_axis_lines: {
+    parser: "not-applicable",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_axis_lines"],
+    notes: "`axis lines`, `axis x/y line` and starred variants (box, bottom/left, top/right, middle/center, none), `hide axis`, `hide x axis`, the every (non) boxed styles (centred ticks, no enlargement, stealth tips), ticks and labels on the drawn line, `hide obscured x ticks`, label placement per mode, `axis line style` and the outer/inner/x/y variants, `x dir=reverse` (behaviour R, S1). `separate axis lines=true` and `axis line shift` are diagnosed."
+  },
+  pgfplots_addplot_coordinates: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_addplot_coordinates"],
+    notes: "`\\addplot coordinates` draws sharp lines and marks with the default cycle list, `\\addplot+`/`\\addplot[...]` semantics, line options, `only marks`, `mark`, `mark size`, `mark options`. Symbolic coordinates and error bars are not drawn. Editing: point handles rewrite one `(x,y)` in data units; plots are sub-selections with an inspector, deletable and reorderable with their legend entry."
+  },
+  pgfplots_addplot_expression: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_addplot_expression"],
+    notes: "`\\addplot {expr}` and parametric `({x},{y})` are sampled in pgfmath float mode (no TeX dimension limit): `domain`, `samples`, `samples at`, `variable`, `trig format plots`, `declare function`, macros; `unbounded coords=discard|jump`, `restrict x/y to domain[*]`. Checked against LuaLaTeX on 44 expressions (behaviour M). `x filter/.code` and `\\addplot3` expressions are not supported."
+  },
+  pgfplots_addplot_table: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_addplot_table"],
+    notes: "Inline tables, files through the document resolver (`readTextFile`; a missing file or a host without a document folder is diagnosed by name) and `\\pgfplotstableread` tables; column names and indices, `x expr`/`y expr` with `\\thisrow`, `\\thisrowno`, `\\coordindex`, `\\lineno`; `col sep`, `row sep` (incl. `crcr`), `header`, `skip first n`, comment/ignore/white space chars, `\\pgfplotstableset`; `unbounded coords`, `each nth point`, `restrict x/y/expr to domain`, `skip coords between index` (behaviour V). `create col/…` and `read completely` are not supported."
+  },
+  pgfplots_addplot_other_inputs: {
+    parser: "partial",
+    semantic: "none",
+    svg: "none",
+    edit: "none",
+    fixtures: ["pgfplots_addplot_other_inputs"],
+    notes: "gnuplot, function, shell, file and graphics inputs are recorded as raw text only (`fill between`: see pgfplots_fill_between)."
+  },
+  pgfplots_addplot3: {
+    parser: "partial",
+    semantic: "none",
+    svg: "none",
+    edit: "none",
+    fixtures: ["pgfplots_addplot3"],
+    notes: "`\\addplot3` parses and is marked 3D; 3D axes are out of scope for now."
+  },
+  pgfplots_legend: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_legend"],
+    notes: "Legends from `\\addlegendentry[opts]`, `\\legend`, `legend entries`, `\\addlegendimage`, laid out as PGF's matrix with the documented `every axis legend` style: `legend pos`, `legend style` (at, anchor, draw, fill, font, nodes, cells, column/row sep, every even column), `legend columns` (incl. -1), `legend cell align`, `legend plot pos`, `reverse legend`, `transpose legend`, `line legend`, `area legend`, `empty legend`, `legend image post style`, `forget plot` (behaviour L). Bar legends, `legend image code/.code` and `legend to name`/`\\ref` are diagnosed. Editing: the legend is a sub-selection; dragging writes `legend style={at=...,anchor=...}` or snaps to `legend pos`; entry texts edit in place."
+  },
+  pgfplots_plot_styles: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_plot_styles"],
+    notes: "Plot handlers `sharp plot`, `smooth` (`tension`, initially 0.5), `const plot` (mark left/right/mid), `jump mark left/right/mid`, `ycomb`, `xcomb`; predefined cycle lists (color, black white, exotic, mark list, color list, linestyles, linestyles*), `cycle list={...}` forms, `cycle list shift`, `every axis plot no N`, axis-level `no markers`, `mark repeat`, `mark phase`, `mark indices`, `mark options={scale=...}` (behaviour P). The TikZ context (behaviour AC): picture and enclosing-scope options (line width and `draw=` reset at the axis, colour, font, dash, opacity kept, `every picture` re-applied), `every path` (after plot styles, before element styles), `every mark`, `every node`; `every node` with `draw` and `every mark` in axis options are diagnosed. `cycle multi list` is not supported. Editing: the plot inspector writes colour, line width and style, mark, mark size, only marks, no markers, smooth (`\\addplot+[...]` keeps the cycle list)."
+  },
+  pgfplots_bars: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_bars"],
+    notes: "`ybar`/`xbar` as axis styles (bar cycle list, automatic shifts, ticks outside, bar legend images) and plot handlers, `bar width`/`bar shift` in pt or axis units, `ybar/xbar stacked` and `stack plots` (separate positive/negative sums), `ybar/xbar interval` (behaviour U). Bars on log axes (`log origin`) and the interval axis style's tick labels are not reproduced."
+  },
+  pgfplots_area: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_area"],
+    notes: "`\\closedcycle` (to y = 0 clamped into the limits; stacked areas back along the plot below), `-- (axis cs:…) -- cycle` after the input, `node[pos=…]`/`coordinate[pos=…]` on the plot by data-unit arc length, `area style` (behaviour W). Other trailing path operations are diagnosed."
+  },
+  pgfplots_fill_between: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_fill_between"],
+    notes: "The `fillbetween` library (behaviour AE): `name path` on plots (the line as drawn) and on TikZ paths in the axis or the picture; `\\addplot fill between[of=A and B]` with `reverse=auto|true|false`, `inner moveto=connect|keep`, `split` (exact intersections of lines and curves) with `every segment`, `every odd/even segment`, `every segment no <i>`, `every last segment`, `soft clip`, `soft clip first/second` with `domain`, `domain y`, a rectangle or a named rectangle; the cycle list, `area legend`, layer `pre main` and the paint order of layered axes (`set layers`, `axis on top`). Diagnosed: unknown or later names, `only marks`, bar and closed inputs, `on layer` other than `pre main`, non-rectangular soft clips, `split` with a `reverse` that disagrees with `auto`, `every fill between plot`, `\\tikzfillbetween` and `intersection segments`. Editing: select, delete (with the fills that use a plot's name), colour and opacity."
+  },
+  pgfplots_error_bars: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_error_bars"],
+    notes: "`error bars/` x and y: `dir`, `explicit`, `explicit relative`, `fixed`, `fixed relative`, explicit values from `+-`/`+=`/`-=` and table error columns, `error bar style`, `error mark`, `error mark options` (behaviour X2)."
+  },
+  pgfplots_symbolic_coords: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_symbolic_coords"],
+    notes: "`symbolic x coords`/`symbolic y coords` in coordinates and tables, with name tick labels (behaviour X1). `[normalized]` and `dateplot` are not supported."
+  },
+  pgfplots_nodes_near_coords: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["pgfplots_nodes_near_coords"],
+    notes: "`nodes near coords[=text]`, `nodes near coords align`, `every node near coord`, `point meta=explicit symbolic` (behaviour X3). Other `point meta` sources are not used."
+  },
+  pgfplots_document_lengths: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "not-applicable",
+    edit: "none",
+    fixtures: ["pgfplots_document_lengths"],
+    notes: "`\\textwidth`, `\\linewidth`, `\\columnwidth`, `\\textheight`, paper sizes, `\\axisdefaultwidth/height` and `\\setlength` registers in axis options: the host's frame width, else the measured class values (article, standalone, amsart, beamer with size, paper and twocolumn options), else article 10pt with a diagnostic (behaviour Y)."
+  },
+  pgfplots_groupplots: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "partial",
+    edit: "partial",
+    fixtures: ["pgfplots_groupplots"],
+    notes: "`groupplot` with `\\nextgroupplot[...]` cells (library groupplots, behaviour AD): `group style` keys `group size`, `columns`, `rows`, `horizontal sep`, `vertical sep`, `every plot`, `empty plot`, `xlabels at`, `ylabels at`, `xticklabels at`, `yticklabels at`, `x/y descriptions at`, `group name`; cells placed by their neighbours' box anchors and named `<group name> c<i>r<j>`. Each cell is an axis for editing; cells cannot be moved on their own; a moved group writes the first cell's `at`."
+  },
+  pgfplots_pgfplotsset: {
+    parser: "partial",
+    semantic: "partial",
+    svg: "not-applicable",
+    edit: "none",
+    fixtures: ["pgfplots_pgfplotsset"],
+    notes: "`\\pgfplotsset` in the preamble, picture and axis: key styles (`.style`, `.append style`, `.prefix style`), documented short style keys, user styles, `every axis`, `every axis plot`, element styles (`every tick`, `every axis grid`, labels), `cycle list`, `compat`. `.code` handlers warn."
   },
   render_pipeline: {
     parser: "not-applicable",

@@ -1,0 +1,20 @@
+% A bar handler given on the plot (behaviour AF1): the line legend's three
+% points are drawn as 3pt bars (zero height for ybar, from 0 for xbar), the
+% plot's bar width and shift do not reach the image; `ybar stacked` on the
+% plot selects the single bar image. Mark at the middle point only.
+\begin{tikzpicture}
+\begin{axis}[legend pos=north west]
+\addplot coordinates {(0,1) (4,2.5)};
+\addlegendentry{trend}
+\addplot+[ybar, bar width=6pt] coordinates {(1,1.5) (2,3) (3,2)};
+\addlegendentry{counts}
+\addplot+[ybar, fill=green!30, mark=none] coordinates {(1.5,0.5) (2.5,1)};
+\addlegendentry{plain}
+\end{axis}
+\begin{axis}[at={(7cm,0)}, legend pos=south east]
+\addplot+[xbar, bar shift=2pt] coordinates {(3,1) (1,2) (2,3)};
+\addlegendentry{across}
+\addplot+[ybar stacked] coordinates {(1,0.5) (2,1)};
+\addlegendentry{stacked}
+\end{axis}
+\end{tikzpicture}

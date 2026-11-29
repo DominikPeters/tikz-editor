@@ -1,8 +1,11 @@
-import type { NodeItem, PathStatement, ScopeStatement, Statement } from "@tikz-editor/core/ast/types";
+import type { AddPlotStatement, AxisStatement, GroupPlotStatement, NodeItem, PathStatement, PgfEnvironmentName, ScopeStatement, Statement } from "@tikz-editor/core/ast/types";
+import { groupPlotStatements, nestedStatements } from "@tikz-editor/core/ast/walk";
+import { groupCellPosition, readGroupStyle } from "@tikz-editor/core/pgfplots/group-plot";
 import type { EditAnalysisView } from "@tikz-editor/core/edit/analysis";
 import { resolveFigureBoundsState } from "@tikz-editor/core/edit/figure-bounds";
 import type { OptionEntry, OptionListAst } from "@tikz-editor/core/options/types";
 import type { SceneElement, SceneFigure } from "@tikz-editor/core/semantic/types";
+import { AXIS_ELEMENT_KINDS, AXIS_ELEMENT_LABELS } from "@tikz-editor/core/edit/pgfplots/chart-elements";
 
 export type ObjectsPanelNode = {
   id: string;
@@ -58,6 +61,23 @@ export function buildObjectsPanelModel(args: {
   return { nodes, byId };
 }
 
+/** PGF environments read as scopes: `{pgfonlayer}{background}` is "Layer: background". */
+const PGF_ENVIRONMENT_LABELS: Record<PgfEnvironmentName, (layer: string) => string> = {
+  pgfonlayer: (layer) => layer.length > 0 ? `Layer: ${layer}` : "Layer",
+  pgfscope: () => "PGF Scope",
+  pgfinterruptboundingbox: () => "Outside Bounding Box",
+  pgftransparencygroup: () => "Transparency Group",
+  pgflowlevelscope: () => "Low-level Transform",
+  pgfviewboxscope: () => "View Box"
+};
+
+const AXIS_LABELS: Record<AxisStatement["environment"], string> = {
+  axis: "Axis",
+  semilogxaxis: "Semilog-x Axis",
+  semilogyaxis: "Semilog-y Axis",
+  loglogaxis: "Log-log Axis"
+};
+
 function buildNode(
   statement: Statement,
   analysisView: EditAnalysisView,
@@ -66,14 +86,22 @@ function buildNode(
   byId: Map<string, ObjectsPanelNode>,
   boundingBoxSourceId: string | null
 ): ObjectsPanelNode | null {
-  if (statement.kind !== "Path" && statement.kind !== "Scope") {
+  if (statement.kind === "GroupPlot") {
+    return buildGroupPlotNode(statement, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId);
+  }
+  if (statement.kind !== "Path" && statement.kind !== "Scope" && statement.kind !== "Axis") {
     return null;
   }
 
-  const children = statement.kind === "Scope"
-    ? statement.body
-        .map((child) => buildNode(child, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId))
-        .filter((node): node is ObjectsPanelNode => node != null)
+  // A pgfplots axis is a container like a scope; its children are its plots, then the TikZ statements in it.
+  const children = statement.kind !== "Path"
+    ? [
+        ...(statement.kind === "Axis" ? buildAxisPartNodes(statement, sceneElementsBySourceId, selectedIds, byId) : []),
+        ...(statement.kind === "Axis" ? buildPlotNodes(statement, selectedIds, byId) : []),
+        ...(nestedStatements(statement) ?? [])
+          .map((child) => buildNode(child, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId))
+          .filter((node): node is ObjectsPanelNode => node != null)
+      ]
     : [];
   const ref = analysisView.statementSnapshot.byId.get(statement.id);
   if (!ref) {
@@ -110,8 +138,134 @@ function buildNode(
   return node;
 }
 
-function deriveStatementLabel(statement: PathStatement | ScopeStatement, elements: readonly SceneElement[]): string {
+/**
+ * A pgfplots group plot: a container whose children are its cells, axes
+ * labelled by their place in the grid (`Axis c2r1`, the cell's TeX name).
+ * Cells keep their order (the group places them by it).
+ */
+function buildGroupPlotNode(
+  group: GroupPlotStatement,
+  analysisView: EditAnalysisView,
+  sceneElementsBySourceId: ReadonlyMap<string, SceneElement[]>,
+  selectedIds: ReadonlySet<string>,
+  byId: Map<string, ObjectsPanelNode>,
+  boundingBoxSourceId: string | null
+): ObjectsPanelNode | null {
+  const ref = analysisView.statementSnapshot.byId.get(group.id);
+  if (!ref) return null;
+  const { style } = readGroupStyle(group.options ? [group.options] : []);
+  const children = groupPlotStatements(group).flatMap((child) => {
+    const node = buildNode(child, analysisView, sceneElementsBySourceId, selectedIds, byId, boundingBoxSourceId);
+    if (!node) return [];
+    if (child.kind === "Axis" && child.groupCell) {
+      const { column, row } = groupCellPosition(child.groupCell.index, style.columns);
+      const label = `Axis c${String(column)}r${String(row)}`;
+      const cell: ObjectsPanelNode = { ...node, title: node.explicitName ?? label, label, canDragReorder: false };
+      byId.set(cell.id, cell);
+      return [cell];
+    }
+    return [node];
+  });
+  const node: ObjectsPanelNode = {
+    id: group.id,
+    writeTargetId: group.id,
+    title: "Group Plot",
+    label: "Group Plot",
+    explicitName: null,
+    parentKey: ref.parentKey,
+    index: ref.index,
+    hidden: false,
+    selected: selectedIds.has(group.id),
+    canRename: false,
+    canToggleVisibility: false,
+    canDragReorder: (analysisView.statementSnapshot.byParentKey.get(ref.parentKey)?.length ?? 0) > 1,
+    childCount: children.length,
+    children
+  };
+  byId.set(node.id, node);
+  return node;
+}
+
+const PLOT_INPUT_LABELS: Record<AddPlotStatement["input"]["kind"], string> = {
+  coordinates: "Coordinates",
+  expression: "Function",
+  parametric: "Parametric",
+  table: "Table",
+  fillBetween: "Fill between",
+  other: "Plot"
+};
+
+/** The title, axis labels and legend an axis draws: the parts a click on the canvas drills into (`axis:N:title`, ...). */
+function buildAxisPartNodes(
+  axis: AxisStatement,
+  sceneElementsBySourceId: ReadonlyMap<string, SceneElement[]>,
+  selectedIds: ReadonlySet<string>,
+  byId: Map<string, ObjectsPanelNode>
+): ObjectsPanelNode[] {
+  return AXIS_ELEMENT_KINDS.filter((part) => sceneElementsBySourceId.has(`${axis.id}:${part}`)).map((part, index) => {
+    const id = `${axis.id}:${part}`;
+    const node: ObjectsPanelNode = {
+      id,
+      writeTargetId: id,
+      title: AXIS_ELEMENT_LABELS[part],
+      label: AXIS_ELEMENT_LABELS[part],
+      explicitName: null,
+      parentKey: `${axis.id}:parts`,
+      index,
+      hidden: false,
+      selected: selectedIds.has(id),
+      canRename: false,
+      canToggleVisibility: false,
+      canDragReorder: false,
+      childCount: 0,
+      children: []
+    };
+    byId.set(id, node);
+    return node;
+  });
+}
+
+/** The plots of an axis, labelled by input form and legend entry (`Function: $x^2$`); dragging reorders them (legend entries follow). */
+function buildPlotNodes(axis: AxisStatement, selectedIds: ReadonlySet<string>, byId: Map<string, ObjectsPanelNode>): ObjectsPanelNode[] {
+  const plots = axis.body.filter((item): item is AddPlotStatement => item.kind === "AddPlot");
+  return plots.map((plot, index) => {
+    const next = axis.body[axis.body.indexOf(plot) + 1];
+    const legend = next?.kind === "AddLegendEntry" ? next.text.trim() : "";
+    const input = plot.input.kind === "expression"
+      ? `${PLOT_INPUT_LABELS.expression} ${plot.input.expression.trim()}`
+      : plot.input.kind === "fillBetween" && plot.input.of
+        ? `${PLOT_INPUT_LABELS.fillBetween} ${plot.input.of.first.raw} and ${plot.input.of.second.raw}`
+        : PLOT_INPUT_LABELS[plot.input.kind];
+    const label = legend.length > 0 ? `${input} \u2014 ${legend}` : input;
+    const node: ObjectsPanelNode = {
+      id: plot.id,
+      writeTargetId: plot.id,
+      title: label,
+      label,
+      explicitName: null,
+      parentKey: `${axis.id}:plots`,
+      index,
+      hidden: false,
+      selected: selectedIds.has(plot.id),
+      canRename: false,
+      canToggleVisibility: false,
+      canDragReorder: plots.length > 1,
+      childCount: 0,
+      children: []
+    };
+    byId.set(node.id, node);
+    return node;
+  });
+}
+
+function deriveStatementLabel(statement: PathStatement | ScopeStatement | AxisStatement, elements: readonly SceneElement[]): string {
+  if (statement.kind === "Axis") {
+    return AXIS_LABELS[statement.environment];
+  }
   if (statement.kind === "Scope") {
+    if (statement.environment) {
+      return PGF_ENVIRONMENT_LABELS[statement.environment.name](statement.environment.layer ?? "");
+    }
     if (hasOptionFlag(statement.options, "on background layer")) {
       return "Background Layer";
     }

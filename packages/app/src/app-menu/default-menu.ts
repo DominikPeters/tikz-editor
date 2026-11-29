@@ -1,4 +1,5 @@
 import { APP_MENU_COMMAND_IDS, type AppMenuCommandId, type AppMenuDefinition, type AppMenuItem, type AppMenuPlatformTarget } from "./types.js";
+import { CHART_INSERT_MENU_ITEMS } from "./chart-menu.js";
 
 /**
  * A View menu panel toggle. Option-Command-digit is offered on macOS only:
@@ -493,6 +494,12 @@ export const APP_MENU_DEFINITION = [
         kind: "command",
         commandId: APP_MENU_COMMAND_IDS.INSERT_IMAGE,
         label: "Image…"
+      },
+      { kind: "separator" },
+      {
+        kind: "submenu",
+        label: "Chart",
+        items: CHART_INSERT_MENU_ITEMS
       }
     ]
   },

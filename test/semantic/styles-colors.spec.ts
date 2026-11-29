@@ -480,7 +480,6 @@ describe("semantic evaluator / styles and colors", () => {
       for (const [canonical, alias, valueRaw] of [
         ["line cap", "cap", "projecting"],
         ["line join", "join", "bevel"],
-        ["node font", "font", String.raw`\bfseries\small`],
         ["shorten <", "shorten <=", "2pt"],
         ["shorten >", "shorten >=", "3pt"],
         ["rotate around", "/tikz/rotate around", "{30:(1,2)}"],

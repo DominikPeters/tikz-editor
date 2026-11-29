@@ -369,7 +369,7 @@ function filterScopedStyleDefinitions(
   definitionSpans: readonly Statement[]
 ): Statement[] {
   const styleByStart = new Map(statements
-    .filter((statement) => statement.kind === "TikzSet" || statement.kind === "TikzStyle" || statement.kind === "Pgfkeys")
+    .filter((statement) => statement.kind === "TikzSet" || statement.kind === "TikzStyle" || statement.kind === "Pgfkeys" || statement.kind === "PgfplotsSet")
     .map((statement) => [statement.span.from, statement]));
   const definitionEndByStart = new Map(definitionSpans.map((statement) => [statement.span.from, statement.span.to]));
   const scopes: Statement[][] = [[]];
@@ -437,6 +437,11 @@ function collectRelevantStatementsFromNode(
     if (!isRelevantDefinitionNode(unwrapped)) {
       return;
     }
+    // An earlier picture's `\pgfsetlayers` ends with that picture (a layer
+    // declaration allocates a box globally and stays).
+    if (unwrapped.type.name === "PgfLayerStatement" && findFirstChildByName(unwrapped, "PgfSetLayersCmd")) {
+      return;
+    }
     const mapped = mapStatementNode(unwrapped, source, state);
     if (mapped) {
       statements.push(mapped);
@@ -459,7 +464,11 @@ function isRelevantDefinitionNode(node: SyntaxNode): boolean {
     typeName === "TikzLibraryStatement" ||
     typeName === "ColorletStatement" ||
     typeName === "DefineColorStatement" ||
-    typeName === "FontSizeStatement"
+    typeName === "FontSizeStatement" ||
+    typeName === "PgfplotsSetStatement" ||
+    typeName === "UsePgfplotsLibraryStatement" ||
+    typeName === "PgfplotsTableReadStatement" ||
+    typeName === "PgfLayerStatement"
   ) {
     return true;
   }

@@ -1,0 +1,12 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,xmin=0,xmax=5,ymin=0,ymax=8]
+\addplot[blue,name path=up] coordinates {(0,5) (2,6) (5,5.5)};
+\addplot[red,name path=down] coordinates {(5,3.5) (3,4) (0,3)};
+\addplot[yellow!60] fill between[of=up and down];
+\addplot[black,name path=p] coordinates {(0,0.5) (2.5,2) (5,1)};
+\addplot[black,name path=q] coordinates {(0,2) (5,0.5)};
+\addplot[cyan!30] fill between[of=p and q,reverse=false];
+\end{axis}
+\end{tikzpicture}

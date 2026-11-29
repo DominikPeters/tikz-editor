@@ -259,4 +259,13 @@ describe("tikzCompletion", () => {
       expect(result).toBeNull();
     });
   });
+
+  describe("\\nextgroupplot in a group plot", () => {
+    it("completes \\nextgroupplot inside groupplot only", () => {
+      const inside = makeContext("\\begin{tikzpicture}\\begin{groupplot}[group style={group size=2 by 1}]\n\\nextgroupplot \\addplot {x};\n\\nex|");
+      expect(labels(tikzCompletion(inside, EMPTY_SYMBOLS))).toEqual(["\\nextgroupplot"]);
+      const outside = makeContext("\\begin{tikzpicture}\\begin{axis}\n\\nex|");
+      expect(labels(tikzCompletion(outside, EMPTY_SYMBOLS))).toEqual([]);
+    });
+  });
 });

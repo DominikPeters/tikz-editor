@@ -8,14 +8,24 @@
   picGrouped,
   picOptionOnly,
   pgfMathSemicolon,
-  overlayContinuation
+  overlayContinuation,
+  plotInputGroup,
+  plotInputOptions,
+  plotInputName,
+  pgfplotsSemicolon
 }
 
 TikzEnvironment {
-  BeginTikz Comment* (OptionList BodyItem* | bodyStart BodyItem*)? EndTikz
+  BeginTikz Comment* (OptionList pictureItem* | bodyStart pictureItem*)? EndTikz
 }
 
-bodyStart { Statement | StrayToken }
+bodyStart { Statement | StrayToken | UnknownEnvironmentStatement | AxisStatement | GroupPlotStatement | PgfEnvironmentStatement }
+
+// An item of a picture's body (a tikzpicture, scope, \tikz or overlay body).
+// Only here is an unknown environment a statement: around a picture, in a
+// document's preamble or body, `\begin{document}` or `\begin{figure}` would
+// otherwise swallow the pictures and definitions inside it.
+pictureItem { BodyItem | UnknownEnvironmentStatement | AxisStatement | GroupPlotStatement | PgfEnvironmentStatement }
 
 BodyItem {
   Comment |
@@ -24,7 +34,7 @@ BodyItem {
 }
 
 TikzInline {
-  InlineTikzCmd Comment* (OptionList BodyItem* | bodyStart BodyItem*)?
+  InlineTikzCmd Comment* (OptionList pictureItem* | bodyStart pictureItem*)?
 }
 
 Statement {
@@ -42,7 +52,18 @@ Statement {
   MacroAliasStatement |
   MacroCommandDefinitionStatement |
   PgfMathStatement |
+  PgfplotsSetStatement |
+  UsePgfplotsLibraryStatement |
+  PgfplotsTableReadStatement |
+  TexLengthStatement |
+  PgfLayerStatement |
   UnknownStatement
+}
+
+// LaTeX length registers: `\newlength{\a}`, `\setlength{\a}{0.4\textwidth}`, `\addtolength`.
+TexLengthStatement {
+  NewLengthCmd (Group | CommandName) |
+  (SetLengthCmd | AddToLengthCmd) (Group | CommandName) Group
 }
 
 StyleDefinitionStatement {
@@ -52,11 +73,166 @@ StyleDefinitionStatement {
 }
 
 ScopeStatement {
-  BeginScope Comment* (OptionList BodyItem* | bodyStart BodyItem*)? EndScope
+  BeginScope Comment* (OptionList pictureItem* | bodyStart pictureItem*)? EndScope
+}
+
+// PGF's environments in a picture: `{pgfonlayer}{name}`, `{pgfscope}`,
+// `{pgfinterruptboundingbox}`, `{pgftransparencygroup}[options]`,
+// `{pgflowlevelscope}{code}`, `{pgfviewboxscope}{..}{..}{..}{..}{meet}`, and
+// their plain TeX and ConTeXt forms. The begin token holds the arguments
+// (pgf-environment-tokens.ts); the body is picture statements.
+PgfEnvironmentStatement {
+  BeginPgfEnvironment pictureItem* EndPgfEnvironment
+}
+
+// `\pgfdeclarelayer{name}` and `\pgfsetlayers{list}`.
+PgfLayerStatement {
+  (PgfDeclareLayerCmd | PgfSetLayersCmd) Group
+}
+
+// The generic environment fallback: `\begin{x}…\end{x}` for an environment
+// without a rule of its own, as one token (environment-tokens.ts). A rule for
+// a specific environment takes it out of the fallback there.
+UnknownEnvironmentStatement {
+  UnknownEnvironment |
+  UnterminatedUnknownEnvironment
+}
+
+// pgfplots' axis environments (pgfplots-tokens.ts names them). The body
+// holds the axis commands as well as every picture statement. Later axis
+// environments, `groupplot` or `polaraxis`, join BeginAxis and EndAxis.
+AxisStatement {
+  BeginAxis Comment* (OptionList axisItem* | axisBodyStart axisItem*)? EndAxis
+}
+
+axisBodyStart { bodyStart | axisCommand }
+
+// `\begin{groupplot}[options] … \end{groupplot}` (library groupplots): each
+// `\nextgroupplot[options]` starts a cell, an axis whose body runs to the next
+// one. What stands before the first cell belongs to the group (behaviour AD).
+GroupPlotStatement {
+  BeginGroupPlot Comment* (OptionList axisItem* | axisBodyStart axisItem*)? GroupPlotCell* EndGroupPlot
+}
+
+GroupPlotCell {
+  NextGroupPlotCmd Comment* (OptionList axisItem* | axisBodyStart axisItem*)?
+}
+
+axisItem { pictureItem | axisCommand }
+
+axisCommand {
+  AddPlotStatement |
+  AddLegendEntryStatement |
+  AddLegendImageStatement |
+  LegendStatement |
+  PgfplotsExtraStatement |
+  PgfplotsInvokeForeachStatement |
+  AxisLabelStatement |
+  AxisFontEnvironment |
+  AxisScopeStatement
+}
+
+// `\begin{scope}[options] … \end{scope}` inside an axis body, at any depth:
+// its body holds axis commands too (behaviour AC5). pgfplots-tokens.ts reads
+// `\begin{scope}` as BeginAxisScope only where an axis item can start, so a
+// scope in a plain picture stays a ScopeStatement.
+AxisScopeStatement {
+  BeginAxisScope Comment* (OptionList axisItem* | axisBodyStart axisItem*)? EndScope
+}
+
+// `\pgfplotsinvokeforeach{list}{body with #1}` (manual, utility commands).
+PgfplotsInvokeForeachStatement {
+  PgfplotsInvokeForeachCmd Comment* Group Comment* Group
+}
+
+// `\label{name}` after a plot (for `\ref` in the text): one argument, no `;`.
+AxisLabelStatement {
+  AxisLabelCmd Group
+}
+
+// `\begin{scriptsize}…\end{scriptsize}` (any font size environment) around axis items.
+AxisFontEnvironment {
+  BeginAxisFontEnv axisItem* EndAxisFontEnv
+}
+
+// `\addplot[options] <input> <trailing path>;`, `\addplot+` and `\addplot3`.
+AddPlotStatement {
+  addPlotHead plotInput AddPlotTrailingPath? (";" | insertPlotSemicolon)
+}
+
+addPlotHead {
+  (AddPlotCmd | AddPlot3Cmd) AddPlotIncrement? Comment* (OptionList Comment*)* AddPlotLegacyPlot?
+}
+
+// The older `\addplot[style] plot[options] <input>`, which the manual still uses.
+AddPlotLegacyPlot { PlotKw Comment* (OptionList Comment*)? }
+
+// Path operations after the input, continuing the plot's path: `\closedcycle`, `-- (1,0)`, `node[pos=1]{…}`.
+AddPlotTrailingPath { PathItem+ }
+
+AddPlotIncrement { "+" }
+
+plotInput {
+  PlotCoordinates |
+  PlotExpression |
+  PlotParametric |
+  PlotTable |
+  PlotKeywordInput
+}
+
+PlotCoordinates { CoordinatesKw Comment* Group }
+
+// The expression is one raw token (pgfplots-tokens.ts): pgfmath text such as
+// `{(x<=40)*2}` or an unclosed `(` (which pgfmath accepts) is not TikZ syntax.
+PlotExpression { PlotExpressionData }
+
+PlotParametric { Coordinate }
+
+// Inline table data is one raw token: rows and columns are whitespace- and
+// newline-separated, which the grammar's tokens do not keep.
+PlotTable {
+  TableKw Comment* (OptionList Comment*)? (FromKw Comment*)? (TableData | CommandName)
+}
+
+// Any other input named by words: `expression {…}`, `gnuplot [opts] {…}`,
+// `function {…}`, `file {…}`, `shell {…}`, `graphics {…}`, `fill between [opts]`.
+PlotKeywordInput {
+  PlotInputName (!plotInputName PlotInputName)* (!plotInputOptions OptionList)? (!plotInputGroup Group)?
+}
+
+PlotInputName { Identifier }
+
+AddLegendEntryStatement {
+  AddLegendEntryCmd Comment* (OptionList Comment*)? NodeTextGroup (!pgfplotsSemicolon ";")?
+}
+
+AddLegendImageStatement {
+  AddLegendImageCmd Comment* StylePayload (!pgfplotsSemicolon ";")?
+}
+
+LegendStatement {
+  LegendCmd Comment* Group (!pgfplotsSemicolon ";")?
+}
+
+PgfplotsExtraStatement {
+  PgfplotsExtraCmd Comment* Group (!pgfplotsSemicolon ";")?
+}
+
+PgfplotsSetStatement {
+  PgfplotsSetCmd StylePayload
+}
+
+UsePgfplotsLibraryStatement {
+  UsePgfplotsLibraryCmd Group
+}
+
+// `\pgfplotstableread[options]{file name or inline rows}\macro`: the data is raw (newlines kept).
+PgfplotsTableReadStatement {
+  PgfplotsTableReadCmd Comment* (OptionList Comment*)? TableData Comment* CommandName
 }
 
 ForeachStatement {
-  ForeachCmd ForeachHeaderToken* InKw ForeachList ForeachBody
+  (ForeachCmd | PgfplotsForeachUngroupedCmd) ForeachHeaderToken* InKw ForeachList ForeachBody
 }
 
 ForeachBody {
@@ -96,16 +272,19 @@ ForeachList {
 PathStatement {
   PicPathStatement |
   NodePathStatement |
-  PathCommand OverlaySpec? PathItem* ";" |
-  PathCommand OptionList OverlaySpec PathItem* ";"
+  PathCommand OverlaySpec? PathItem* statementEnd |
+  PathCommand OptionList OverlaySpec PathItem* statementEnd
 }
 
+// A statement's `;`, or its absence right before `\end{axis}` (pgfplots-tokens.ts).
+statementEnd { ";" | insertSemicolon }
+
 PicPathStatement {
-  PicCmd OverlaySpec? PicForeachClause* PicQualifier* Group? ";"
+  PicCmd OverlaySpec? PicForeachClause* PicQualifier* Group? statementEnd
 }
 
 NodePathStatement {
-  NodeCmd OverlaySpec? NodeCommandItem* ";"
+  NodeCmd OverlaySpec? NodeCommandItem* statementEnd
 }
 
 // Beamer's overlay commands at statement level. Their braces delimit an
@@ -125,8 +304,11 @@ OverlayModifier {
   !overlayContinuation ("*" | "+")
 }
 
+// The axis commands may stand in an overlay body inside an axis
+// (`\only<2>{\addplot …;}`); outside an axis they map to unknown statements
+// and are reported there.
 OverlayBody {
-  "{" BodyItem* !overlayContinuation "}"
+  "{" (pictureItem | axisCommand)* !overlayContinuation "}"
 }
 
 PathCommand {
@@ -346,7 +528,7 @@ DecorateOperation {
 }
 
 UnknownStatement {
-  CommandName UnknownPart* ";"
+  CommandName UnknownPart* statementEnd
 }
 
 UnknownPart {
@@ -381,13 +563,13 @@ FontSizeStatement {
 }
 
 PgfMathStatement {
-  PgfMathSetMacroCmd Group Group (!pgfMathSemicolon ";")? |
+  (PgfMathSetMacroCmd | PgfMathTruncateMacroCmd) (Group | CommandName) Group (!pgfMathSemicolon ";")? |
   PgfMathParseCmd Group (!pgfMathSemicolon ";")? |
   PgfMathSetSeedCmd Group (!pgfMathSemicolon ";")?
 }
 
 TikzSetStatement {
-  TikzSetCmd StylePayload
+  TikzSetCmd StylePayload (!pgfMathSemicolon ";")?
 }
 
 TikzStyleStatement {
@@ -512,6 +694,8 @@ OptionPart {
   Coordinate |
   GroupPathOperator |
   PathKeyword |
+  // pgfplots' `row sep=\\`.
+  MatrixRowSepCmd |
   EscapedAmpersandCmd |
   EscapedPercentCmd |
   EscapedDollarCmd |
@@ -628,7 +812,7 @@ GroupPart {
   ScopeStatement |
   PgfMathStatement |
   Group |
-  Coordinate |
+  GroupCoordinate |
   OptionList |
   GroupPathOperator |
   MatrixRowSepCmd |
@@ -673,6 +857,7 @@ StylePayloadPart {
   Coordinate |
   OptionList |
   PathKeyword |
+  MatrixRowSepCmd |
   EscapedAmpersandCmd |
   EscapedPercentCmd |
   EscapedDollarCmd |
@@ -737,8 +922,22 @@ Coordinate {
   "(" CoordPart* ")"
 }
 
+// A parenthesised run inside braces: besides coordinates, pgfmath
+// (`{(x<=40)*2}`) and math text (`{$I(X;L)$}`) put `;`, `<`, `>`, `?` there.
+GroupCoordinate[@name=Coordinate] {
+  "(" GroupCoordPart* ")"
+}
+
+GroupCoordPart[@name=CoordPart] {
+  GroupCoordinate | coordPartBase | ";" | "<" | ">" | "?" | "~" | "\"" | "`" | "@"
+}
+
   CoordPart {
   Coordinate |
+  coordPartBase
+}
+
+coordPartBase {
   OptionList |
   Group |
   GroupPathOperator |
@@ -785,7 +984,8 @@ Coordinate {
 
 IdentifierLike {
   Identifier |
-  OfKw
+  OfKw |
+  TableKw
 }
 
 KnownCommand {
@@ -896,6 +1096,43 @@ CosKw { @specialize<Identifier, "cos"> }
 NodeKw { @specialize<Identifier, "node"> }
 PicKw { @specialize<Identifier, "pic"> }
 ForeachKw { @specialize<Identifier, "foreach"> }
+TableKw { @specialize<Identifier, "table"> }
+
+@external tokens pgfplotsTokens from "./pgfplots-tokens.js" {
+  BeginAxis,
+  EndAxis,
+  BeginGroupPlot,
+  EndGroupPlot,
+  NextGroupPlotCmd,
+  AddPlotCmd,
+  AddPlot3Cmd,
+  AddLegendEntryCmd,
+  AddLegendImageCmd,
+  LegendCmd,
+  PgfplotsSetCmd,
+  PgfplotsExtraCmd,
+  UsePgfplotsLibraryCmd,
+  PgfplotsInvokeForeachCmd,
+  PgfplotsForeachUngroupedCmd,
+  PgfplotsTableReadCmd,
+  AxisLabelCmd,
+  BeginAxisFontEnv,
+  EndAxisFontEnv,
+  BeginAxisScope,
+  TableData,
+  PlotExpressionData,
+  insertSemicolon,
+  insertPlotSemicolon,
+  BeginPgfEnvironment,
+  EndPgfEnvironment,
+  PgfDeclareLayerCmd,
+  PgfSetLayersCmd
+}
+
+@external tokens unknownEnvironmentTokens from "./environment-tokens.js" {
+  UnknownEnvironment,
+  UnterminatedUnknownEnvironment
+}
 
 @tokens {
   @precedence {
@@ -914,6 +1151,10 @@ ForeachKw { @specialize<Identifier, "foreach"> }
     DeclareRobustCommandCmd,
     DeclareMathOperatorCmd,
     PgfMathSetMacroCmd,
+    PgfMathTruncateMacroCmd,
+    NewLengthCmd,
+    SetLengthCmd,
+    AddToLengthCmd,
     PgfMathParseCmd,
     PgfMathSetSeedCmd,
     EndTikz,
@@ -997,6 +1238,10 @@ ForeachKw { @specialize<Identifier, "foreach"> }
   DeclareRobustCommandCmd { "\\DeclareRobustCommand" }
   DeclareMathOperatorCmd { "\\DeclareMathOperator" }
   PgfMathSetMacroCmd { "\\pgfmathsetmacro" }
+  PgfMathTruncateMacroCmd { "\\pgfmathtruncatemacro" }
+  NewLengthCmd { "\\newlength" }
+  SetLengthCmd { "\\setlength" }
+  AddToLengthCmd { "\\addtolength" }
   PgfMathParseCmd { "\\pgfmathparse" }
   PgfMathSetSeedCmd { "\\pgfmathsetseed" }
   PgfkeysCmd { "\\pgfkeys" }

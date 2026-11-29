@@ -22,9 +22,12 @@ import {
   type TextSourceRange
 } from "../../text/source-map.js";
 import { parseLength } from "../coords/parse-length.js";
+import { DEFAULT_TEXT_FONT_SIZE } from "../style/constants.js";
 import type { ResolvedStyle } from "../types.js";
 import type { NodeLayout, NodeShape } from "./types.js";
 import { normalizeOptionValue } from "./utils.js";
+import { defaultTexTextFontProfile } from "../../text/tex/fonts/text-profile.js";
+import { texLength } from "../../text/tex/coordinates.js";
 
 const PLAIN_TEXT_SERIF_FONT_STACK = "Latin Modern Roman, CMU Serif, Times New Roman, serif";
 const PLAIN_TEXT_SANS_FONT_STACK = "Latin Modern Sans, CMU Sans Serif, Helvetica, Arial, sans-serif";
@@ -54,8 +57,24 @@ export function resolveNodeLayout(
   const fontSize = style.fontSize;
   const charWidth = fontSize * 0.7;
   const lineHeight = fontSize * 1.05;
+  // `node font` runs before the shape is measured; `font` runs only inside
+  // its text box. Keep their units separate even when both keys are present.
+  const ambientSize = style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE;
+  let em = ambientSize;
+  let ex = 0.430554 * ambientSize;
+  if (style.nodeFont) {
+    const font = { fontSize: ambientSize, fontFamily: style.fontContext?.fontFamily ?? "serif",
+      fontWeight: style.fontContext?.fontWeight ?? "normal", fontStyle: style.fontContext?.fontStyle ?? "normal", ...style.nodeFont };
+    const resolved = defaultTexTextFontProfile.resolveTextFont({
+      family: font.fontFamily === "serif" ? "roman" : font.fontFamily === "sans" ? "sans" : "typewriter",
+      series: font.fontWeight === "bold" ? "bold" : "medium", shape: font.fontStyle === "italic" ? "italic" : "upright"
+    }, texLength(font.fontSize));
+    const scale = resolved.atPt;
+    em = resolved.data.fontdimen.quad * scale;
+    ex = resolved.data.fontdimen.xheight * scale;
+  }
   const parseNodeLength = (raw: string): number | null =>
-    parseLength(raw, "pt", { unitFactors: { em: style.fontContext?.fontSize ?? fontSize } });
+    parseLength(raw, "pt", { unitFactors: { em, ex } });
 
   const defaultInner = requireDefined(parseNodeLength(".3333em"), "Expected an internal layout value");
   let innerXSep = defaultInner;
@@ -212,7 +231,9 @@ export function resolveNodeLayout(
     textNaturalWidth = measuredText.width;
     textNaturalHeight = measuredText.height;
     baseLineY = measuredText.baselineY;
-    midLineY = measuredText.midLineY;
+    // PGF's `mid` anchor is the baseline raised by .5ex, evaluated outside the
+    // text box (pgfmoduleshapes.code.tex), i.e. in the ambient font (cmr10: ex = 0.430554 em).
+    midLineY = measuredText.baselineY + 0.5 * ex;
     textRenderInfo = {
       mode: "tex",
       cacheKey: measuredText.cacheKey,
@@ -233,23 +254,44 @@ export function resolveNodeLayout(
     midLineY = plainMetrics.midLineY;
   }
 
-  // Empty node text should not contribute a synthetic baseline line box
-  // unless explicit text metrics were requested.
-  if (normalizedText.length === 0 && textHeightOverride == null && textDepthOverride == null) {
-    textLines = [""];
+  // Empty node text (or only spaces, which TeX skips at the start of the
+  // box) has no line box: height and depth 0; a `text depth` then replaces
+  // the zero depth (pgfplots' empty legend entries, behaviour Z8). With
+  // `text height` the natural metrics are kept (as before this rule).
+  if (normalizedText.trim().length === 0 && textHeightOverride == null) {
+    if (normalizedText.length === 0) textLines = [""];
     textNaturalWidth = 0;
     textNaturalHeight = 0;
     baseLineY = 0;
-    midLineY = 0;
+    // `mid` is the baseline raised by .5ex of the ambient font (pgfmoduleshapes.code.tex,
+    // rectangle `\anchor{mid}`), also for an empty box (pgfplots' empty tick labels, E28 `v-glued`).
+    midLineY = 0.5 * ex;
+  } else if (normalizedText.length === 0) {
+    // An empty text box whose \ht/\dp are set (`text height`/`text depth`,
+    // e.g. the pgfplots legend matrix): `mid` is the baseline raised by .5ex
+    // of the ambient font, as above, not the node font's plain metrics.
+    midLineY = baseLineY + 0.5 * ex;
   }
 
   const resolvedMinWidth = Math.max(minWidth, minSize ?? minWidth);
   const resolvedMinHeight = Math.max(minHeight, minSize ?? minHeight);
   const measuredTextWidth = textWidth != null ? Math.max(textNaturalWidth, textWidth) : textNaturalWidth;
-  const effectiveTextHeight =
-    textHeightOverride != null || textDepthOverride != null
-      ? Math.max(0, (textHeightOverride ?? 0) + (textDepthOverride ?? 0))
-      : textNaturalHeight;
+  // `text height` and `text depth` replace the text box's height and depth
+  // independently (tikz.code.tex sets \ht and \dp of the node's text box);
+  // the box stays centred on the node, so the baseline (and the glyphs) move.
+  let textOffsetY = 0;
+  let effectiveTextHeight = textNaturalHeight;
+  if (textHeightOverride != null || textDepthOverride != null) {
+    const naturalAbove = textNaturalHeight / 2 - baseLineY;
+    const naturalBelow = textNaturalHeight / 2 + baseLineY;
+    const above = textHeightOverride ?? naturalAbove;
+    const below = textDepthOverride ?? naturalBelow;
+    effectiveTextHeight = Math.max(0, above + below);
+    const newBaseLineY = (below - above) / 2;
+    textOffsetY = newBaseLineY + (naturalAbove - naturalBelow) / 2;
+    midLineY += newBaseLineY - baseLineY;
+    baseLineY = newBaseLineY;
+  }
   const naturalWidth = measuredTextWidth + innerXSep * 2;
   const naturalHeight = effectiveTextHeight + innerYSep * 2;
   const visualWidth = Math.max(naturalWidth, resolvedMinWidth);
@@ -276,7 +318,9 @@ export function resolveNodeLayout(
     anchorHalfHeight: visualHeight / 2 + resolvedOuterY,
     anchorRadius: Math.max(visualWidth / 2 + resolvedOuterX, visualHeight / 2 + resolvedOuterY),
     baseLineY,
-    midLineY
+    midLineY,
+    ...(textOffsetY !== 0 ? { textOffsetY } : {}),
+    ...(textHeightOverride != null || textDepthOverride != null ? { textBoxHeight: effectiveTextHeight } : {})
   };
 }
 

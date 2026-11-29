@@ -8,7 +8,7 @@ import type { OptionListAst } from "../options/types.js";
 import type { NodeTextEngine } from "../text/types.js";
 import type { MacroBinding, MacroExpansionTraceEvent } from "../macros/index.js";
 import { parseLength } from "./coords/parse-length.js";
-import type { Statement } from "../ast/types.js";
+import type { AxisBodyItem, Statement } from "../ast/types.js";
 import type { EditHandle, OverlayStatementVisibility, ResolvedStyle, SceneClipPath, SceneElement, SceneLayer } from "./types.js";
 import { BACKGROUND_SCENE_LAYER, MAIN_SCENE_LAYER } from "./types.js";
 import type { CustomStyleRegistry } from "./style/custom-styles.js";
@@ -128,6 +128,14 @@ export type SemanticContextFrame = {
   transform: WorldTransform;
   axisBasis: AxisBasis;
   layer: string;
+  /**
+   * A `\pgfsetlayers` list given at this level of the picture, local to it
+   * like any TeX assignment. Absent: the enclosing frame's, or the document's
+   * (`SemanticLayerState.list`).
+   */
+  layerList?: readonly string[];
+  /** A `{pgfonlayer}`'s frame: leaving it, the enclosing scope's line width is 0.4pt (semantic/layers.ts). */
+  pgfLayerLineWidthReset?: true;
   /** Immutable by convention so child frames can share it until a clip operation replaces it. */
   clipChain: readonly SceneClipPath[];
   pictureSizeRelevant: boolean;
@@ -177,13 +185,15 @@ export type SemanticContext = {
    * On a Beamer overlay step: what a statement is there (see
    * `EvaluateOptions.overlayVisibility`). Asked for every statement that
    * draws, wherever it is evaluated: at the picture's level, or inside a
-   * scope a loop made, which is evaluated whole.
+   * scope a loop made, which is evaluated whole. With `at: "end"`, what the
+   * step is at the statement's end (where pgfplots draws an axis).
    */
-  overlayVisibilityOf?: (statement: Statement) => OverlayStatementVisibility;
+  overlayVisibilityOf?: (statement: Statement | AxisBodyItem, at?: "end") => OverlayStatementVisibility;
   stack: SemanticContextFrame[];
   source: string;
   sourceFingerprint: string;
   layers: Map<string, SceneLayer>;
+  layerState: SemanticLayerState;
   backgroundState: SemanticBackgroundState;
   pictureBounds: WorldBounds | null;
   namedCoordinates: PersistentMap<string, WorldPoint>;
@@ -197,6 +207,8 @@ export type SemanticContext = {
   pathStartPoint: WorldPoint | null;
   textEngine: NodeTextEngine | null;
   graphicsResolver?: DocumentGraphicsResolver;
+  /** Document lengths the host knows for this picture (`\textwidth` where it is set), pt. */
+  documentLengths?: Readonly<Partial<Record<"textwidth" | "textheight" | "linewidth" | "columnwidth" | "paperwidth" | "paperheight", number>>>;
   macroTraceCollector: MacroExpansionTraceEvent[] | null;
   picEvaluationStack: string[];
   editHandles: EditHandle[];
@@ -205,6 +217,32 @@ export type SemanticContext = {
   statementEffectTracker: SemanticStatementEffectTracker | null;
   symbolResolver: SemanticSymbolResolver;
   mathRandom: PgfRandom;
+  /**
+   * Coordinate systems registered by an enclosing environment (`axis cs`,
+   * `rel axis cs`, `axis description cs` while a pgfplots axis is open),
+   * keyed by name without ` cs`. Installed and removed around the
+   * environment's body, so it is frame-scoped in effect.
+   */
+  coordinateSystems?: ReadonlyMap<string, CoordinateSystemResolver> | undefined;
+  /** Observes every node placed while set (pgfplots measures its generated labels with it). */
+  nodeGeometryProbe?: ((probe: NodeGeometryProbe) => void) | undefined;
+};
+
+/** Resolves the argument of `(<name> cs:<argument>)` to a world point, or explains why not. */
+export type CoordinateSystemResolver = (argumentRaw: string, context: SemanticContext) => { point: WorldPoint } | { error: string };
+
+export type NodeGeometryProbe = {
+  /** World position of a node anchor (outer sep included, as TikZ's anchors). */
+  anchor: (name: string) => WorldPoint;
+  outerXSep: number;
+  outerYSep: number;
+  /** Text box: baseline left end (world), and the box extents (pt). */
+  textOrigin: WorldPoint;
+  textWidth: number;
+  textHeight: number;
+  textDepth: number;
+  /** Linear part of the node transform (rotation). */
+  linear: { a: number; b: number; c: number; d: number };
 };
 
 export type SemanticBackgroundHookKind = "rectangle" | "grid" | "top" | "bottom" | "left" | "right";
@@ -214,6 +252,25 @@ export type SemanticBackgroundHook = {
   sourceRef: StyleSourceRef;
   sequence: number;
 };
+
+/**
+ * PGF's layers (pgfcorelayers.code.tex): what `\pgfdeclarelayer` declared
+ * (globally, like the box registers it allocates), the document's
+ * `\pgfsetlayers` list, and the clip paths a layer's content left in force
+ * (a layer's boxes have no graphic-state group of their own, so a clip on a
+ * layer outside a scope holds for that layer's later content).
+ */
+export type SemanticLayerState = {
+  declared: string[];
+  list: string[];
+  /** Where `list` came from: PGF's default `{main}`, the `backgrounds` library (loaded or implied by its keys), or `\pgfsetlayers`. */
+  listSource: "default" | "backgrounds" | "explicit";
+  clipChains: Record<string, SceneClipPath[]>;
+};
+
+export function createDefaultSemanticLayerState(): SemanticLayerState {
+  return { declared: [MAIN_SCENE_LAYER], list: [MAIN_SCENE_LAYER], listSource: "default", clipChains: {} };
+}
 
 export type SemanticBackgroundState = {
   used: boolean;
@@ -265,6 +322,7 @@ export type SemanticStatementEffectSummary = {
 export type SemanticContextSnapshot = {
   stack: SemanticContextFrame[];
   layers: SceneLayer[];
+  layerState: SemanticLayerState;
   backgroundState: SemanticBackgroundState;
   pictureBounds: WorldBounds | null;
   namedCoordinatesState: PersistentMapSnapshot<string, WorldPoint>;
@@ -389,6 +447,7 @@ export function createSemanticContext(
     source,
     sourceFingerprint,
     layers: createDefaultSceneLayerMap(),
+    layerState: createDefaultSemanticLayerState(),
     backgroundState: defaultBackgroundState,
     pictureBounds: null,
     namedCoordinates: new PersistentMap<string, WorldPoint>(),
@@ -428,10 +487,28 @@ function createDefaultSceneLayerMap(): Map<string, SceneLayer> {
   return new Map([[MAIN_SCENE_LAYER, { name: MAIN_SCENE_LAYER, order: 0 }]]);
 }
 
+/**
+ * The `backgrounds` library is in use (its keys imply it; the exporter loads
+ * it): it declares the `background` layer and, unless the document set its
+ * own list, sets the layers to `background,main`.
+ */
 export function markBackgroundLayerUsed(context: SemanticContext): void {
   context.backgroundState.used = true;
-  context.layers.set(BACKGROUND_SCENE_LAYER, { name: BACKGROUND_SCENE_LAYER, order: 0 });
-  context.layers.set(MAIN_SCENE_LAYER, { name: MAIN_SCENE_LAYER, order: 1 });
+  loadBackgroundsLibraryLayers(context, false);
+}
+
+/**
+ * `\usetikzlibrary{backgrounds}` runs `\pgfdeclarelayer{background}` and
+ * `\pgfsetlayers{background,main}` (tikzlibrarybackgrounds.code.tex); a key
+ * of the library used without it loaded visibly only fills in a default list.
+ */
+export function loadBackgroundsLibraryLayers(context: SemanticContext, loaded: boolean): void {
+  const state = context.layerState;
+  if (!state.declared.includes(BACKGROUND_SCENE_LAYER)) state.declared.push(BACKGROUND_SCENE_LAYER);
+  if (loaded || (state.listSource === "default" && !context.stack.some((frame) => frame.layerList))) {
+    state.list = [BACKGROUND_SCENE_LAYER, MAIN_SCENE_LAYER];
+    if (state.listSource !== "explicit" || loaded) state.listSource = "backgrounds";
+  }
 }
 
 export function listContextSceneLayers(context: SemanticContext): SceneLayer[] {
@@ -491,6 +568,7 @@ export function snapshotSemanticContext(
   return {
     stack: context.stack.map(forkSemanticContextFrame),
     layers: listContextSceneLayers(context),
+    layerState: structuredClone(context.layerState),
     backgroundState: structuredClone(context.backgroundState),
     pictureBounds: context.pictureBounds ? { ...context.pictureBounds } : null,
     namedCoordinatesState: context.namedCoordinates.snapshot(),
@@ -518,6 +596,7 @@ export function restoreSemanticContext(
 ): void {
   context.stack = snapshot.stack.map(forkSemanticContextFrame);
   context.layers = new Map(snapshot.layers.map((layer) => [layer.name, { ...layer }]));
+  context.layerState = structuredClone(snapshot.layerState);
   context.backgroundState = structuredClone(snapshot.backgroundState);
   context.pictureBounds = snapshot.pictureBounds ? { ...snapshot.pictureBounds } : null;
   context.namedCoordinates.restore(snapshot.namedCoordinatesState);
@@ -657,9 +736,31 @@ export function readContextMacroBinding(
   name: string,
   explicitConsumerStatementId?: string | null
 ): MacroBinding | undefined {
-  void resolveContextSymbol(context, "macro", name, explicitConsumerStatementId);
   const frame = currentFrame(context);
-  return frame.macroBindings.get(name);
+  const binding = frame.macroBindings.get(name);
+  if (isInternalMacroBinding(binding)) return binding;
+  void resolveContextSymbol(context, "macro", name, explicitConsumerStatementId);
+  return binding;
+}
+
+/** Whether a binding is editor-internal state rather than a user macro (see `TextMacroBinding.internal`). */
+export function isInternalMacroBinding(binding: MacroBinding | undefined): boolean {
+  return binding?.kind === "text" && binding.internal === true;
+}
+
+/**
+ * Editor-internal state scoped like a macro (it follows TeX grouping), under
+ * a name that is not a control sequence. It defines no symbol, so it never
+ * appears among a document's macros, dependencies or unresolved symbols.
+ */
+export function writeContextStateBinding(context: SemanticContext, name: string, value: string): void {
+  currentFrame(context).macroBindings.set(name, { kind: "text", value, provenance: [], internal: true });
+}
+
+/** Reads state written by `writeContextStateBinding`, without resolving a symbol. */
+export function readContextStateBinding(context: SemanticContext, name: string): string | undefined {
+  const binding = currentFrame(context).macroBindings.get(name);
+  return binding?.kind === "text" ? binding.value : undefined;
 }
 
 export function deleteContextMacroBinding(context: SemanticContext, name: string): void {

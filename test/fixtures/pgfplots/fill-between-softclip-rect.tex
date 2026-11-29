@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,xmin=-1,xmax=5,ymin=-1,ymax=5]
+\addplot[blue,smooth,name path=c] coordinates {(-1,1.5) (1,4.5) (3,2.5) (5,4)};
+\addplot[red,name path=l] coordinates {(-1,0) (5,0.5)};
+\addplot[red!40] fill between[of=c and l,soft clip={(axis cs:0.5,-0.5) rectangle (axis cs:4,3.6)}];
+\end{axis}
+\end{tikzpicture}

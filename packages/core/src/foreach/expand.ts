@@ -1,4 +1,15 @@
 import {
+  addLegendEntryId,
+  addLegendImageId,
+  addPlotId,
+  axisScopeBeginId,
+  axisStatementId,
+  groupPlotStatementId,
+  legendStatementId,
+  pgfplotsExtraId,
+  pgfplotsLibraryStatementId,
+  pgfLayerStatementId,
+  pgfplotsSetStatementId,
   colorletStatementId,
   defineColorStatementId,
   childForeachClauseId,
@@ -36,7 +47,11 @@ import {
   unknownPathItemId,
   unknownStatementId
 } from "../ast/ids.js";
+import { axisBodyStatements, groupPlotStatements, isAxisCommand, nestedStatements } from "../ast/walk.js";
 import type {
+  AxisBodyItem,
+  AxisStatement,
+  GroupPlotStatement,
   ChildForeachClause,
   ChildOperationItem,
   ForeachStatement,
@@ -67,6 +82,7 @@ import type {
 import { buildForeachIterations, expandForeachMacroList } from "./options.js";
 import {
   parsePathItemsFromFragmentWithSyntheticMapping,
+  parseAxisBodyFromBodyWithMapping,
   parseStatementsFromBody,
   parseStatementsFromBodyWithMapping,
   type ForeachStatementBodyParseResult,
@@ -219,13 +235,40 @@ function expandStatement(
     return [expandedScope];
   }
 
+  // An axis's TikZ statements expand as a scope's do; its axis commands
+  // (`\addplot`, legends) stay as written for the axis evaluator.
+  if (statement.kind === "Axis") {
+    const expandedAxis: AxisStatement = {
+      ...statement,
+      body: statement.body.flatMap((item): AxisBodyItem[] => isAxisCommand(item)
+        ? [item]
+        : item.kind === "Foreach"
+          ? expandAxisForeachStatement(item, stack, inheritedBindings, context)
+          : expandStatements([item], stack, inheritedBindings, context, templateSource))
+    };
+    maybeRecordStatementAttribution(expandedAxis, stack, context, templateSource);
+    return [expandedAxis];
+  }
+
+  // A group plot's cells are axes: each expands as an axis does (behaviour AD).
+  if (statement.kind === "GroupPlot") {
+    const expandedGroup: GroupPlotStatement = {
+      ...statement,
+      preamble: statement.preamble.flatMap((item): AxisBodyItem[] => isAxisCommand(item) ? [item] : expandStatements([item], stack, inheritedBindings, context, templateSource)),
+      cells: statement.cells.map((cell) => expandStatements([cell], stack, inheritedBindings, context, templateSource).find((entry): entry is AxisStatement => entry.kind === "Axis") ?? cell)
+    };
+    maybeRecordStatementAttribution(expandedGroup, stack, context, templateSource);
+    return [expandedGroup];
+  }
+
   if (statement.kind === "Path") {
     const expandedPath = expandPathStatement(statement, stack, inheritedBindings, context);
     maybeRecordStatementAttribution(expandedPath, stack, context, templateSource);
     return [expandedPath];
   }
 
-  if (statement.kind === "UnknownStatement") {
+  // An environment is skipped whole: a macro call is a statement on its own.
+  if (statement.kind === "UnknownStatement" && !statement.environment) {
     const macroExpanded = tryExpandMacroStatement(statement, stack, context, templateSource);
     if (macroExpanded != null) {
       return macroExpanded;
@@ -329,6 +372,101 @@ function expandForeachStatement(
   return expanded;
 }
 
+/** The loop variable `\pgfplotsinvokeforeach` bodies are expanded with (their `#1`). */
+const INVOKE_VARIABLE = "\\pgfplotsinvokeforeachelement";
+
+/**
+ * A loop inside a pgfplots axis (`\foreach`, `\pgfplotsforeachungrouped`,
+ * `\pgfplotsinvokeforeach`): each iteration's body is read as axis body
+ * items, so `\addplot` in it is a plot of the axis (cycle list position
+ * included). Measured in experiment E16 (behaviour V0): with `\foreach` and
+ * `\pgfplotsforeachungrouped`, a plot's input (expression, coordinates,
+ * table) sees the iteration's value, but its options and any TikZ statement
+ * are evaluated after the loop, where TeX stops with an undefined control
+ * sequence; `\pgfplotsinvokeforeach` substitutes `#1` everywhere.
+ */
+function expandAxisForeachStatement(
+  statement: ForeachStatement,
+  stack: ForeachOriginFrame[],
+  inheritedBindings: Record<string, string>,
+  context: ExpandContext
+): AxisBodyItem[] {
+  const invoke = statement.pgfplots === "invoke";
+  const variablesRaw = invoke ? INVOKE_VARIABLE : statement.variablesRaw?.trim() ?? "";
+  const listRaw = statement.listRaw?.trim() ?? "";
+  if (variablesRaw.length === 0 || listRaw.length === 0) {
+    context.diagnostics.push({ severity: "warning", code: "invalid-foreach-header", message: "Could not parse foreach loop header.", span: statement.span });
+    return [];
+  }
+  const { iterations, diagnostics } = buildForeachIterations({
+    variablesRaw,
+    listRaw: expandForeachMacroList(listRaw, context.macroBindings),
+    options: statement.options,
+    baseBindings: inheritedBindings,
+    loopSpan: statement.span
+  });
+  context.diagnostics.push(...diagnostics);
+  const variables = invoke ? [] : (statement.variablesRaw ?? "").split("/").map((name) => name.trim()).filter((name) => /^\\[A-Za-z@]+$/u.test(name));
+  const late = (raw: string): boolean => variables.some((name) => new RegExp(`${name.replace(/\\/gu, "\\\\")}(?![A-Za-z@])`, "u").test(raw));
+  let warnedLate = false;
+  const warnLate = (): void => {
+    if (warnedLate) return;
+    warnedLate = true;
+    context.diagnostics.push({
+      severity: "warning",
+      code: "pgfplots-foreach-late-variable",
+      message: "Use `\\pgfplotsinvokeforeach` instead of `\\foreach` inside an axis.",
+      span: statement.span
+    });
+  };
+  const expanded: AxisBodyItem[] = [];
+  for (const iteration of iterations) {
+    if (!consumeExpansionBudget(context, statement.span)) break;
+    const combinedBindings = { ...inheritedBindings, ...iteration.bindings };
+    const frame: ForeachOriginFrame = { loopId: statement.id, loopSpan: statement.span, iterationIndex: iteration.index, bindings: { ...iteration.bindings } };
+    const nextStack = [...stack, frame];
+    const value = iteration.bindings[INVOKE_VARIABLE] ?? "";
+    const template = invoke ? statement.bodyRaw.split("#1").join(value) : statement.bodyRaw;
+    const fragment = expandSubstitutedFragment(template, invoke ? inheritedBindings : combinedBindings, context, parseAxisLoopBody, { retryWithoutMacroExpansionOnParseError: true });
+    const parsed = fragment.parsed;
+    if (parsed.hasParseError) {
+      context.diagnostics.push({ severity: "warning", code: "foreach-body-parse-error", message: "Could not parse expanded foreach body.", span: statement.span });
+    }
+    if (!invoke && late(statement.bodyRaw)) {
+      // Plot inputs see the value; options and TikZ statements would not (TeX error).
+      const template = parseAxisLoopBody(statement.bodyRaw, { from: 0, to: statement.bodyRaw.length });
+      if (template.items.some((item) => (item.kind === "AddPlot" ? late([item.options?.raw ?? "", ...(item.extraOptions ?? []).map((extra) => extra.options.raw)].join("")) : !isAxisCommand(item) && late(sliceSpan(statement.bodyRaw, template.sourceMapper.mapSpan(item.span)))))) warnLate();
+    }
+    const items = parsed.items.flatMap((item): AxisBodyItem[] => isAxisCommand(item)
+      ? [item]
+      : item.kind === "Foreach"
+        ? expandAxisForeachStatement(item, nextStack, combinedBindings, context)
+        : expandStatements([item], nextStack, combinedBindings, context, { sourceId: statement.id, sourceSpan: statement.span }));
+    recordStatementSourceMaps(items.filter((item): item is Statement => !isAxisCommand(item)), {
+      sourceId: statement.id,
+      sourceSpan: statement.span,
+      sourceKind: "foreach",
+      mapSpan: (span) => {
+        if (invoke) return null;
+        const generatedSpan = parsed.sourceMapper.mapSpan(span);
+        if (!generatedSpan) return null;
+        return statement.bodySpan ? offsetSpan(fragment.mapSpan(generatedSpan), statement.bodySpan.from) : null;
+      }
+    }, context);
+    expanded.push(...items);
+  }
+  return expanded;
+}
+
+function sliceSpan(text: string, span: Span | null): string {
+  return span ? text.slice(span.from, span.to) : "";
+}
+
+function parseAxisLoopBody(raw: string, span: Span): ReturnType<typeof parseAxisBodyFromBodyWithMapping> {
+  const parsed = parseAxisBodyFromBodyWithMapping(raw, span);
+  return { ...parsed, items: structuredClone(parsed.items) };
+}
+
 function expandPathStatement(
   statement: PathStatement,
   stack: ForeachOriginFrame[],
@@ -352,6 +490,10 @@ function recordStatementSourceMaps(
     context.statementSourceMaps.set(statement, existing ? composeExpansionSourceMaps(existing, sourceMap) : sourceMap);
     if (statement.kind === "Scope") {
       recordStatementSourceMaps(statement.body, sourceMap, context);
+    } else if (statement.kind === "Axis") {
+      recordStatementSourceMaps(axisBodyStatements(statement), sourceMap, context);
+    } else if (statement.kind === "GroupPlot") {
+      recordStatementSourceMaps(groupPlotStatements(statement), sourceMap, context);
     }
   }
 }
@@ -1193,6 +1335,42 @@ function reindexStatementsInPlace(
       continue;
     }
 
+    if (statement.kind === "GroupPlot") {
+      if (!preserveExistingId) {
+        statement.id = groupPlotStatementId(statementIndex);
+        templateLocalIdByExpandedId.set(statement.id, previousId);
+      }
+      for (const cell of statement.cells) if (cell.groupCell) cell.groupCell = { ...cell.groupCell, groupId: statement.id };
+      reindexStatementsInPlace(groupPlotStatements(statement), state, attributionByStatement, templateLocalIdByExpandedId, overlayGroupIds);
+      continue;
+    }
+
+    if (statement.kind === "Axis") {
+      if (!preserveExistingId) {
+        statement.id = axisStatementId(statementIndex);
+        templateLocalIdByExpandedId.set(statement.id, previousId);
+      }
+      reindexAxisCommands(statement, state, preserveExistingId, templateLocalIdByExpandedId);
+      reindexStatementsInPlace(axisBodyStatements(statement), state, attributionByStatement, templateLocalIdByExpandedId, overlayGroupIds);
+      continue;
+    }
+
+    if (statement.kind === "PgfplotsSet" || statement.kind === "PgfplotsLibrary") {
+      if (!preserveExistingId) {
+        statement.id = statement.kind === "PgfplotsSet" ? pgfplotsSetStatementId(statementIndex) : pgfplotsLibraryStatementId(statementIndex);
+        templateLocalIdByExpandedId.set(statement.id, previousId);
+      }
+      continue;
+    }
+
+    if (statement.kind === "PgfLayer") {
+      if (!preserveExistingId) {
+        statement.id = pgfLayerStatementId(statementIndex);
+        templateLocalIdByExpandedId.set(statement.id, previousId);
+      }
+      continue;
+    }
+
     if (statement.kind === "Foreach") {
       if (!preserveExistingId) {
         statement.id = foreachStatementId(statementIndex);
@@ -1288,6 +1466,63 @@ function reindexStatementsInPlace(
   }
 }
 
+/**
+ * An axis copied by a loop takes the ids of its new statement index: its
+ * commands' ids are the axis's, and each plot's trailing path is a statement.
+ */
+function reindexAxisCommands(
+  axis: AxisStatement,
+  state: { nextStatementIndex: number },
+  preserveExistingId: boolean,
+  templateLocalIdByExpandedId: Map<string, string>
+): void {
+  const counters = { AddPlot: 0, AddLegendEntry: 0, AddLegendImage: 0, Legend: 0, PgfplotsExtra: 0, AxisScopeBegin: 0 };
+  // Scope markers pair by position (a loop repeats the same ids): an end closes the innermost open begin it names.
+  const open: Array<{ begin: Extract<AxisBodyItem, { kind: "AxisScopeBegin" }>; previousId: string }> = [];
+  for (const item of axis.body) {
+    if (!isAxisCommand(item)) continue;
+    if (item.kind === "AxisScopeBegin") {
+      const previousId = item.id;
+      item.axisId = axis.id;
+      item.id = axisScopeBeginId(axis.id, counters.AxisScopeBegin++);
+      delete item.endId;
+      if (item.id !== previousId) templateLocalIdByExpandedId.set(item.id, previousId);
+      open.push({ begin: item, previousId });
+      continue;
+    }
+    if (item.kind === "AxisScopeEnd") {
+      let at = open.length - 1;
+      while (at >= 0 && open[at]?.previousId !== item.beginId) at -= 1;
+      const entry = at >= 0 ? open[at] : undefined;
+      if (!entry) continue;
+      open.length = at;
+      const previousEndId = item.id;
+      item.axisId = axis.id;
+      item.id = `${entry.begin.id}:end`;
+      item.beginId = entry.begin.id;
+      entry.begin.endId = item.id;
+      if (item.id !== previousEndId) templateLocalIdByExpandedId.set(item.id, previousEndId);
+      continue;
+    }
+    const index = counters[item.kind]++;
+    const previousId = item.id;
+    item.axisId = axis.id;
+    item.id = item.kind === "AddPlot" ? addPlotId(axis.id, index)
+      : item.kind === "AddLegendEntry" ? addLegendEntryId(axis.id, index)
+        : item.kind === "AddLegendImage" ? addLegendImageId(axis.id, index)
+          : item.kind === "Legend" ? legendStatementId(axis.id, index) : pgfplotsExtraId(axis.id, index);
+    if (item.id !== previousId) templateLocalIdByExpandedId.set(item.id, previousId);
+    if (item.kind === "AddPlot" && item.trailingPath && !preserveExistingId) {
+      const trailingIndex = state.nextStatementIndex;
+      state.nextStatementIndex += 1;
+      const previousTrailingId = item.trailingPath.id;
+      item.trailingPath.id = pathStatementId(trailingIndex);
+      templateLocalIdByExpandedId.set(item.trailingPath.id, previousTrailingId);
+      reindexPathItems(item.trailingPath, trailingIndex, templateLocalIdByExpandedId);
+    }
+  }
+}
+
 function findNextStatementIndexSeed(statements: Statement[]): number {
   let maxIndex = -1;
   const visit = (statement: Statement): void => {
@@ -1295,9 +1530,14 @@ function findNextStatementIndexSeed(statements: Statement[]): number {
     if (parsed != null && parsed > maxIndex) {
       maxIndex = parsed;
     }
-    if (statement.kind === "Scope") {
-      for (const nested of statement.body) {
-        visit(nested);
+    for (const nested of nestedStatements(statement) ?? []) {
+      visit(nested);
+    }
+    if (statement.kind === "Axis") {
+      for (const item of statement.body) {
+        const trailing = item.kind === "AddPlot" ? item.trailingPath : undefined;
+        const trailingIndex = trailing ? parseStatementIndex(trailing.id) : null;
+        if (trailingIndex != null && trailingIndex > maxIndex) maxIndex = trailingIndex;
       }
     }
   };

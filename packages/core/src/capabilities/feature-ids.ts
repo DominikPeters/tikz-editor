@@ -9,6 +9,8 @@ export const FEATURE_IDS = [
   "pgfmath_expression",
   "pgfmath_seed_commands",
   "pgfmath_random_functions",
+  "pgfmath_number_printing", // \pgfmathprintnumber[to] in node text and the /pgf/number format/ keys.
+  "pgfmath_declare_function", // declare function and trig format, scoped like TeX groups.
   "options_structured",
   "transform_cm", // Affine matrices and their xslant/yslant shorthands.
   "path_shading",
@@ -17,6 +19,8 @@ export const FEATURE_IDS = [
   "path_clipping",
   "use_as_bounding_box",
   "backgrounds_library",
+  "pgf_layers", // \pgfdeclarelayer, \pgfsetlayers and {pgfonlayer}: paint order, graphic-state reset, unlisted layers.
+  "pgf_environments", // {pgfscope}, {pgfinterruptboundingbox}, {pgftransparencygroup}, {pgflowlevelscope}, {pgfviewboxscope}.
   "arrow_tips",
   "path_operators_basic",
   "path_operator_curves",
@@ -59,6 +63,8 @@ export const FEATURE_IDS = [
   "calc_coordinates",
   "graph_operation",
   "plot_operation",
+  "plot_marks",
+  "plot_marks_library",
   "to_operation",
   "edge_operation",
   "child_operation",
@@ -118,6 +124,29 @@ export const FEATURE_IDS = [
   "beamer_frame_continuations",
   "beamer_overlay_pictures", // TikZ `overlay` pictures: empty boxes in the text, drawn over the page.
   "beamer_poster", // beamerposter page sizes, scaled font table and list registers.
+  // pgfplots (design/pgfplots.md): linear axes evaluated and drawn, checked against a LuaLaTeX oracle.
+  "pgfplots_axis",
+  "pgfplots_ticks",
+  "pgfplots_axis_descriptions",
+  "pgfplots_axis_coordinates",
+  "pgfplots_log_axes",
+  "pgfplots_axis_lines",
+  "pgfplots_addplot_coordinates",
+  "pgfplots_addplot_expression",
+  "pgfplots_addplot_table",
+  "pgfplots_addplot_other_inputs",
+  "pgfplots_addplot3",
+  "pgfplots_legend",
+  "pgfplots_plot_styles",
+  "pgfplots_pgfplotsset",
+  "pgfplots_bars",
+  "pgfplots_area",
+  "pgfplots_fill_between",
+  "pgfplots_error_bars",
+  "pgfplots_symbolic_coords",
+  "pgfplots_nodes_near_coords",
+  "pgfplots_document_lengths",
+  "pgfplots_groupplots",
   "render_pipeline"
 ] as const;
 

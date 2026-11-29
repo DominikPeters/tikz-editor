@@ -103,6 +103,14 @@ export type SceneFigure = {
   kind: "SceneFigure";
   span: Span;
   requiredTikzLibraries: readonly string[];
+  /**
+   * LaTeX packages beyond `tikz` the picture needs to compile, such as
+   * `pgfplots` for an axis. The exporter adds each package's preamble.
+   * Absent when there are none.
+   */
+  requiredPackages?: readonly string[];
+  /** pgfplots libraries the picture needs (`fillbetween`); absent when there are none. */
+  requiredPgfplotsLibraries?: readonly string[];
   layers: SceneLayer[];
   elements: SceneElement[];
   bounds?: WorldBounds;
@@ -234,8 +242,53 @@ export type SceneClipPath = {
 
 export type ScenePathShapeHint = "rectangle" | "circle" | "ellipse";
 
+/**
+ * Editing geometry of a pgfplots axis, carried by the axis box path so the
+ * editor can place handles and invert the size model without re-evaluating.
+ * Local coordinates are pt in the frame the axis is written in; `frame` maps
+ * them to world.
+ */
+export type PgfplotsAxisEditInfo = {
+  axisId: string;
+  frame: { a: number; b: number; c: number; d: number; e: number; f: number };
+  box: { x0: number; y0: number; x1: number; y1: number };
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  /** `current axis` anchors (local). */
+  anchors: Record<string, { x: number; y: number }>;
+  /** The `anchor=` the axis is placed by. */
+  anchor: string;
+  map: { origin: { x: number; y: number }; xUnit: { x: number; y: number }; yUnit: { x: number; y: number } };
+  limits: { xmin: number; xmax: number; ymin: number; ymax: number };
+  /** Size model inputs (behaviour A2–A4), pt. */
+  size: { width?: number; height?: number; scaleOnlyAxis: boolean; scale: number; xUnit?: number; yUnit?: number };
+  /** The drawn legend: its node box with outer sep (local) and the anchor it is placed by. */
+  legend?: { bbox: { minX: number; minY: number; maxX: number; maxY: number }; anchor: string };
+  /** Whether bare coordinates in the axis map linearly to the canvas (point editing). */
+  linear: boolean;
+  /** The enclosing frame's x/y vectors (canvas pt per unit), how a unitless `at` is read. */
+  parentBasis: { x: { x: number; y: number }; y: { x: number; y: number } };
+};
+
+/** A pgfplots group plot (behaviour AD), on the group's edit carrier: its cells and their united bounding box (world). */
+export type PgfplotsGroupEditInfo = {
+  groupId: string;
+  /** The cells' axis ids, in order. */
+  cellIds: string[];
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number };
+};
+
 export type ScenePath = {
   kind: "Path";
+  /** The edit geometry of a pgfplots axis, on the axis' edit carrier. */
+  pgfplotsAxis?: PgfplotsAxisEditInfo;
+  /** The edit geometry of a pgfplots group plot, on the group's edit carrier. */
+  pgfplotsGroup?: PgfplotsGroupEditInfo;
+  /**
+   * The element only carries editing metadata (a pgfplots axis' edit
+   * geometry, whatever the axis paints: `hide axis` included); it has no
+   * commands and paints nothing.
+   */
+  editCarrier?: true;
   id: string;
   runtimeId: string;
   layer: string;
@@ -487,6 +540,9 @@ export type ResolvedStyle = {
   fontStyle: "normal" | "italic";
   fontWeight: "normal" | "bold";
   fontFamily: "serif" | "sans" | "monospace";
+  /** Last /tikz/node font and /tikz/font assignments, executed in that order at a node. */
+  nodeFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
+  textFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
   /** Ambient TeX font, independent of the last /tikz/font assignment. */
   fontContext?: {
     fontSize: number; fontStyle: "normal" | "italic"; fontWeight: "normal" | "bold";
@@ -509,6 +565,14 @@ export type ResolvedStyle = {
   roundedCorners: number | null;
   lineWidth: number;
   dashArray: number[] | null;
+  /**
+   * Entries of `dashArray` that are `\pgflinewidth` (`dotted`): TikZ sets the
+   * dash after the line width keys of the same option list (tikz.code.tex
+   * `\tikz@addoption`; `dash dot` uses `\the\pgflinewidth`, read at once),
+   * so they take the list's final width.
+   * Resolved and removed at the end of the option list (behaviour Z4).
+   */
+  dashLineWidthSlots?: { array: number[]; slots: number[] };
   dashOffset: number;
   lineCap: "butt" | "round" | "square";
   lineJoin: "miter" | "round" | "bevel";
@@ -556,6 +620,12 @@ export type EvaluateOptions = {
   sourceFingerprint?: string;
   textEngine?: NodeTextEngine | null;
   graphicsResolver?: DocumentGraphicsResolver;
+  /**
+   * Document lengths the host knows where the picture is set (a Beamer
+   * column's `\textwidth`), pt; pgfplots sizes such as `width=\linewidth`
+   * read them. Unknown ones come from the document class (pgfplots/document-lengths.ts).
+   */
+  documentLengths?: Readonly<Partial<Record<"textwidth" | "textheight" | "linewidth" | "columnwidth" | "paperwidth" | "paperheight", number>>>;
   /**
    * The page, in this picture's coordinates (pt), for a picture whose place
    * on a page is known: PGF's `current page` node.

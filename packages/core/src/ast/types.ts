@@ -85,6 +85,12 @@ export type Statement = (
   | DefineColorStatement
   | OverlayGroupStatement
   | OverlayDeclarationStatement
+  | AxisStatement
+  | GroupPlotStatement
+  | PgfplotsSetStatement
+  | PgfplotsLibraryStatement
+  | PgfplotsTableReadStatement
+  | PgfLayerStatement
   | UnknownStatement
 ) & OverlayGroupMember;
 
@@ -161,6 +167,57 @@ export type ScopeStatement = {
   span: Span;
   options?: OptionListAst;
   body: Statement[];
+  /**
+   * A PGF environment read as a scope (`{pgfonlayer}{name}`, `{pgfscope}`, ...):
+   * a group around picture statements, without TikZ options. Absent for
+   * `\begin{scope}`.
+   */
+  environment?: PgfScopeEnvironment;
+};
+
+/** PGF's environments that group picture statements (grammar `PgfEnvironmentStatement`). */
+export type PgfEnvironmentName =
+  | "pgfonlayer"
+  | "pgfscope"
+  | "pgfinterruptboundingbox"
+  | "pgftransparencygroup"
+  | "pgflowlevelscope"
+  | "pgfviewboxscope";
+
+export type PgfScopeEnvironment = {
+  name: PgfEnvironmentName;
+  /** `\begin{pgfonlayer}...\end{pgfonlayer}`, plain TeX `\pgfonlayer...\endpgfonlayer`, ConTeXt `\startpgfonlayer...\stoppgfonlayer`. */
+  form: "latex" | "plain" | "context";
+  /** The begin delimiter with its arguments. */
+  beginSpan: Span;
+  /** Each argument read, in order: its text without the delimiters, and its span with them. */
+  arguments: PgfEnvironmentArgument[];
+  /** The end delimiter; absent when the environment is unterminated. */
+  endSpan?: Span;
+  /** The environment the end delimiter names, when it differs from the one begun. */
+  endName?: PgfEnvironmentName;
+  terminated: boolean;
+  /** `pgfonlayer`: the layer name, trimmed. */
+  layer?: string;
+};
+
+export type PgfEnvironmentArgument = {
+  delimiter: "{" | "[";
+  raw: string;
+  span: Span;
+};
+
+/** `\pgfdeclarelayer{name}` or `\pgfsetlayers{list}` (pgfcorelayers). */
+export type PgfLayerStatement = {
+  kind: "PgfLayer";
+  id: string;
+  span: Span;
+  command: "declare" | "set";
+  /** The argument's text without braces. */
+  argumentRaw: string;
+  argumentSpan?: Span;
+  /** The layer names: one for a declaration, the list in order for `\pgfsetlayers`. */
+  names: string[];
 };
 
 export type ForeachStatement = {
@@ -176,6 +233,12 @@ export type ForeachStatement = {
   prefixRaw: string;
   bodyRaw: string;
   bodySpan?: Span;
+  /**
+   * pgfplots' loops inside an axis: `\pgfplotsforeachungrouped` (a `\foreach`
+   * without groups) and `\pgfplotsinvokeforeach{list}{body}`, whose body uses
+   * `#1` (its `variablesRaw` is `#1`).
+   */
+  pgfplots?: "ungrouped" | "invoke";
 };
 
 export type MacroDefinitionStatement = {
@@ -228,7 +291,7 @@ export type PgfMathStatement = {
   id: string;
   span: Span;
   raw: string;
-  commandRaw: "\\pgfmathsetmacro" | "\\pgfmathparse" | "\\pgfmathsetseed";
+  commandRaw: "\\pgfmathsetmacro" | "\\pgfmathtruncatemacro" | "\\pgfmathparse" | "\\pgfmathsetseed";
   argsRaw: string[];
   argsSpan: Span[];
 };
@@ -647,6 +710,21 @@ export type UnknownStatement = {
   id: string;
   span: Span;
   raw: string;
+  /** Set when the statement is an environment without a rule of its own, `\begin{x}…\end{x}`. */
+  environment?: UnknownEnvironmentInfo;
+};
+
+/**
+ * An environment the editor reads as one unit and skips: its name, its
+ * `\begin{x}` and (when it has one) its `\end{x}`, and the source between them.
+ * An unterminated environment runs to the end of the body around it.
+ */
+export type UnknownEnvironmentInfo = {
+  name: string;
+  beginSpan: Span;
+  bodySpan: Span;
+  endSpan?: Span;
+  terminated: boolean;
 };
 
 export type UnknownPathItem = {
@@ -659,3 +737,381 @@ export type UnknownPathItem = {
 export type CoordinateForm = "cartesian" | "xyz" | "polar" | "named" | "calc" | "explicit" | "unknown";
 
 export type RelativeCoordinatePrefix = "+" | "++";
+
+// ---------------------------------------------------------------------------
+// pgfplots (design/pgfplots.md, section 4.1). Parsed only; an axis is not yet
+// evaluated.
+
+/** The axis environments with a grammar rule (`groupplot` has its own, `GroupPlotStatement`). */
+export type AxisEnvironmentName = "axis" | "semilogxaxis" | "semilogyaxis" | "loglogaxis";
+
+/**
+ * `\begin{axis}[options] … \end{axis}` (or a log-scaled variant) in a picture
+ * or scope. A container like a scope: its body holds ordinary statements,
+ * which keep their own ids, and the axis commands, whose ids are the axis's
+ * (`axis:N:plot:M`).
+ */
+export type AxisStatement = {
+  kind: "Axis";
+  /** `axis:N`. */
+  id: string;
+  /** From `\begin` to the end of `\end{…}`, or to the end of the body read when unterminated. */
+  span: Span;
+  environment: AxisEnvironmentName;
+  /** `\begin{axis}`. */
+  beginSpan: Span;
+  /** `\end{axis}`; absent when the environment is unterminated. */
+  endSpan?: Span;
+  /** The name in `\end{…}`, when it is a different axis environment from the one begun. */
+  endEnvironment?: AxisEnvironmentName;
+  terminated: boolean;
+  /** The option list after `\begin{axis}`, with its brackets. */
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** Between the option list (or `\begin{axis}`) and `\end{axis}`. */
+  bodySpan: Span;
+  body: AxisBodyItem[];
+  /**
+   * A cell of a `groupplot` (behaviour AD): `beginSpan` is its `\nextgroupplot`,
+   * the options are the cell's own, the body runs to the next cell or to
+   * `\end{groupplot}`, and there is no `endSpan`.
+   */
+  groupCell?: GroupPlotCellInfo;
+};
+
+export type GroupPlotCellInfo = {
+  /** `group:N`. */
+  groupId: string;
+  /** 0-based position among the group's `\nextgroupplot` commands. */
+  index: number;
+};
+
+/**
+ * `\begin{groupplot}[options] … \end{groupplot}` (pgfplots library
+ * groupplots). A container whose cells are axes: each `\nextgroupplot[…]`
+ * starts one, an `AxisStatement` with `groupCell` set and its own id
+ * (`axis:N`), so the axis machinery (evaluation, editing, plot ids
+ * `axis:N:plot:M`) applies to it unchanged. The group options apply to every
+ * cell; what stands before the first `\nextgroupplot` is `preamble`.
+ */
+export type GroupPlotStatement = {
+  kind: "GroupPlot";
+  /** `group:N`. */
+  id: string;
+  /** From `\begin{groupplot}` to the end of `\end{groupplot}` (or of the body read when unterminated). */
+  span: Span;
+  beginSpan: Span;
+  endSpan?: Span;
+  terminated: boolean;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** Between the option list (or `\begin{groupplot}`) and `\end{groupplot}`. */
+  bodySpan: Span;
+  /** Items before the first `\nextgroupplot`: settings for every cell, or TikZ drawn in the picture. */
+  preamble: AxisBodyItem[];
+  cells: AxisStatement[];
+};
+
+/** What an axis body holds, in source order. */
+export type AxisBodyItem = Statement | (AxisCommand & OverlayGroupMember);
+
+/** The commands only an axis body has. */
+export type AxisCommand =
+  | AddPlotStatement
+  | AddLegendEntryStatement
+  | AddLegendImageStatement
+  | LegendStatement
+  | PgfplotsExtraStatement
+  | AxisScopeBegin
+  | AxisScopeEnd;
+
+/**
+ * `\begin{scope}[options]` inside an axis body (behaviour AC5). The axis body
+ * stays flat: a scope is its begin and end markers around the items it holds,
+ * so plot ids and every walk over `axis.body` keep body order. The markers
+ * nest; `endId` pairs them.
+ */
+export type AxisScopeBegin = {
+  kind: "AxisScopeBegin";
+  /** `axis:N:scope:K`, K counting the scopes of the axis in body order. */
+  id: string;
+  axisId: string;
+  /** `\begin{scope}` and its option list. */
+  span: Span;
+  /** The whole environment, to the end of `\end{scope}` (or of the body read when unterminated). */
+  scopeSpan: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** `axis:N:scope:K:end`; absent when the scope is unterminated. */
+  endId?: string;
+};
+
+/** `\end{scope}` of an axis scope. */
+export type AxisScopeEnd = {
+  kind: "AxisScopeEnd";
+  id: string;
+  axisId: string;
+  span: Span;
+  beginId: string;
+};
+
+export type AxisCommandKind = AxisCommand["kind"];
+
+/**
+ * `\addplot[options] <input> <trailing path>;`, `\addplot+[…]` and `\addplot3[…]`.
+ */
+export type AddPlotStatement = {
+  kind: "AddPlot";
+  /** `axis:N:plot:M`: M counts the `\addplot` commands of the axis, from 0. */
+  id: string;
+  axisId: string;
+  plotIndex: number;
+  span: Span;
+  /** `\addplot` or `\addplot3`. */
+  commandSpan: Span;
+  dimension: 2 | 3;
+  /** `\addplot+`: the options are appended to the cycle list's, not replacing them. */
+  increment: boolean;
+  incrementSpan?: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /**
+   * Further option lists right after the first (`\addplot[red][domain=0:1]`):
+   * TeX applies them after the first, as if they were one list (behaviour V0).
+   */
+  extraOptions?: Array<{ span: Span; options: OptionListAst }>;
+  /** The older `\addplot[style] plot[options] <input>`: the `plot` keyword and its own options. */
+  legacyPlot?: { keywordSpan: Span; optionsSpan?: Span; options?: OptionListAst };
+  input: PlotInput;
+  /**
+   * Path operations after the input (`\closedcycle`, `-- (1,0)`,
+   * `node[pos=1]{…}`), mapped as a `\path` with its own statement id. Its
+   * coordinates may use `axis cs:`, which the coordinate parser keeps raw.
+   */
+  trailingPath?: PathStatement;
+  /** Whether the closing `;` is there. A missing one is diagnosed. */
+  terminated: boolean;
+};
+
+export type PlotInput =
+  | PlotCoordinatesInput
+  | PlotExpressionInput
+  | PlotParametricInput
+  | PlotTableInput
+  | PlotFillBetweenInput
+  | PlotOtherInput;
+
+export type PlotInputKind = PlotInput["kind"];
+
+/**
+ * `fill between [of=A and B, split, soft clip=…, every segment no 1/.style=…]`
+ * (the `fillbetween` library; behaviour AE). The option list keeps every key
+ * with its spans; `of` is split into the two path names.
+ */
+export type PlotFillBetweenInput = {
+  kind: "fillBetween";
+  span: Span;
+  /** `fill between`. */
+  nameSpan: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** The names in `of=<first> and <second>`, trimmed, with their spans; absent when `of` is missing or has no ` and `. */
+  of?: { first: PlotSourceText; second: PlotSourceText; span: Span };
+  raw: string;
+};
+
+/** `coordinates {(x,y) (x,y) +- (ex,ey) [meta] …}`. */
+export type PlotCoordinatesInput = {
+  kind: "coordinates";
+  span: Span;
+  keywordSpan: Span;
+  /** The braces' content. */
+  bodySpan: Span;
+  bodyRaw: string;
+  points: PlotCoordinatePoint[];
+  /** Text the reader could not read as points, errors or meta. */
+  unparsed: PlotSourceText[];
+  /** Whether the closing brace is there. */
+  terminated: boolean;
+};
+
+export type PlotSourceText = { raw: string; span: Span };
+
+/**
+ * One point of a coordinate list, with exact spans so an edit can rewrite
+ * one coordinate. Components are kept as written: numbers, expressions
+ * (`{sin(0.5)}`, `\h*8`) or symbolic text.
+ */
+export type PlotCoordinatePoint = {
+  /** 0-based position in the list. */
+  index: number;
+  /** From `(` to the end of the last error or meta part. */
+  span: Span;
+  /** The parenthesised coordinate, `(x,y)`. */
+  coordinateSpan: Span;
+  /** The components between the commas, trimmed; an outer `{…}` stays. */
+  components: PlotSourceText[];
+  errors: PlotCoordinateError[];
+  /** `[meta]`: the bracket content. */
+  meta?: PlotSourceText & { bracketSpan: Span };
+  /** An empty line comes before this point: a jump in the plot (`empty line=jump`, compat 1.4+). */
+  afterEmptyLine: boolean;
+};
+
+/** `+- (ex,ey)` (symmetric), `+= (ex,ey)` (upper) or `-= (ex,ey)` (lower). */
+export type PlotCoordinateError = {
+  kind: "+-" | "+=" | "-=";
+  span: Span;
+  operatorSpan: Span;
+  coordinateSpan: Span;
+  components: PlotSourceText[];
+};
+
+/** `{math expression}` or `expression {math expression}`. */
+export type PlotExpressionInput = {
+  kind: "expression";
+  span: Span;
+  keywordSpan?: Span;
+  expression: string;
+  expressionSpan: Span;
+};
+
+/** `({x expr},{y expr})` or `({x},{y},{z})`. */
+export type PlotParametricInput = {
+  kind: "parametric";
+  span: Span;
+  components: PlotSourceText[];
+};
+
+/** `table [options] {inline rows or file name}`, `table [options] \macro`, with the legacy `from`. */
+export type PlotTableInput = {
+  kind: "table";
+  span: Span;
+  keywordSpan: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  fromSpan?: Span;
+  source: PlotTableSource;
+};
+
+export type PlotTableSource =
+  /** Rows in braces: `raw` and `span` are the braces' content, whitespace and newlines kept. See `readInlineTable`. */
+  | { kind: "inline"; raw: string; span: Span; braceSpan: Span; terminated: boolean }
+  /** `{file.dat}`: a file name, trimmed. */
+  | { kind: "file"; name: string; span: Span; braceSpan: Span }
+  /** `\loadedtable` or `{\loadedtable}`: a table read by `\pgfplotstableread`. */
+  | { kind: "macro"; name: string; span: Span; braceSpan?: Span };
+
+/**
+ * An input named by words the editor only records: `gnuplot`, `function`,
+ * `shell`, `file`, `graphics`, `fill between`, or anything else.
+ */
+export type PlotOtherInput = {
+  kind: "other";
+  span: Span;
+  /** The words, space-normalized: `gnuplot`, `fill between`. */
+  name: string;
+  nameSpan: Span;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** The brace argument's content. */
+  argumentRaw?: string;
+  argumentSpan?: Span;
+  raw: string;
+};
+
+/** `\addlegendentry[options]{text}` or `\addlegendentryexpanded`, with no `;` needed. */
+export type AddLegendEntryStatement = {
+  kind: "AddLegendEntry";
+  /** `axis:N:legend-entry:M`. */
+  id: string;
+  axisId: string;
+  span: Span;
+  expanded: boolean;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  text: string;
+  textSpan: Span;
+};
+
+/** `\addlegendimage{options}`. */
+export type AddLegendImageStatement = {
+  kind: "AddLegendImage";
+  /** `axis:N:legend-image:M`. */
+  id: string;
+  axisId: string;
+  span: Span;
+  payloadSpan: Span;
+  options: OptionListAst;
+};
+
+/** `\legend{a,b,c}` or `\legend{a\\b\\}`. */
+export type LegendStatement = {
+  kind: "Legend";
+  /** `axis:N:legend:M`. */
+  id: string;
+  axisId: string;
+  span: Span;
+  listRaw: string;
+  listSpan: Span;
+  /** `,` (a `\foreach` list, dots allowed) or `\\` (each entry terminated). */
+  delimiter: "," | "\\\\";
+  entries: PlotSourceText[];
+};
+
+/** `\pgfplotsextra{low-level commands}`. */
+export type PgfplotsExtraStatement = {
+  kind: "PgfplotsExtra";
+  /** `axis:N:extra:M`. */
+  id: string;
+  axisId: string;
+  span: Span;
+  bodyRaw: string;
+  bodySpan: Span;
+};
+
+/** `\pgfplotsset{…}` in a picture, an axis, or the preamble. */
+export type PgfplotsSetStatement = {
+  kind: "PgfplotsSet";
+  id: string;
+  span: Span;
+  raw: string;
+  commandRaw: "\\pgfplotsset";
+  /** With its braces. */
+  payloadRaw: string;
+  payloadSpan?: Span;
+  optionList: OptionListAst;
+  /** `compat=…`, the last one when there are several. */
+  compat?: PlotSourceText;
+};
+
+/**
+ * `\pgfplotstableread[options]{data}\macro`: reads a table (a file name, or
+ * inline rows when the argument holds a row separator) into `\macro` for
+ * `\addplot table {\macro}` (manual: pgfplotstable, `\pgfplotstableread`).
+ */
+export type PgfplotsTableReadStatement = {
+  kind: "PgfplotsTableRead";
+  id: string;
+  span: Span;
+  raw: string;
+  optionsSpan?: Span;
+  options?: OptionListAst;
+  /** The braces' content, whitespace and newlines kept. */
+  dataRaw: string;
+  dataSpan: Span;
+  macroName: string;
+  macroSpan: Span;
+};
+
+/** `\usepgfplotslibrary{a,b}`. */
+export type PgfplotsLibraryStatement = {
+  kind: "PgfplotsLibrary";
+  id: string;
+  span: Span;
+  raw: string;
+  commandRaw: "\\usepgfplotslibrary";
+  librariesRaw: string;
+  librariesSpan?: Span;
+  libraries: string[];
+};

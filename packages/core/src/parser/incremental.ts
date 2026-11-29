@@ -5,7 +5,8 @@ import { parseSyntax } from "@tikz-editor/lezer-tikz";
 
 import { FeatureFlags } from "../ast/features.js";
 import type { Diagnostic } from "../diagnostics/types.js";
-import type { NodeItem, PathItem, TikzFigure, TikzFigureInventoryItem, Span, Statement } from "../ast/types.js";
+import type { AxisBodyItem, NodeItem, PathItem, TikzFigure, TikzFigureInventoryItem, Span, Statement } from "../ast/types.js";
+import { isAxisCommand, nestedStatements } from "../ast/walk.js";
 import type { ParseTikzOptions, ParseTikzResult } from "./index.js";
 import type { SourcePatch } from "../edit/types.js";
 import {
@@ -324,6 +325,11 @@ function createSession(initial: CachedIncrementalParseState | null): Incremental
         }
 
         const rebasedStatement = shiftSpansDeep(replacement, nextSpan.from - SNIPPET_PREFIX.length);
+        // A statement without its `;` (an unknown command before `\end{scope}`) reads on into
+        // the snippet's suffix: alone it is not what the document has there.
+        if (rebasedStatement.span.from !== nextSpan.from || rebasedStatement.span.to !== nextSpan.to) {
+          return fallbackToFull("statement-structure-changed");
+        }
         alignStatementIds(previousStatement, rebasedStatement);
         setStatementAtPath(nextFigure, previousRef.parentPath, previousRef.index, rebasedStatement);
 
@@ -418,9 +424,36 @@ function identityStructure(statement: Statement): string {
     }
     return `${item.kind}[${clauses}]`;
   }).join("|");
-  if (statement.kind === "Scope") return `Scope(${statement.body.map(identityStructure).join("|")})`;
+  if (statement.kind === "Scope") {
+    // A PGF environment that loses its end, or changes its name, reaches past
+    // its old span or ends differently: reparse the document.
+    const environment = statement.environment;
+    const head = environment ? `${environment.name},${environment.endName ?? ""},${environment.terminated};` : "";
+    return `Scope(${head}${statement.body.map(identityStructure).join("|")})`;
+  }
   if (statement.kind === "Path") return `Path(${items(statement.items)})`;
+  // Axis commands are numbered per axis, and their trailing paths take
+  // statement ids: an added or removed one renumbers what follows.
+  if (statement.kind === "Axis") {
+    return `Axis(${statement.environment},${statement.terminated};${axisBodyStructure(statement.body)})`;
+  }
+  // A group plot is reparsed as one statement (an edit in any of its cells); an added or
+  // removed `\nextgroupplot` adds or removes an axis id, which renumbers what follows.
+  if (statement.kind === "GroupPlot") {
+    return `GroupPlot(${statement.terminated};${axisBodyStructure(statement.preamble)};${statement.cells.map((cell) => `Cell(${axisBodyStructure(cell.body)})`).join("|")})`;
+  }
+  // A plain unknown command edited into an environment, or an environment
+  // that loses its `\end`, reaches past its old span: reparse the document.
+  if (statement.kind === "UnknownStatement" && statement.environment) {
+    return `Environment(${JSON.stringify(statement.environment.name)},${statement.environment.terminated})`;
+  }
   return statement.kind;
+}
+
+function axisBodyStructure(body: readonly AxisBodyItem[]): string {
+  return body.map((item) => isAxisCommand(item)
+    ? item.kind === "AddPlot" ? `AddPlot(${item.trailingPath ? identityStructure(item.trailingPath) : ""})` : item.kind
+    : identityStructure(item)).join("|");
 }
 
 function alignStatementIds(previous: Statement, next: Statement): void {
@@ -435,6 +468,49 @@ function alignStatementIds(previous: Statement, next: Statement): void {
   if (previous.kind === "Scope" && next.kind === "Scope") {
     alignStatements(previous.body, next.body);
     return;
+  }
+  if (previous.kind === "Axis" && next.kind === "Axis") {
+    alignAxisBody(previous.body, next.body, previous.id);
+    return;
+  }
+  if (previous.kind === "GroupPlot" && next.kind === "GroupPlot") {
+    alignAxisBody(previous.preamble, next.preamble, previous.id);
+    next.cells.forEach((cell, index) => {
+      const before = previous.cells[index];
+      if (!before) return;
+      cell.id = before.id;
+      if (cell.groupCell) cell.groupCell = { ...cell.groupCell, groupId: previous.id };
+      alignAxisBody(before.body, cell.body, before.id);
+    });
+  }
+}
+
+/** An axis reparsed alone takes the ids of the one it replaces; `identityStructure` matched their shapes. */
+function alignAxisBody(previous: readonly AxisBodyItem[], next: AxisBodyItem[], axisId: string): void {
+  const limit = Math.min(previous.length, next.length);
+  for (let index = 0; index < limit; index += 1) {
+    const previousItem = previous[index];
+    const nextItem = next[index];
+    if (!previousItem || previousItem.kind !== nextItem?.kind) {
+      continue;
+    }
+    if (isAxisCommand(previousItem) && isAxisCommand(nextItem)) {
+      nextItem.id = previousItem.id;
+      nextItem.axisId = axisId;
+      // A scope's markers name each other: keep the pairing in the ids just taken.
+      if (previousItem.kind === "AxisScopeEnd" && nextItem.kind === "AxisScopeEnd") nextItem.beginId = previousItem.beginId;
+      if (previousItem.kind === "AxisScopeBegin" && nextItem.kind === "AxisScopeBegin") {
+        if (previousItem.endId !== undefined) nextItem.endId = previousItem.endId;
+        else delete nextItem.endId;
+      }
+      if (previousItem.kind === "AddPlot" && nextItem.kind === "AddPlot" && previousItem.trailingPath && nextItem.trailingPath) {
+        alignStatementIds(previousItem.trailingPath, nextItem.trailingPath);
+      }
+      continue;
+    }
+    if (!isAxisCommand(previousItem) && !isAxisCommand(nextItem)) {
+      alignStatementIds(previousItem, nextItem);
+    }
   }
 }
 
@@ -674,11 +750,11 @@ function buildCache(
   };
 }
 
-function buildStatementIndex(statements: readonly Statement[], parentPath: number[] = []): Map<string, StatementRef> {
+function buildStatementIndex(statements: readonly (Statement | AxisBodyItem)[], parentPath: number[] = []): Map<string, StatementRef> {
   const refs = new Map<string, StatementRef>();
   for (let index = 0; index < statements.length; index += 1) {
     const statement = statements.at(index);
-    if (!statement) {
+    if (!statement || isAxisCommand(statement)) {
       continue;
     }
     refs.set(statement.id, {
@@ -687,7 +763,10 @@ function buildStatementIndex(statements: readonly Statement[], parentPath: numbe
       parentPath,
       index
     });
-    if (statement.kind === "Scope") {
+    if (statement.kind === "Scope" || statement.kind === "Axis") {
+      // An axis indexes its TikZ statements by their place in its whole body,
+      // so an edit inside one reparses that statement alone. An edit in an
+      // axis command (a plot's coordinates) reparses the axis.
       const nested = buildStatementIndex(statement.body, [...parentPath, index]);
       for (const [sourceId, ref] of nested) {
         refs.set(sourceId, ref);
@@ -977,8 +1056,8 @@ function resolveFigureDelimiterSpans(figures: readonly TikzFigureInventoryItem[]
 }
 
 function getStatementAtPath(figure: TikzFigure, parentPath: readonly number[], index: number): Statement | null {
-  const body = getBodyAtPath(figure, parentPath);
-  return body.at(index) ?? null;
+  const entry = getBodyAtPath(figure, parentPath).at(index);
+  return entry && !isAxisCommand(entry) ? entry : null;
 }
 
 function setStatementAtPath(figure: TikzFigure, parentPath: readonly number[], index: number, statement: Statement): void {
@@ -986,12 +1065,12 @@ function setStatementAtPath(figure: TikzFigure, parentPath: readonly number[], i
   body[index] = statement;
 }
 
-function getBodyAtPath(figure: TikzFigure, parentPath: readonly number[]): Statement[] {
-  let body = figure.body;
+function getBodyAtPath(figure: TikzFigure, parentPath: readonly number[]): Array<Statement | AxisBodyItem> {
+  let body: Array<Statement | AxisBodyItem> = figure.body;
   for (const scopeIndex of parentPath) {
     const statement = body.at(scopeIndex);
-    if (statement?.kind !== "Scope") {
-      throw new Error(`Expected scope at path ${parentPath.join("/")}`);
+    if (statement?.kind !== "Scope" && statement?.kind !== "Axis") {
+      throw new Error(`Expected scope or axis at path ${parentPath.join("/")}`);
     }
     body = statement.body;
   }
@@ -1097,8 +1176,9 @@ function countStatements(statements: readonly Statement[]): number {
   let count = 0;
   for (const statement of statements) {
     count += 1;
-    if (statement.kind === "Scope") {
-      count += countStatements(statement.body);
+    const nested = nestedStatements(statement);
+    if (nested) {
+      count += countStatements(nested);
     }
   }
   return count;

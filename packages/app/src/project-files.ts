@@ -1,7 +1,7 @@
 import "./harfbuzz-loader";
 import {
   LATEXMK_RC_FILE_NAMES, beamerDocumentLoadsLocalPackages, beamerFontFileRequests, beamerInputFileRequests, beamerPackageFileRequests, beamerThemeFileName,
-  buildRuntimeTexFont, collectBeamerProjectFiles, createBeamerProjectFiles, latexmkTexInputs, loadRuntimeHarfBuzz, registerRuntimeTexFont,
+  buildRuntimeTexFont, collectBeamerProjectFiles, createBeamerProjectFiles, latexmkTexInputs, loadRuntimeHarfBuzz, mayReadPgfplotsTableFiles, pgfplotsTableFileNames, registerRuntimeTexFont,
   registerRuntimeTexFontTransfer, scanBeamerDocument, texSearchFolders,
   type BeamerProjectFiles, type RuntimeTexFontData, type RuntimeTexFontTransfer,
 } from "@tikz-editor/core/beamer";
@@ -39,7 +39,7 @@ const NONE: PreparedProjectFiles = { files: undefined, entries: [], fonts: [], f
 
 /** Whether a document may load project files at all; callers skip the asynchronous step otherwise. */
 export function documentUsesProjectFiles(source: string): boolean {
-  return THEME_USE.test(source) || FONTSPEC.test(source) || INPUT_USE.test(source) || beamerDocumentLoadsLocalPackages(source);
+  return THEME_USE.test(source) || FONTSPEC.test(source) || INPUT_USE.test(source) || beamerDocumentLoadsLocalPackages(source) || mayReadPgfplotsTableFiles(source);
 }
 
 export const NO_PROJECT_FILES = NONE;
@@ -133,7 +133,7 @@ export async function prepareBeamerProjectFiles(params: {
     }
     return null;
   };
-  const collected = THEME_USE.test(params.source) || INPUT_USE.test(params.source) || beamerDocumentLoadsLocalPackages(params.source)
+  const collected = THEME_USE.test(params.source) || INPUT_USE.test(params.source) || beamerDocumentLoadsLocalPackages(params.source) || mayReadPgfplotsTableFiles(params.source)
     ? await collectBeamerProjectFiles(params.source, read) : new Map<string, string>();
   const entries = [...collected].sort(([left], [right]) => left.localeCompare(right));
   const fonts = await loadProjectFonts(params, collected, readLocalAsset, dependencies);
@@ -222,7 +222,7 @@ export function beamerProjectFileWatchPaths(source: string, resolvePath: (name: 
   const names = scanBeamerDocument(source).preamble.themes.flatMap(use => use.name.value.split(",")
     .map(name => name.trim()).filter(name => /^[A-Za-z0-9_-]+$/u.test(name))
     .map(name => beamerThemeFileName(use.kind, name)));
-  names.push(...beamerInputFileRequests(source).flat());
+  names.push(...beamerInputFileRequests(source).flat(), ...pgfplotsTableFileNames(source));
   if (beamerDocumentLoadsLocalPackages(source)) {
     const end = source.search(/\\begin\s*\{document\}/u);
     names.push(...beamerPackageFileRequests(end < 0 ? source : source.slice(0, end)).flat());

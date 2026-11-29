@@ -1,5 +1,5 @@
 import { requireArrayValue } from "../../utils/collections.js";
-import { coordinateTransform, type AxisBasis } from "./axis-basis.js";
+import { coordinateTransform, unitlessToAxisCoordinate, type AxisBasis } from "./axis-basis.js";
 import type { CoordinateSpelling } from "../site-context.js";
 import type { CoordinateForm, CoordinateItem } from "../../ast/types.js";
 import { pt } from "../../coords/scalars.js";
@@ -49,6 +49,7 @@ function asFrameTransform(transform: { a: number; b: number; c: number; d: numbe
 
 type ParsedExplicitCoordinate =
   | { kind: "canvas"; x: string; y: string }
+  | { kind: "system"; system: string; argumentRaw: string }
   | { kind: "perpendicular"; horizontalLineThrough: string; verticalLineThrough: string }
   | { kind: "intersection"; firstLine: ParsedLineSpec; secondLine: ParsedLineSpec; solution: number };
 
@@ -145,6 +146,27 @@ export function evaluateCoordinate(item: CoordinateItem, context: SemanticContex
         item.relativePrefix,
         { ...(optionalX1 === undefined ? {} : { x: optionalX1 }), ...(optionalY2 === undefined ? {} : { y: optionalY2 }) }
       );
+    }
+
+    if (parsed.kind === "system") {
+      const resolver = context.coordinateSystems?.get(parsed.system);
+      if (!resolver) {
+        diagnostics.push(`unsupported-coordinate-system:${parsed.system}`);
+        return invalidCoordinate("explicit", diagnostics, item.relativePrefix === "++");
+      }
+      const resolved = resolver(parsed.argumentRaw, context);
+      if ("error" in resolved) {
+        diagnostics.push(`invalid-explicit-coordinate:${resolved.error}`);
+        return invalidCoordinate("explicit", diagnostics, item.relativePrefix === "++");
+      }
+      const world = item.relativePrefix && context.currentPoint
+        ? (() => {
+            const origin = resolver("0,0", context);
+            const base = "point" in origin ? origin.point : worldPoint(pt(0), pt(0));
+            return worldPoint(pt(context.currentPoint.x + resolved.point.x - base.x), pt(context.currentPoint.y + resolved.point.y - base.y));
+          })()
+        : resolved.point;
+      return worldOnlyCoordinate("explicit", world, diagnostics, item.relativePrefix === "++", "named");
     }
 
     if (parsed.kind === "perpendicular") {
@@ -259,7 +281,15 @@ export function evaluateCoordinate(item: CoordinateItem, context: SemanticContex
       ...(optionalX4 === undefined ? {} : { x: optionalX4 }),
       ...(optionalY5 === undefined ? {} : { y: optionalY5 })
     };
-    localPoint = frameLocalPoint(pt(x.value), pt(y.value));
+    // Inside a pgfplots log axis a plain number is a data value: its
+    // logarithm is what the axis vectors scale (design/pgfplots.md 4.2).
+    const lx = scalarX ? unitlessToAxisCoordinate(frame.axisBasis, "x", x.value) : x.value;
+    const ly = scalarY ? unitlessToAxisCoordinate(frame.axisBasis, "y", y.value) : y.value;
+    if (lx === null || ly === null || (frame.axisBasis.log && item.relativePrefix)) {
+      diagnostics.push(frame.axisBasis.log && item.relativePrefix ? `unsupported-log-axis-relative-coordinate:${item.raw}` : `invalid-log-axis-coordinate:${item.raw}`);
+      return invalidCoordinate("cartesian", diagnostics, item.relativePrefix === "++");
+    }
+    localPoint = frameLocalPoint(pt(lx), pt(ly));
   }
 
   if (item.relativePrefix) {
@@ -416,6 +446,12 @@ function parseExplicitCoordinate(raw: string): ParsedExplicitCoordinate | null {
     };
   }
 
+  if (system !== "canvas") {
+    // Any other system is resolved through the registry an enclosing
+    // environment installs (pgfplots' `axis cs`), or diagnosed: reading it
+    // as canvas would place it plausibly but wrongly.
+    return { kind: "system", system, argumentRaw: requireArrayValue(csMatch, 2) };
+  }
   const x = kvValues.get("x");
   const y = kvValues.get("y");
   if (!x || !y) {

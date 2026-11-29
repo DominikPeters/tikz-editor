@@ -394,6 +394,7 @@ function EditorApp() {
     source: string;
     activeRootId: string | null;
     fileRef: DocumentFileRef | null;
+    overlayStep: number;
   } | null>(null);
   const [compiledSlide, setCompiledSlide] = useState<{
     source: string;
@@ -538,9 +539,10 @@ function EditorApp() {
     setCompiledPictureSource({
       source,
       activeRootId,
-      fileRef: activeDocumentFileRef
+      fileRef: activeDocumentFileRef,
+      overlayStep: activeDeckStep ?? 1
     });
-  }, [activeDocumentFileRef, activeRootId, source]);
+  }, [activeDeckStep, activeDocumentFileRef, activeRootId, source]);
   const handleShowCompiledSlideCommand = useCallback(() => {
     const root = parseDocumentRootId(activeRootId ?? "");
     setCompiledSlide({
@@ -1503,6 +1505,7 @@ function EditorApp() {
         selectSourceIds: (sourceIds: string[]) => void;
         clearSelection: () => void;
         getSelectedSourceIds: () => string[];
+        getActiveHandleId: () => string | null;
         getSceneSourceIds: () => string[];
         getActiveFigureId: () => string | null;
         getFigureCount: () => number;
@@ -1573,6 +1576,7 @@ function EditorApp() {
       getSelectedSourceIds: () => {
         return [...useEditorStore.getState().selectedElementIds];
       },
+      getActiveHandleId: () => useEditorStore.getState().activeHandleId,
       getSceneSourceIds: () => {
         const sourceIds = new Set<string>();
         for (const element of snapshotRef.current.scene?.elements ?? []) {
@@ -2219,6 +2223,7 @@ function EditorApp() {
           <Toolbar
             menuBar={windowsLook ? appMenuBar : null}
             onPresentationOptions={handlePresentationOptions}
+            onRunCommand={(commandId) => { commandRuntimeRef.current.runCommand(commandId, "menu"); }}
             updateChip={updateChip}
           />
           {windowsLook ? null : tabStrip}
@@ -2264,6 +2269,7 @@ function EditorApp() {
             source={compiledPictureSource.source}
             activeRootId={compiledPictureSource.activeRootId}
             documentFileRef={compiledPictureSource.fileRef}
+            overlayStep={compiledPictureSource.overlayStep}
             onClose={() => { setCompiledPictureSource(null); }}
             {...(platform.latex === undefined ? {} : { latex: platform.latex })}
             showOpenInNewTab={!platform.id.startsWith("desktop")}

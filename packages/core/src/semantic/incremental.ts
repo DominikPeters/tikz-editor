@@ -33,6 +33,7 @@ import {
   type EvaluateTikzResult
 } from "./evaluate.js";
 import { inferRequiredTikzLibraries } from "./required-tikz-libraries.js";
+import { inferRequiredPackages, inferRequiredPgfplotsLibraries } from "./required-packages.js";
 import { captureSiteContext, type StatementEntryContext } from "./site-context.js";
 import { mergeFeatureUsage } from "./feature-usage.js";
 import type {
@@ -825,6 +826,8 @@ function assembleSelectiveSemanticResult(args: {
       featureUsage: finalFeatureUsage,
       elements
     }),
+    requiredPackages: inferRequiredPackages(finalFeatureUsage),
+    ...(inferRequiredPgfplotsLibraries(finalFeatureUsage).length > 0 ? { requiredPgfplotsLibraries: inferRequiredPgfplotsLibraries(finalFeatureUsage) } : {}),
     layers: [{ name: MAIN_SCENE_LAYER, order: 0 }],
     elements,
     // As a full evaluation: clipping and `use as bounding box` paths bound the picture, not all of its elements.
@@ -1078,6 +1081,9 @@ function containsStatefulGraphicsState(source: string, figure?: TikzFigure): boo
     /use as bounding box/.test(source) ||
     /\boverlay\b/.test(source) ||
     /on background layer/.test(source) ||
+    // PGF's layers and the environments that change the bounding box or the canvas.
+    /\\(?:(?:begin|end)\s*\{|end|start|stop)?pgf(?:onlayer|interruptboundingbox|lowlevelscope|viewboxscope)\b/.test(source) ||
+    /\\pgf(?:setlayers|declarelayer)\b/.test(source) ||
     /show background (?:rectangle|grid|top|bottom|left|right)/.test(source) ||
     /\b(?:framed|gridded|tight background|loose background)\b/.test(source) ||
     /\b(?:inner|outer) frame (?:xsep|ysep|sep)\b/.test(source)

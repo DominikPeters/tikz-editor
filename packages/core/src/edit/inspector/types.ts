@@ -76,6 +76,8 @@ type InspectorPropertyValue =
       id: string;
       label: string;
       value: string;
+      /** Shown in the empty field: the value that applies while none is written (an automatic or default value). */
+      placeholder?: string;
       write: SetPropertyWriteTarget;
       readOnlyReason?: string;
     }
@@ -84,7 +86,8 @@ type InspectorPropertyValue =
       id: string;
       label: string;
       value: string;
-      options: Array<{ value: string; label: string }>;
+      /** `disabled` choices are listed greyed out with their `reason` (Change Chart Type). */
+      options: Array<{ value: string; label: string; disabled?: boolean; reason?: string }>;
       write: SetPropertyWriteTarget;
       readOnlyReason?: string;
     }
@@ -93,6 +96,8 @@ type InspectorPropertyValue =
       id: string;
       label: string;
       value: boolean;
+      /** Explains what the checkbox writes, on hover. */
+      tooltip?: string;
       trueValue?: string;
       falseValue?: string;
       clearKeys?: string[];
@@ -336,7 +341,7 @@ export type InspectorSection = {
 };
 
 export type InspectorDescriptor = {
-  elementKind: "path" | "circle" | "ellipse" | "text" | "scope";
+  elementKind: "path" | "circle" | "ellipse" | "text" | "scope" | "axis" | "plot" | "group";
   elementId: string;
   writeTargetId: string | null;
   readOnlyReason?: string;

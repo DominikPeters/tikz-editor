@@ -1,0 +1,10 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{axis}[width=7cm,height=5cm,xmin=0,xmax=5,ymin=0,ymax=5]
+\addplot[blue,name path=top,domain=0:5,samples=11] {0.15*x^2+1};
+\path[name path=bottom] (axis cs:0,0.5) -- (axis cs:5,0.5);
+\addplot[blue!40] fill between[of=top and bottom,soft clip={domain=1.5:3.5}];
+\addplot[red!20] fill between[of=top and bottom,soft clip first={domain=3.5:4.5}];
+\end{axis}
+\end{tikzpicture}

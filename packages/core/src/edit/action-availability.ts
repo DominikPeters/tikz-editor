@@ -6,12 +6,13 @@ import { planAlignDeltas, planDistributeDeltas, type AlignMode, type DistributeA
 import { parseEditableTargetId } from "./editable-targets.js";
 import { isAdornmentTargetId } from "./editable-targets.js";
 import type { EditParseOptions } from "./parse-options.js";
+import { TREE_CHILD_MOVE_BLOCK_REASON, isTreeChildSourceId } from "./tree-child-placement.js";
 import {
   parseStatementSnapshot,
   resolveStatementRefs,
   type StatementSnapshot
 } from "./statement-ops.js";
-import { isUngroupableScopeStatement } from "./actions/group-ungroup-actions.js";
+import { isUngroupableScopeStatement, pgfEnvironmentUngroupReason } from "./actions/group-ungroup-actions.js";
 import {
   resolveEligibleExplicitPath,
   resolveActivePathPointHandle,
@@ -397,6 +398,12 @@ function makePathRule(
       return "Select a single editable path.";
     }
     const selectedId = requireArrayValue(facts.selectedSourceIds, 0);
+    // A data point of a pgfplots `coordinates` plot (design 8): deleting it removes the `(x,y)`.
+    if (/^axis:\d+:plot:\d+$/u.test(selectedId)) {
+      if (mode !== "delete-point") return "Plots are edited in the inspector.";
+      return facts.editHandles.some((handle) => handle.id === facts.activeHandleId && handle.sourceRef.sourceId === selectedId)
+        ? null : "Choose a data point to delete.";
+    }
     const eligible = resolveExplicitPathEligibility(facts, selectedId);
     if (eligible.kind !== "eligible") {
       return eligible.reason;
@@ -571,6 +578,9 @@ function makeUngroupRule(): AvailabilityRule {
     if (ref?.statement.kind !== "Scope") {
       return "Ungroup currently supports scope selections only.";
     }
+    if (ref.statement.environment) {
+      return pgfEnvironmentUngroupReason(ref.statement.environment.name);
+    }
     if (!isUngroupableScopeStatement(ref.statement)) {
       return "Ungroup currently supports only scopes without options, or with `name=...` only.";
     }
@@ -599,6 +609,10 @@ function checkArrangePreconditions(
 
   if (!facts.scene) {
     return "No scene geometry is available for arranging.";
+  }
+
+  if (facts.selectedSourceIds.some(isTreeChildSourceId)) {
+    return TREE_CHILD_MOVE_BLOCK_REASON;
   }
 
   if (facts.selectedMissingBounds.length > 0) {

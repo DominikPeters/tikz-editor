@@ -36,8 +36,10 @@ import {
 import { parseTikzForEdit, sourceFingerprintForEdit, type EditParseOptions } from "../parse-options.js";
 import { normalizeOptionKey } from "../option-key.js";
 import { FIT_DIRECT_MANIPULATION_BLOCK_REASON, sourceUsesFitNodeFromParseResult } from "../fit.js";
+import { TREE_CHILD_MOVE_BLOCK_REASON, independentlyMovedTreeChildIds, isTreeChildSourceId } from "../tree-child-placement.js";
 import { findPathStatementById, normalizeElementIds, uniqueStrings } from "../statement-find.js";
 import type { SiteContext } from "../../semantic/site-context.js";
+import { expandPgfEnvironmentIds, nestedStatements } from "../../ast/walk.js";
 
 const ARRANGE_EPSILON = 1e-6;
 
@@ -79,7 +81,18 @@ export function applyMoveElementsAction(
   const parsed = parseTikzForEdit(source, {
     ...parseOptions,
   });
-  const normalizedIds = collapseMovedScopeDescendants(parsed.figure.body, requestedIds, editHandles);
+  const collapsedIds = collapseMovedScopeDescendants(
+    parsed.figure.body,
+    expandPgfEnvironmentIds(parsed.figure.body, requestedIds),
+    editHandles
+  );
+  // A tree child's handle spans its whole child operation; rewriting it as a
+  // point would replace the child (and its subtree) with a bare coordinate.
+  if (independentlyMovedTreeChildIds(collapsedIds).length > 0) {
+    return { kind: "unsupported", reason: TREE_CHILD_MOVE_BLOCK_REASON };
+  }
+  // Children of a moved root or ancestor child move with it.
+  const normalizedIds = collapsedIds.filter((elementId) => !isTreeChildSourceId(elementId));
   const fitBlockedId = normalizedIds.find((elementId) =>
     sourceUsesFitNodeFromParseResult(source, parsed, elementId)
   );
@@ -265,6 +278,12 @@ export function applyAlignElementsAction(
     return { kind: "unsupported", reason: "Align requires at least 2 selected elements." };
   }
 
+  // Aligned or distributed elements each take their own offset; a tree
+  // child cannot, even when its root is selected too.
+  if (normalizedIds.some(isTreeChildSourceId)) {
+    return { kind: "unsupported", reason: TREE_CHILD_MOVE_BLOCK_REASON };
+  }
+
   const parsed = parseTikzForEdit(source, {
     ...parseOptions,
   });
@@ -288,6 +307,12 @@ export function applyDistributeElementsAction(
   const normalizedIds = normalizeElementIds(action.elementIds);
   if (normalizedIds.length < 3) {
     return { kind: "unsupported", reason: "Distribute requires at least 3 selected elements." };
+  }
+
+  // Aligned or distributed elements each take their own offset; a tree
+  // child cannot, even when its root is selected too.
+  if (normalizedIds.some(isTreeChildSourceId)) {
+    return { kind: "unsupported", reason: TREE_CHILD_MOVE_BLOCK_REASON };
   }
 
   const parsed = parseTikzForEdit(source, {
@@ -857,7 +882,13 @@ function rewriteSingleTreeRootPlacement(
   }
 
   const insertionOffset = resolveTreeRootNodePlacementInsertionOffset(rootNode, source);
-  const inserted = replaceSourceSpan(source, { from: insertionOffset, to: insertionOffset }, tikz` at ${nextCoordinate}`);
+  // Before the text group: `\node {Root}` becomes `\node at (1,0) {Root}` (one space on each side).
+  const beforeText = insertionOffset < rootNode.span.to && source[insertionOffset] === "{";
+  const spaceBefore = /\s/u.test(source[insertionOffset - 1] ?? "");
+  const text = beforeText
+    ? (spaceBefore ? tikz`at ${nextCoordinate} ` : tikz` at ${nextCoordinate} `)
+    : tikz` at ${nextCoordinate}`;
+  const inserted = replaceSourceSpan(source, { from: insertionOffset, to: insertionOffset }, text);
   if (!inserted) {
     return { kind: "unsupported", reason: `Tree root ${elementId} placement already matches the requested position` };
   }
@@ -1136,8 +1167,9 @@ function findScopeStatementById(
     if (statement.kind === "Scope" && statement.id === scopeId) {
       return statement;
     }
-    if (statement.kind === "Scope") {
-      const nested = findScopeStatementById(statement.body, scopeId);
+    const body = nestedStatements(statement);
+    if (body) {
+      const nested = findScopeStatementById(body, scopeId);
       if (nested) {
         return nested;
       }
@@ -1204,7 +1236,8 @@ function collapseMovedScopeDescendants(
   const visit = (body: readonly Statement[]) => {
     for (const statement of body) {
       spansBySource.set(statement.id, statement.span);
-      if (statement.kind === "Scope") visit(statement.body);
+      const nested = nestedStatements(statement);
+      if (nested) visit(nested);
     }
   };
   visit(statements);

@@ -1,14 +1,20 @@
 import { defBinding } from "../macros/bindings.js";
 import { requireDefined } from "../utils/invariants.js";
 import { requireArrayValue } from "../utils/collections.js";
+import { axisBodyStatements, groupPlotStatements, nestedStatements } from "../ast/walk.js";
 import { finishWork, runCooperatively, type CooperativeWorkOptions } from "./cooperative-work.js";
+import { PGF_LAYER_LINE_WIDTH, declareLayer, effectiveLayerList, enterLayer, finalizeLayers, layerEntryStyle, leaveLayer, setLayerList } from "./layers.js";
+import { parsePgfPoint, parsePgfTransformationCode, viewBoxTransform } from "./pgf-canvas.js";
+import { applyMatrix as applyWorldMatrix, multiplyMatrix as multiplyWorldMatrix } from "./transform.js";
 import type {
+  AxisStatement,
   ColorletStatement,
   DefineColorStatement,
   MacroAliasStatement,
   MacroCommandDefinitionStatement,
   MacroDefinitionStatement,
   PgfMathStatement,
+  PgfScopeEnvironment,
   PgfkeysStatement,
   PathItem,
   PicOperationItem,
@@ -55,10 +61,10 @@ import {
   createSemanticContext,
   currentFrame,
   endStatementEffectTracking,
-  listContextSceneLayers,
   listContextRequiredLibraries,
   listContextSymbolDependencyEdges,
   listContextUnresolvedSymbols,
+  loadBackgroundsLibraryLayers,
   markBackgroundLayerUsed,
   markDependencyOpaque,
   popFrame,
@@ -68,6 +74,8 @@ import {
   withDependencySource,
   writeContextColorAlias,
   writeContextMacroBinding,
+  writeContextStateBinding,
+  readContextStateBinding,
   snapshotSemanticContext,
   type SemanticContextSnapshot,
   type SemanticContext,
@@ -88,6 +96,9 @@ import type { SemanticDependencyGraph } from "./dependencies.js";
 import { evaluateTransformCoordinate } from "./coords/evaluate.js";
 import { parseLength } from "./coords/parse-length.js";
 import { evaluatePathStatement } from "./path/evaluate.js";
+import { recordPgfplotsTableRead } from "../pgfplots/table-io.js";
+import { evaluateAxisStatement, PGFPLOTS_SETTINGS_BINDING, readPgfplotsSettings, rememberAxisEvaluations } from "../pgfplots/evaluate-axis.js";
+import { evaluateGroupPlotStatement } from "../pgfplots/group-plot.js";
 import type { PlacementSegment } from "./path/types.js";
 import { tangentAtPlacementSegment, resolvePathAttachedNodeSloped } from "./path/path-attached.js";
 import { applyNameIntersectionsDirective, collectPathIntersectionDirectives, registerNamedPath } from "./path/intersections.js";
@@ -110,10 +121,19 @@ import { applyMatrix, identityMatrix, multiplyMatrix, rotationMatrix, translatio
 import { worldTransform, type WorldTransform } from "../coords/transforms.js";
 import { cloneResolvedStyle, cloneStyleChain, diffResolvedStyle, type StyleChainEntry, type StyleSourceRef, type StyleTraceLayerInput } from "./style-chain.js";
 import { inferRequiredTikzLibraries } from "./required-tikz-libraries.js";
+import { inferRequiredPackages, inferRequiredPgfplotsLibraries } from "./required-packages.js";
 import { parseBooleanishNormalized } from "../utils/booleanish.js";
 import { stripWrappingBraces } from "../utils/braces.js";
-import { evaluatePgfMathExpression, formatPgfMathNumber } from "./pgfmath/evaluator.js";
-import { withPgfMathRuntime } from "./pgfmath/runtime.js";
+import { evaluatePgfMathExpression, evaluatePgfMathText, type PgfMathTextMeasurer } from "./pgfmath/evaluator.js";
+import { withPgfMathRuntime, type PgfMathRuntime } from "./pgfmath/runtime.js";
+import { applyPgfMathScopeOptions, readPgfMathScope } from "./pgfmath/scope.js";
+import {
+  PGF_NUMBER_FORMAT_STATE_BINDING,
+  collectPgfNumberFormatKeys,
+  partitionPgfNumberFormatKeys,
+  diagnosePgfNumberFormatKeys,
+  pgfNumberFormatState
+} from "./pgfmath/print-number-text.js";
 import { worldPoint, worldBounds } from "../coords/points.js";
 import type { WorldBounds, WorldPoint } from "../coords/points.js";
 import { resolveNodePositionFraction } from "./nodes/placement.js";
@@ -181,6 +201,8 @@ export type SemanticEvaluationRun = {
   statementMacroAttribution: WeakMap<Statement, MacroOriginFrame[]>;
   templateLocalIdByExpandedId: Map<string, string>;
   rootFramePushed: boolean;
+  /** The `\pgfsetlayers` list at the picture's top level when it ends: the layers painted, in order. */
+  finalLayerList?: readonly string[];
   /** The transform the picture's own options set, when not the identity. */
   rootTransform?: WorldTransform;
   baseDiagnosticsCount: number;
@@ -272,11 +294,14 @@ export function createSemanticEvaluationRun(
     opts.sourceFingerprint,
     opts.graphicsResolver
   );
+  if (opts.documentLengths) context.documentLengths = opts.documentLengths;
   if (opts.currentPage) {
     defineCurrentPage(context, opts.currentPage);
   }
-  const expanded = withPgfMathRuntime(
-    { rng: context.mathRandom },
+  const expanded = withStatementPgfMath(
+    context,
+    diagnostics,
+    figure.span,
     () => expandForeachFigure(figure, source, opts.maxForeachExpansions ?? 10_000)
   );
   const prePictureContextStatements = expanded.figureBody.filter((statement) =>
@@ -298,8 +323,10 @@ export function createSemanticEvaluationRun(
   for (const statement of prePictureContextStatements) {
     const contextStatement = remapPrePictureContextStatement(statement, expanded.statementSourceMaps.get(statement));
     withDependencySource(context, statement.id, () =>
-      withPgfMathRuntime(
-        { rng: context.mathRandom },
+      withStatementPgfMath(
+        context,
+        diagnostics,
+        contextStatement.span,
         () => evaluateStatement(contextStatement, context, diagnostics, featureUsage, expanded.statementMacroAttribution)
       )
     );
@@ -387,6 +414,7 @@ export function createSemanticEvaluationRun(
       treeDeferredEdgeFromParentPath: rootMeta.treeDeferredEdgeFromParentPath,
       treeDeferredEdgeFromParentMacro: rootMeta.treeDeferredEdgeFromParentMacro
     });
+    applyPgfMathScopeToCurrentFrame(context, rootDelta.expandedOptionLists, diagnostics, figureSourceRef.sourceSpan ?? figure.span, featureUsage);
     pushStyleDiagnostics(diagnostics, rootDelta.diagnostics, "Figure option issue", figureSourceRef.sourceSpan ?? figure.span);
   }
 
@@ -395,11 +423,14 @@ export function createSemanticEvaluationRun(
   const sourceStatementSpanById = buildSourceStatementSpanById(figure.body);
   const overlayVisibility = opts.overlayVisibility;
   if (overlayVisibility) {
-    context.overlayVisibilityOf = (statement) => {
-      const origin = expanded.statementAttribution.get(statement);
-      const sourceMap = expanded.statementSourceMaps.get(statement);
+    // An axis body item is asked too; only statements are in the expansion maps.
+    const attribution: { get(key: object): ReturnType<typeof expanded.statementAttribution.get> } = expanded.statementAttribution;
+    const sourceMaps: { get(key: object): ReturnType<typeof expanded.statementSourceMaps.get> } = expanded.statementSourceMaps;
+    context.overlayVisibilityOf = (statement, at) => {
+      const origin = attribution.get(statement);
+      const sourceMap = sourceMaps.get(statement);
       const sourceSpan = sourceMap ? mapExpansionSpan(sourceMap, statement.span) : sourceStatementSpanById.get(origin?.sourceId ?? statement.id) ?? statement.span;
-      return overlayVisibility(sourceSpan, origin?.foreachStack.map((frame) => frame.iterationIndex) ?? []);
+      return overlayVisibility(at === "end" ? { from: sourceSpan.to, to: sourceSpan.to } : sourceSpan, origin?.foreachStack.map((frame) => frame.iterationIndex) ?? []);
     };
   }
   return {
@@ -461,10 +492,12 @@ export function evaluateSemanticStatementByIndex(
   const overlayVisibility = scopeStep ? "visible" : statementOverlayVisibility(run.context, statement);
   beginStatementEffectTracking(run.context);
   const statementElements = withDependencySource(run.context, statement.id, () =>
-    withPgfMathRuntime(
-      { rng: run.context.mathRandom },
+    withStatementPgfMath(
+      run.context,
+      run.diagnostics,
+      sourceSpan,
       () => {
-        if (scopeStep === "leave") { popFrame(run.context); return []; }
+        if (scopeStep === "leave") { popScopeFrame(run.context); return []; }
         if (overlayVisibility === "removed") return [];
         return evaluateStatement(statement, run.context, run.diagnostics, featureUsage, run.statementMacroAttribution, scopeStep === "enter");
       }
@@ -567,6 +600,8 @@ export function finalizeSemanticEvaluationRun(
     statementEntries: [...run.statementEntryContexts],
     figureEnd: captureSiteContext(currentFrame(run.context))
   };
+  // TeX paints the layers in the list in force at the picture's top level at its end.
+  run.finalLayerList = effectiveLayerList(run.context);
   if (run.rootFramePushed) {
     popFrame(run.context);
   }
@@ -587,8 +622,9 @@ export function finalizeSemanticEvaluationRun(
   }
 
   markOpaqueDependencySources(elements, run.context);
-  const layers = listContextSceneLayers(run.context);
-  const orderedElements = orderSceneElementsByLayer(elements, layers);
+  const finalized = finalizeLayers(run.context, run.finalLayerList ?? effectiveLayerList(run.context), elements, run.diagnostics);
+  const layers = finalized.layers;
+  const orderedElements = orderSceneElementsByLayer(finalized.elements, layers);
   const inferredRequiredLibraries = inferRequiredTikzLibraries({
     featureUsage: run.featureUsage,
     elements: orderedElements
@@ -607,6 +643,8 @@ export function finalizeSemanticEvaluationRun(
       kind: "SceneFigure",
       span: run.figure.span,
       requiredTikzLibraries,
+      requiredPackages: inferRequiredPackages(run.featureUsage),
+      ...(inferRequiredPgfplotsLibraries(run.featureUsage).length > 0 ? { requiredPgfplotsLibraries: inferRequiredPgfplotsLibraries(run.featureUsage) } : {}),
       layers,
       elements: orderedElements,
       ...(optionalBounds1 === undefined ? {} : { bounds: optionalBounds1 }),
@@ -614,6 +652,7 @@ export function finalizeSemanticEvaluationRun(
         run.featureUsage.path_clipping === "used-supported" ||
         run.featureUsage.use_as_bounding_box === "used-supported" ||
         run.featureUsage.backgrounds_library === "used-supported" ||
+        run.featureUsage.pgf_layers === "used-supported" ||
         run.context.backgroundState.used,
       ...(run.rootTransform ? { rootTransform: run.rootTransform } : {})
     },
@@ -628,6 +667,7 @@ export function finalizeSemanticEvaluationRun(
     unresolvedSymbols: listContextUnresolvedSymbols(run.context)
   };
   rememberGeometryCheckpoints(result, run.geometryCheckpoints);
+  rememberAxisEvaluations(result.scene, run.context);
   return result;
 }
 
@@ -773,10 +813,8 @@ function buildSourceStatementSpanById(
   const spans = new Map<string, { from: number; to: number }>();
   const visit = (statement: Statement) => {
     spans.set(statement.id, { ...statement.span });
-    if (statement.kind === "Scope") {
-      for (const nested of statement.body) {
-        visit(nested);
-      }
+    for (const nested of nestedStatements(statement) ?? []) {
+      visit(nested);
     }
   };
   for (const statement of statements) {
@@ -874,6 +912,15 @@ function classifyStatementSuffixSkipKind(
       return "unsafe";
     }
     return "scope-safe";
+  }
+  // An axis is one fragment, classified like a path (design/pgfplots.md 4.3):
+  // the names it produces (`current axis`, `name=`) are dependency producers.
+  if (statement.kind === "Axis") {
+    return isScopeBodySuffixSkipSafe(axisBodyStatements(statement)) ? "safe" : "unsafe";
+  }
+  // A group plot is one fragment too; its cells name nodes (`group c1r1`) like axes do.
+  if (statement.kind === "GroupPlot") {
+    return isScopeBodySuffixSkipSafe(groupPlotStatements(statement).flatMap((nested) => (nested.kind === "Axis" ? axisBodyStatements(nested) : [nested]))) ? "safe" : "unsafe";
   }
   return "unsafe";
 }
@@ -1034,7 +1081,149 @@ export function resolvePathBoundary(
  * answer for themselves.
  */
 function statementOverlayVisibility(context: SemanticContext, statement: Statement): OverlayStatementVisibility {
-  return statement.kind === "Scope" ? "visible" : context.overlayVisibilityOf?.(statement) ?? "visible";
+  if (statement.kind === "Scope") return "visible";
+  // pgfplots draws the whole axis at `\end{axis}`: a `\pause` or `\onslide` in its body covers all of it.
+  if (statement.kind === "Axis" || statement.kind === "GroupPlot") {
+    const start = context.overlayVisibilityOf?.(statement) ?? "visible";
+    return start === "removed" ? start : context.overlayVisibilityOf?.(statement, "end") ?? "visible";
+  }
+  return context.overlayVisibilityOf?.(statement) ?? "visible";
+}
+
+/**
+ * Ends a scope's frame. A frame on another layer than its parent's is a
+ * layer's content ending: the clips it set stay with the layer.
+ */
+function popScopeFrame(context: SemanticContext): void {
+  const frame = currentFrame(context);
+  const parent = context.stack[context.stack.length - 2];
+  if (parent && frame.layer !== parent.layer) {
+    leaveLayer(context, frame.layer, frame.clipChain);
+  }
+  if (parent && frame.pgfLayerLineWidthReset) {
+    parent.style = { ...parent.style, lineWidth: PGF_LAYER_LINE_WIDTH };
+  }
+  popFrame(context);
+}
+
+type PgfEnvironmentEffect = {
+  resolved: ReturnType<typeof resolveContextDelta>;
+  layer: string;
+  clipChain: readonly SceneClipPath[];
+  pictureSizeRelevant: boolean;
+  resetsParentLineWidth: boolean;
+};
+
+/**
+ * What a PGF environment does to the frame its body is evaluated in. All of
+ * them group the body like a scope (`\pgfscope`, or a TeX group). Beyond
+ * that: `{pgfonlayer}` moves the content to a layer (semantic/layers.ts);
+ * `{pgfinterruptboundingbox}` keeps it out of the picture's bounding box;
+ * `{pgflowlevelscope}` and `{pgfviewboxscope}` install a canvas
+ * transformation and keep the content out of the bounding box
+ * (`\pgf@relevantforpicturesizefalse`); `{pgftransparencygroup}` paints it as
+ * one group.
+ */
+function enterPgfEnvironment(
+  environment: PgfScopeEnvironment,
+  context: SemanticContext,
+  diagnostics: Diagnostic[],
+  featureUsage: FeatureUsage,
+  resolved: ReturnType<typeof resolveContextDelta>
+): PgfEnvironmentEffect {
+  const parent = currentFrame(context);
+  const effect: PgfEnvironmentEffect = {
+    resolved, layer: parent.layer, clipChain: parent.clipChain, pictureSizeRelevant: true, resetsParentLineWidth: false
+  };
+  const span = environment.beginSpan;
+  if (!environment.terminated || environment.endName) {
+    diagnostics.push({
+      severity: "error",
+      code: "pgf-environment-unterminated",
+      message: environment.endName
+        ? `\`${environment.name}\` is ended by \`${environment.endName}\`.`
+        : `\`${environment.name}\` has no matching end.`,
+      span
+    });
+  }
+  const unsupported = (message: string): void => {
+    markFeature(featureUsage, "pgf_environments", "unsupported");
+    diagnostics.push({ severity: "warning", code: "unsupported-environment", message, span });
+  };
+  switch (environment.name) {
+    case "pgfonlayer": {
+      markFeature(featureUsage, "pgf_layers", "supported");
+      if (environment.layer === undefined || environment.layer.length === 0) {
+        diagnostics.push({
+          severity: "error",
+          code: "pgf-layer-missing-name",
+          message: "`{pgfonlayer}` needs a layer name, as in `\\begin{pgfonlayer}{background}`.",
+          span
+        });
+        return effect;
+      }
+      const entry = enterLayer(context, environment.layer, span, diagnostics);
+      effect.layer = entry.layer;
+      effect.clipChain = entry.clipChain;
+      effect.resolved = { ...resolved, style: layerEntryStyle(resolved.style, entry) };
+      effect.resetsParentLineWidth = entry.declared;
+      return effect;
+    }
+    case "pgfscope":
+      markFeature(featureUsage, "pgf_environments", "supported");
+      return effect;
+    case "pgfinterruptboundingbox":
+      markFeature(featureUsage, "pgf_environments", "supported");
+      effect.pictureSizeRelevant = false;
+      return effect;
+    case "pgftransparencygroup":
+      markFeature(featureUsage, "pgf_environments", "supported");
+      diagnostics.push({
+        severity: "warning",
+        code: "pgf-transparency-group-approximate",
+        message: "`{pgftransparencygroup}` is drawn as ordinary content, not as one group.",
+        span
+      });
+      return effect;
+    case "pgflowlevelscope":
+    case "pgfviewboxscope": {
+      effect.pictureSizeRelevant = false;
+      const canvas = environment.name === "pgflowlevelscope"
+        ? readLowLevelTransform(environment)
+        : readViewBoxTransform(environment, resolved.transform);
+      if (!canvas) {
+        unsupported(`\`{${environment.name}}\` with these arguments is not supported.`);
+        return effect;
+      }
+      markFeature(featureUsage, "pgf_environments", "supported");
+      effect.resolved = { ...resolved, transform: multiplyWorldMatrix(canvas, resolved.transform) };
+      diagnostics.push({
+        severity: "warning",
+        code: "pgf-canvas-transform-approximate",
+        message: `Line widths and text in \`{${environment.name}}\` are not transformed.`,
+        span
+      });
+      return effect;
+    }
+  }
+  return effect;
+}
+
+function readLowLevelTransform(environment: PgfScopeEnvironment): WorldTransform | null {
+  const code = environment.arguments[0];
+  return code?.delimiter === "{" ? parsePgfTransformationCode(code.raw) : null;
+}
+
+function readViewBoxTransform(environment: PgfScopeEnvironment, transform: WorldTransform): WorldTransform | null {
+  const braces = environment.arguments.filter((argument) => argument.delimiter === "{");
+  if (braces.length !== 5) return null;
+  const points = braces.slice(0, 4).map((argument) => parsePgfPoint(argument.raw));
+  const mode = braces[4]?.raw.trim();
+  if (points.includes(null) || (mode !== "meet" && mode !== "slice")) return null;
+  // `\pgf@pos@transform@glob`: the corners in canvas coordinates.
+  const [a, b, c, d] = points.map((point) => applyWorldMatrix(transform, requireDefined(point, "Expected a view box corner")));
+  if (!a || !b || !c || !d) return null;
+  return viewBoxTransform([a, b], [c, d], mode);
 }
 
 export function enterScopeStatement(statement: Extract<Statement, { kind: "Scope" }>, context: SemanticContext): void {
@@ -1161,6 +1350,7 @@ function evaluateStatement(
       treeDeferredEdgeFromParentPath: frameMeta.treeDeferredEdgeFromParentPath,
       treeDeferredEdgeFromParentMacro: frameMeta.treeDeferredEdgeFromParentMacro
     }, { shareNamedPaths: true });
+    applyPgfMathScopeToCurrentFrame(context, resolved.expandedOptionLists, diagnostics, statement.span, featureUsage);
     const previousTraceCollector = context.macroTraceCollector;
     const statementMacroTrace: MacroExpansionTraceEvent[] = [];
     context.macroTraceCollector = statementMacroTrace;
@@ -1267,15 +1457,32 @@ function evaluateStatement(
     let scopeResolved = resolved;
     let frameMeta = resolveFrameMeta(parent, resolved.expandedOptionLists, scopeSourceRef);
     let scopeLayer = parent.layer;
+    let scopeClipChain = parent.clipChain;
+    let scopePictureSizeRelevant = parent.pictureSizeRelevant;
+    let resetsParentLineWidth = false;
+    const environment = statement.environment;
+    if (environment) {
+      const effect = enterPgfEnvironment(environment, context, diagnostics, featureUsage, scopeResolved);
+      scopeResolved = effect.resolved;
+      scopeLayer = effect.layer;
+      scopeClipChain = effect.clipChain;
+      scopePictureSizeRelevant &&= effect.pictureSizeRelevant;
+      resetsParentLineWidth = effect.resetsParentLineWidth;
+    }
     const backgroundLayerOptionLayers = extractOnBackgroundLayerOptionLayers(resolved.expandedOptionLists, scopeSourceRef);
     const backgroundDiagnostics: StyleDiagnostic[] = [];
     if (backgroundLayerOptionLayers.length > 0) {
       markFeature(featureUsage, "backgrounds_library", "supported");
       markBackgroundLayerUsed(context);
-      scopeLayer = BACKGROUND_SCENE_LAYER;
+      // `on background layer` is `{pgfonlayer}{background}` entered at the
+      // start of the scope, with `every on background layer` and the key's
+      // options applied again on the layer (tikzlibrarybackgrounds.code.tex).
+      const entry = enterLayer(context, BACKGROUND_SCENE_LAYER, statement.span, diagnostics);
+      scopeLayer = entry.layer;
+      scopeClipChain = entry.clipChain;
       const everyLayer = makeEveryOnBackgroundLayerOptionLayer(scopeSourceRef);
       scopeResolved = resolveContextDelta(
-        resolved.style,
+        layerEntryStyle(resolved.style, entry),
         resolved.transform,
         [everyLayer, ...backgroundLayerOptionLayers].map((layer) => ({
           kind: "scope" as const,
@@ -1297,8 +1504,9 @@ function evaluateStatement(
       transform: scopeResolved.transform,
       axisBasis: scopeResolved.axisBasis,
       layer: scopeLayer,
-      clipChain: parent.clipChain,
-      pictureSizeRelevant: parent.pictureSizeRelevant,
+      ...(resetsParentLineWidth ? { pgfLayerLineWidthReset: true as const } : {}),
+      clipChain: scopeClipChain,
+      pictureSizeRelevant: scopePictureSizeRelevant,
       customStyles: scopedCustomStyles,
       picDefinitions: scopedPicDefinitions,
       colorAliases: parent.colorAliases.fork(),
@@ -1337,6 +1545,7 @@ function evaluateStatement(
       treeDeferredEdgeFromParentPath: frameMeta.treeDeferredEdgeFromParentPath,
       treeDeferredEdgeFromParentMacro: frameMeta.treeDeferredEdgeFromParentMacro
     });
+    applyPgfMathScopeToCurrentFrame(context, resolved.expandedOptionLists, diagnostics, statement.span, featureUsage);
     pushStyleDiagnostics(diagnostics, resolved.diagnostics, "Scope option issue", statement.span);
     pushStyleDiagnostics(diagnostics, backgroundDiagnostics, "Scope background option issue", statement.span);
     if (enterScopeOnly) return [];
@@ -1347,7 +1556,7 @@ function evaluateStatement(
       if (overlayVisibility === "hidden") for (const element of elements) element.overlayCovered = true;
       return elements;
     });
-    popFrame(context);
+    popScopeFrame(context);
     return nested;
   }
 
@@ -1420,10 +1629,97 @@ function evaluateStatement(
     return [];
   }
 
+  if (statement.kind === "Axis") {
+    markPgfplotsAxisFeatures(statement, featureUsage);
+    return evaluateAxisStatement(statement, context, {
+      evaluateStatement: (nested) => evaluateStatement(nested, context, diagnostics, featureUsage, statementMacroAttribution),
+      // Its options were read as plot options too; their diagnostics are the plots'.
+      enterScope: (scope) => { evaluateStatement(scope, context, [], featureUsage, statementMacroAttribution, true); },
+      diagnostics,
+      markFeature: (id, status) => { markFeature(featureUsage, id, status); },
+      featureUsage
+    });
+  }
+
+  if (statement.kind === "GroupPlot") {
+    for (const cell of statement.cells) markPgfplotsAxisFeatures(cell, featureUsage);
+    return evaluateGroupPlotStatement(statement, context, {
+      evaluateStatement: (nested) => evaluateStatement(nested, context, diagnostics, featureUsage, statementMacroAttribution),
+      enterScope: (scope) => { evaluateStatement(scope, context, [], featureUsage, statementMacroAttribution, true); },
+      diagnostics,
+      markFeature: (id, status) => { markFeature(featureUsage, id, status); },
+      featureUsage
+    });
+  }
+
+  if (statement.kind === "PgfplotsTableRead") {
+    markFeature(featureUsage, "pgfplots_addplot_table", "supported");
+    recordPgfplotsTableRead(context, statement, readPgfplotsSettings(context));
+    return [];
+  }
+
+  if (statement.kind === "PgfplotsSet") {
+    markFeature(featureUsage, "pgfplots_pgfplotsset", "supported");
+    const payload = statement.optionList.raw.replace(/^\[|\]$/gu, "");
+    const previous = readContextStateBinding(context, PGFPLOTS_SETTINGS_BINDING);
+    const value = previous !== undefined && previous.length > 0 ? `${previous}\u0000${payload}` : payload;
+    writeContextStateBinding(context, PGFPLOTS_SETTINGS_BINDING, value);
+    return [];
+  }
+
+  if (statement.kind === "PgfplotsLibrary") {
+    markFeature(featureUsage, "pgfplots_pgfplotsset", "supported");
+    return [];
+  }
+
+  if (statement.kind === "PgfLayer") {
+    markFeature(featureUsage, "pgf_layers", "supported");
+    if (statement.command === "declare") {
+      for (const name of statement.names) declareLayer(context, name);
+    } else {
+      setLayerList(context, statement.names);
+    }
+    return [];
+  }
+
+  if (statement.environment) {
+    markFeature(featureUsage, "unknown_statement", "unsupported");
+    diagnostics.push({
+      severity: "warning",
+      code: "unsupported-environment",
+      message: `Environment \`${statement.environment.name}\` is not supported.`,
+      span: statement.environment.beginSpan
+    });
+    return [];
+  }
+
   if (
     applyStandaloneCommandStatement(statement.raw, context, diagnostics, statement.span, featureUsage)
   ) {
     markFeature(featureUsage, "unknown_statement", "supported");
+    return [];
+  }
+
+  // Length registers: pgfplots axis options read them (pgfplots/document-lengths.ts); nothing to draw.
+  if (/^\\(?:newlength|setlength|addtolength)(?![A-Za-z@])/u.test(statement.raw)) {
+    markFeature(featureUsage, "unknown_statement", "supported");
+    return [];
+  }
+
+  // AD: a cell starts only directly in a `groupplot` body (TeX: `\foreach` around it stops, E28 `d-foreach-plain`).
+  if (/^\\nextgroupplot(?![A-Za-z@])/u.test(statement.raw)) {
+    diagnostics.push({ severity: "warning", code: "pgfplots-nextgroupplot-not-in-group", message: "`\\nextgroupplot` works only directly inside `groupplot`.", span: statement.span });
+    return [];
+  }
+
+  const axisCommand = /^\\(addplot3?|addlegendentry|addlegendentryexpanded|addlegendimage|legend|pgfplotsextra)(?![A-Za-z@])/u.exec(statement.raw);
+  if (axisCommand) {
+    diagnostics.push({
+      severity: "warning",
+      code: "pgfplots-command-outside-axis",
+      message: `\`\\${axisCommand[1] ?? "addplot"}\` is only allowed inside an axis.`,
+      span: statement.span
+    });
     return [];
   }
 
@@ -1435,6 +1731,12 @@ function evaluateStatement(
     span: statement.span
   });
   return [];
+}
+
+function markPgfplotsAxisFeatures(axis: AxisStatement, featureUsage: FeatureUsage): void {
+  for (const item of axis.body) {
+    if (item.kind === "AddPlot" && item.dimension === 3) markFeature(featureUsage, "pgfplots_addplot3", "unsupported");
+  }
 }
 
 function evaluatePicOperationInStatement(
@@ -1639,14 +1941,17 @@ function evaluatePicCodeBody(
   const picOrigin = makePicOriginFrame(item, resolvedCode);
   context.picEvaluationStack.push(recursionKey);
   pushFrame(context, picFrame);
+  applyPgfMathScopeToCurrentFrame(context, resolvedPicStyle.expandedOptionLists, diagnostics, item.span, featureUsage);
   try {
     context.currentPoint = placement;
     context.pathStartPoint = placement;
     for (const statement of parsed.parseResult.figure.body) {
       elements.push(
         ...withDependencySource(context, item.id, () =>
-          withPgfMathRuntime(
-            { rng: context.mathRandom },
+          withStatementPgfMath(
+            context,
+            diagnostics,
+            item.span,
             () => evaluateStatement(statement, context, diagnostics, featureUsage, statementMacroAttribution)
           )
         )
@@ -1813,7 +2118,7 @@ function applyPgfMathStatement(
     if (containsPgfMathRandomToken(expanded)) {
       markFeature(featureUsage, "pgfmath_random_functions", "supported");
     }
-    const evaluated = evaluatePgfMathExpression(expanded, { rng: context.mathRandom });
+    const evaluated = evaluatePgfMathText(expanded, { rng: context.mathRandom });
     if (evaluated.ok === false) {
       diagnostics.push({
         severity: "warning",
@@ -1825,7 +2130,7 @@ function applyPgfMathStatement(
     }
     writeContextMacroBinding(context, "\\pgfmathresult", {
       kind: "text",
-      value: formatPgfMathNumber(evaluated.quantity.value),
+      value: evaluated.text,
       provenance: []
     });
     return;
@@ -1854,7 +2159,7 @@ function applyPgfMathStatement(
   if (containsPgfMathRandomToken(expanded)) {
     markFeature(featureUsage, "pgfmath_random_functions", "supported");
   }
-  const evaluated = evaluatePgfMathExpression(expanded, { rng: context.mathRandom });
+  const evaluated = evaluatePgfMathText(expanded, { rng: context.mathRandom });
   if (evaluated.ok === false) {
     diagnostics.push({
       severity: "warning",
@@ -1865,11 +2170,97 @@ function applyPgfMathStatement(
     return;
   }
 
+  // `\pgfmathtruncatemacro` stores the result truncated towards zero (pgfmathcalc.code.tex: `\pgfmathsetcount`).
+  const truncated = statement.commandRaw === "\\pgfmathtruncatemacro" ? String(Math.trunc(Number.parseFloat(evaluated.text))) : null;
   writeContextMacroBinding(context, target, {
     kind: "text",
-    value: formatPgfMathNumber(evaluated.quantity.value),
+    value: truncated !== null && truncated !== "NaN" ? truncated : evaluated.text,
     provenance: []
   });
+}
+
+/** The pgfmath runtime of a picture: its RNG, the current frame's pgfmath scope, text measuring. */
+function pgfMathRuntimeFor(context: SemanticContext, onWarning?: PgfMathRuntime["onWarning"]): PgfMathRuntime {
+  const measureText = pgfMathTextMeasurer(context);
+  return {
+    rng: context.mathRandom,
+    scope: () => readPgfMathScope(currentFrame(context).macroBindings),
+    ...(measureText ? { measureText } : {}),
+    ...(onWarning ? { onWarning } : {})
+  };
+}
+
+/**
+ * Evaluates one statement with the picture's pgfmath runtime. A value past
+ * TeX's dimension range (fixed mode) is computed and drawn; the statement
+ * gets one warning naming the first such expression, since TeX stops there.
+ */
+function withStatementPgfMath<T>(context: SemanticContext, diagnostics: Diagnostic[], span: { from: number; to: number }, evaluate: () => T): T {
+  const overflowExpressions: string[] = [];
+  const result = withPgfMathRuntime(
+    pgfMathRuntimeFor(context, (_warning, expression) => { if (overflowExpressions.length === 0) overflowExpressions.push(expression); }),
+    evaluate
+  );
+  const [overflowExpression] = overflowExpressions;
+  if (overflowExpression !== undefined) diagnostics.push(pgfMathDimensionTooLargeDiagnostic(overflowExpression, span));
+  return result;
+}
+
+function pgfMathDimensionTooLargeDiagnostic(expression: string, span: { from: number; to: number }): Diagnostic {
+  return {
+    severity: "warning",
+    code: "pgfmath-dimension-too-large",
+    message: `\`${expression}\` exceeds the largest TeX dimension, ±16383.99998.`,
+    span
+  };
+}
+
+/** `width("...")` etc.: TeX boxes the text in the current font. */
+function pgfMathTextMeasurer(context: SemanticContext): PgfMathTextMeasurer | undefined {
+  const engine = context.textEngine;
+  if (!engine) {
+    return undefined;
+  }
+  return (text) => {
+    const style = currentFrame(context).style;
+    const metrics = engine.measure({
+      text,
+      textWidthPt: null,
+      fontStyle: style.fontStyle,
+      fontWeight: style.fontWeight,
+      fontFamily: style.fontFamily,
+      fontSizePt: style.fontSize
+    });
+    if (!metrics) {
+      return null;
+    }
+    // Node text metrics put the baseline at `baselineY` from the box centre.
+    return {
+      width: metrics.width,
+      height: metrics.height / 2 - metrics.baselineY,
+      depth: metrics.height / 2 + metrics.baselineY
+    };
+  };
+}
+
+/** Apply `declare function` and `trig format` from a frame's options to that frame. */
+function applyPgfMathScopeToCurrentFrame(
+  context: SemanticContext,
+  optionLists: readonly OptionListAst[],
+  diagnostics: Diagnostic[],
+  span: { from: number; to: number },
+  featureUsage: FeatureUsage | undefined
+): void {
+  if (optionLists.length === 0) {
+    return;
+  }
+  const outcome = applyPgfMathScopeOptions(currentFrame(context).macroBindings, optionLists);
+  if (outcome.applied && featureUsage) {
+    markFeature(featureUsage, "pgfmath_declare_function", "supported");
+  }
+  for (const issue of outcome.diagnostics) {
+    diagnostics.push({ severity: "warning", code: issue.code, message: issue.message, span });
+  }
 }
 
 function describeUnsupportedStatement(raw: string): string {
@@ -1909,7 +2300,12 @@ function applyTikzSetStatement(
   diagnostics: Diagnostic[],
   featureUsage: FeatureUsage
 ): void {
-  applyOptionListsToCurrentFrame([statement.optionList], context, diagnostics, statement.span, statement.commandRaw, statement.id, featureUsage);
+  const numberFormat = partitionPgfNumberFormatKeys(statement.optionList.entries.map(entry => entry.raw), "tikz");
+  applyNumberFormatKeys(numberFormat.entries, context, diagnostics, statement.payloadSpan ?? statement.span, featureUsage);
+  const optionList = numberFormat.entries.length === 0 && !numberFormat.consumed.includes(true)
+    ? statement.optionList
+    : { ...statement.optionList, entries: statement.optionList.entries.filter((_entry, index) => numberFormat.consumed[index] !== true) };
+  applyOptionListsToCurrentFrame([optionList], context, diagnostics, statement.span, statement.commandRaw, statement.id, featureUsage);
 }
 
 function applyPgfkeysStatement(
@@ -1918,8 +2314,27 @@ function applyPgfkeysStatement(
   diagnostics: Diagnostic[],
   featureUsage: FeatureUsage
 ): void {
+  applyNumberFormatKeys(collectPgfNumberFormatKeys(statement.payloadRaw, "pgfkeys"), context, diagnostics, statement.payloadSpan ?? statement.span, featureUsage);
   const normalized = normalizePgfkeysOptionList(statement.optionList);
   applyOptionListsToCurrentFrame([normalized], context, diagnostics, statement.span, statement.commandRaw, statement.id, featureUsage);
+}
+
+/** Record `/pgf/number format/` keys in the scoped state `\pgfmathprintnumber` reads. */
+function applyNumberFormatKeys(
+  entries: string[],
+  context: ReturnType<typeof createSemanticContext>,
+  diagnostics: Diagnostic[],
+  span: { from: number; to: number },
+  featureUsage: FeatureUsage
+): void {
+  if (entries.length === 0) return;
+  const problems = diagnosePgfNumberFormatKeys(entries);
+  markFeature(featureUsage, "pgfmath_number_printing", problems.some(problem => problem.code === "unsupported-key") ? "unsupported" : "supported");
+  for (const problem of problems) {
+    diagnostics.push({ severity: "warning", code: `pgf-number-format-${problem.code}`, message: problem.message, span });
+  }
+  const frame = currentFrame(context);
+  writeContextStateBinding(context, PGF_NUMBER_FORMAT_STATE_BINDING, pgfNumberFormatState(frame.macroBindings, entries));
 }
 
 function applyTikzStyleStatement(
@@ -2000,6 +2415,9 @@ function applyTikzLibraryStatement(
       const normalized = library.trim();
       if (normalized.length === 0) {
         continue;
+      }
+      if (normalized === "backgrounds") {
+        loadBackgroundsLibraryLayers(context, true);
       }
       if (normalized === "arrows.meta") {
         const frame = currentFrame(context);
@@ -2180,6 +2598,7 @@ function applyOptionListsToCurrentFrame(
   }
 
   const frameMeta = resolveFrameMeta(frame, resolved.expandedOptionLists, sourceRef);
+  applyPgfMathScopeToCurrentFrame(context, resolved.expandedOptionLists, diagnostics, span, featureUsage);
   frame.namePrefix = frameMeta.namePrefix;
   frame.nameSuffix = frameMeta.nameSuffix;
   frame.nodeLayerMode = frameMeta.nodeLayerMode;

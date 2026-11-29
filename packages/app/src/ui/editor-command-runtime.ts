@@ -16,6 +16,8 @@ import type { AppSettings } from "../settings/types";
 import { useSettingsStore } from "../settings/useSettingsStore";
 import { useEditorStore } from "../store/store";
 import { graphicsInsertionTarget, pickAndInsertDeckGraphics, pickAndInsertTikzGraphics } from "./deck-graphics-insertion";
+import { insertDeckPgfplotsTemplate } from "./deck-pgfplots-insertion";
+import type { PgfplotsTemplateKind } from "@tikz-editor/core/edit/pgfplots/templates";
 import type { DocumentFileRef, EditorAction, EditorState, SnapModes, ToolMode } from "../store/types";
 import { getToolCapabilityStatus } from "./capabilities";
 import { resolveEquationNodeTargetFromSelection, type EquationNodeTarget } from "./equation-utils";
@@ -75,12 +77,16 @@ import {
 import { requestSourceFormat } from "./source-sync";
 import { resolveOpenedFileForDocument, resolveOpenedPowerPointForDocument } from "./svg-import";
 import { resolveNodePositioningContextMenuAction } from "./canvas-panel/node-positioning-context-action";
+import { buildChartCommandBindings, plotReorderAvailability } from "./chart-commands";
+import type { Span } from "@tikz-editor/core/ast/types";
 
 export type CommandOrigin = "menu" | "shortcut" | "context-menu" | "platform";
 
 export type CommandBinding = {
   enabled: boolean;
   checked?: boolean;
+  /** Why a disabled command cannot run (shown on hover in the canvas context menu). */
+  reason?: string;
   run: (origin: CommandOrigin) => void | Promise<void>;
 };
 
@@ -138,6 +144,8 @@ type RuntimeInput = {
   onRequestQuitApp?: () => void;
   onRequestSaveDocument?: (documentId: string, mode: "save" | "save-as") => void | Promise<void>;
   onAddNodeAdornment?: (kind: "label" | "pin") => void;
+  /** In-place text editing of a pgfplots axis part (chart context menu). */
+  onEditChartText?: (targetId: string, within?: Span) => void;
   onPositionNodeRelativeTo?: () => void;
   onConvertNodePositionToAbsolute?: () => void;
   onShowCompiledPicture?: () => void;
@@ -210,6 +218,7 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     onRequestQuitApp,
     onRequestSaveDocument,
     onAddNodeAdornment,
+    onEditChartText,
     onPositionNodeRelativeTo,
     onConvertNodePositionToAbsolute,
     onShowCompiledPicture,
@@ -286,6 +295,19 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     };
   };
 
+  // Chart commands (pgfplots): insert a chart kind, and the chart context-menu entries (chart-commands.ts).
+  const chartBindings = buildChartCommandBindings({
+    source,
+    sceneElements: snapshot.source === source ? snapshot.scene?.elements ?? null : null,
+    selectedElementIds,
+    parseOptions,
+    // On a slide: a new picture with the axis in the frame (core `deckInsertPgfplotsTemplate`).
+    canEdit: imageTarget === "slide" ? snapshot.source === source : snapshot.parseResult != null,
+    ...(imageTarget === "slide" ? { insertChart: (template: PgfplotsTemplateKind) => { insertDeckPgfplotsTemplate(useEditorStore.getState, dispatch, template); } } : {}),
+    dispatch,
+    ...(onEditChartText === undefined ? {} : { onEditChartText })
+  });
+
   const runSvgExport = () => {
     if (!snapshot.svg) {
       return;
@@ -316,8 +338,13 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     if (!snapshot.semanticResult) {
       return;
     }
+    // A slide picture keeps the size it has on its slide (\textwidth of its column…).
+    const documentLengths = snapshot.pictureDocumentLengths;
+    const overlayStep = snapshot.pictureFrameSteps?.step;
     void import("./export-commands").then((mod) => mod.exportStandaloneLatexDownload(source, activeRootId, {
-      fileName: "tikz-export.tex"
+      fileName: "tikz-export.tex",
+      ...(documentLengths ? { documentLengths } : {}),
+      ...(overlayStep !== undefined ? { overlayStep } : {})
     }));
   };
 
@@ -423,6 +450,7 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
   };
 
   const bindings: Record<AppMenuCommandId, CommandBinding> = {
+    ...chartBindings,
     [APP_MENU_COMMAND_IDS.PRESENT_CURRENT]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("current"); } },
     [APP_MENU_COMMAND_IDS.PRESENT_BEGINNING]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("beginning"); } },
     [APP_MENU_COMMAND_IDS.PRESENT_WINDOW]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("current", "window"); } },
@@ -776,12 +804,16 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     },
     [APP_MENU_COMMAND_IDS.SEND_BACKWARD]: {
       enabled: availability["reorder-sendBackward"].enabled,
+      ...(availability["reorder-sendBackward"].reason ? { reason: availability["reorder-sendBackward"].reason } : {}),
+      ...plotReorderAvailability(source, selectedElementIds, "sendBackward", parseOptions),
       run: () => {
         reorderSelection(commandContext, "sendBackward");
       }
     },
     [APP_MENU_COMMAND_IDS.BRING_FORWARD]: {
       enabled: availability["reorder-bringForward"].enabled,
+      ...(availability["reorder-bringForward"].reason ? { reason: availability["reorder-bringForward"].reason } : {}),
+      ...plotReorderAvailability(source, selectedElementIds, "bringForward", parseOptions),
       run: () => {
         reorderSelection(commandContext, "bringForward");
       }
@@ -1172,6 +1204,7 @@ export function useEditorCommandRuntime(
     onRequestQuitApp?: () => void;
     onRequestSaveDocument?: (documentId: string, mode: "save" | "save-as") => void | Promise<void>;
     onAddNodeAdornment?: (kind: "label" | "pin") => void;
+    onEditChartText?: (targetId: string, within?: Span) => void;
     onPositionNodeRelativeTo?: () => void;
     onConvertNodePositionToAbsolute?: () => void;
     onShowCompiledPicture?: () => void;
@@ -1303,6 +1336,7 @@ export function useEditorCommandRuntime(
         ...(options.onRequestQuitApp === undefined ? {} : { onRequestQuitApp: options.onRequestQuitApp }),
         ...(options.onRequestSaveDocument === undefined ? {} : { onRequestSaveDocument: options.onRequestSaveDocument }),
         ...(options.onAddNodeAdornment === undefined ? {} : { onAddNodeAdornment: options.onAddNodeAdornment }),
+        ...(options.onEditChartText === undefined ? {} : { onEditChartText: options.onEditChartText }),
         ...(options.onPositionNodeRelativeTo === undefined ? {} : { onPositionNodeRelativeTo: options.onPositionNodeRelativeTo }),
         ...(options.onConvertNodePositionToAbsolute === undefined ? {} : { onConvertNodePositionToAbsolute: options.onConvertNodePositionToAbsolute }),
         ...(options.onShowCompiledPicture === undefined ? {} : { onShowCompiledPicture: options.onShowCompiledPicture }),
@@ -1362,6 +1396,7 @@ export function useEditorCommandRuntime(
       options.onRequestQuitApp,
       options.onRequestSaveDocument,
       options.onAddNodeAdornment,
+      options.onEditChartText,
       options.onPositionNodeRelativeTo,
       options.onConvertNodePositionToAbsolute,
       options.onShowCompiledPicture,

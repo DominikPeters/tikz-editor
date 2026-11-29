@@ -1,0 +1,18 @@
+% pgfplots oracle fixture (hand-written): a named 3 by 1 group and TikZ after
+% it that refers to the cells by their documented names.
+\begin{tikzpicture}
+\begin{groupplot}[group style={group name=zoom, group size=3 by 1, horizontal sep=1.5cm},
+  width=4.2cm, height=3.4cm]
+\nextgroupplot
+\addplot coordinates {(0,0) (2,4) (4,1) (6,3)};
+\draw[blue] (axis cs:0.8,0.5) rectangle (axis cs:3.2,3.5);
+\nextgroupplot[xmin=0.8, xmax=3.2, ymin=0.5, ymax=3.5]
+\addplot coordinates {(0,0) (2,4) (4,1) (6,3)};
+\nextgroupplot[xmin=1.5, xmax=4.5]
+\addplot coordinates {(0,0) (2,4) (4,1) (6,3)};
+\end{groupplot}
+\draw[->, blue] (zoom c1r1.east) -- (zoom c2r1.west);
+\draw[->, blue] (zoom c2r1.east) -- (zoom c3r1.west);
+\node[draw, anchor=north] at (zoom c2r1.outer south) {detail};
+\fill[red] (zoom c3r1.north east) circle (2pt);
+\end{tikzpicture}

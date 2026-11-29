@@ -145,3 +145,58 @@ export function coordinateOperationItemId(statementIndex: number, itemIndex: num
 export function unknownPathItemId(statementIndex: number, itemIndex: number): string {
   return `unknown-path-item:${statementIndex}:${itemIndex}`;
 }
+
+export function axisStatementId(statementIndex: number): string {
+  return `axis:${statementIndex}`;
+}
+
+/** `\begin{groupplot}`: the group holding the cells, which are axes `axis:N` of their own (behaviour AD). */
+export function groupPlotStatementId(statementIndex: number): string {
+  return `group:${statementIndex}`;
+}
+
+export function addPlotId(axisId: string, plotIndex: number): string {
+  return `${axisId}:plot:${plotIndex}`;
+}
+
+export function addLegendEntryId(axisId: string, index: number): string {
+  return `${axisId}:legend-entry:${index}`;
+}
+
+export function addLegendImageId(axisId: string, index: number): string {
+  return `${axisId}:legend-image:${index}`;
+}
+
+export function legendStatementId(axisId: string, index: number): string {
+  return `${axisId}:legend:${index}`;
+}
+
+export function pgfplotsExtraId(axisId: string, index: number): string {
+  return `${axisId}:extra:${index}`;
+}
+
+/** The `\begin{scope}` of the K-th scope in an axis body (behaviour AC5). */
+export function axisScopeBeginId(axisId: string, index: number): string {
+  return `${axisId}:scope:${index}`;
+}
+
+/** The `\end{scope}` of the K-th scope in an axis body. */
+export function axisScopeEndId(axisId: string, index: number): string {
+  return `${axisId}:scope:${index}:end`;
+}
+
+export function pgfplotsSetStatementId(statementIndex: number): string {
+  return `pgfplots-set:${statementIndex}`;
+}
+
+export function pgfplotsTableReadStatementId(statementIndex: number): string {
+  return `pgfplots-table-read:${statementIndex}`;
+}
+
+export function pgfplotsLibraryStatementId(statementIndex: number): string {
+  return `pgfplots-library:${statementIndex}`;
+}
+
+export function pgfLayerStatementId(statementIndex: number): string {
+  return `pgf-layer:${statementIndex}`;
+}

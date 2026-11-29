@@ -9,6 +9,7 @@ import {
   macroDefinitionStatementId,
   overlayDeclarationStatementId,
   overlayGroupStatementId,
+  pgfLayerStatementId,
   pgfMathStatementId,
   pgfkeysStatementId,
   scopeStatementId,
@@ -17,6 +18,7 @@ import {
   tikzStyleStatementId
 } from "../../ast/ids.js";
 import type {
+  AxisBodyItem,
   ColorletStatement,
   DefineColorStatement,
   ForeachStatement,
@@ -26,7 +28,11 @@ import type {
   OverlayDeclarationStatement,
   OverlayGroupCommand,
   OverlayGroupStatement,
+  PgfEnvironmentArgument,
+  PgfEnvironmentName,
+  PgfLayerStatement,
   PgfMathStatement,
+  PgfScopeEnvironment,
   PgfkeysStatement,
   ScopeStatement,
   Span,
@@ -36,7 +42,8 @@ import type {
   TikzStyleStatement
 } from "../../ast/types.js";
 import { mapOverlaySpec, mapPathStatement } from "../paths/parse.js";
-import { mapUnknownStatement } from "../../transform/unknown.js";
+import { mapAxisStatement, mapGroupPlotStatement, mapPgfplotsLibraryStatement, mapPgfplotsSetStatement, mapPgfplotsTableReadStatement } from "../pgfplots/parse.js";
+import { mapUnknownEnvironmentStatement, mapUnknownStatement } from "../../transform/unknown.js";
 import { parseOptionListRaw, parseStyleValueAsOptionList } from "../../options/parse.js";
 import { parseForeachHeaderRaw } from "../../foreach/header.js";
 import { findFirstChildByName, findFirstNodeByName, firstNamedChild, forEachChild } from "../../syntax/cursor.js";
@@ -49,20 +56,25 @@ export function mapBodyStatements(node: SyntaxNode, source: string, state: State
   const statements: Statement[] = [];
 
   forEachChild(node, (child) => {
-    const maybeStatement = unwrapStatementLikeNode(child);
-
-    if (maybeStatement.type.name === "OverlayGroupStatement") {
-      statements.push(...mapOverlayGroupStatement(maybeStatement, source, state));
-      return;
-    }
-    const mapped = mapStatementNode(maybeStatement, source, state);
-    if (mapped) {
-      statements.push(mapped);
-    }
+    statements.push(...mapBodyChild(child, source, state));
   });
 
   return statements;
 }
+
+/** One child of a picture, scope or axis body: a statement, or none for a comment or stray token. */
+function mapBodyChild(child: SyntaxNode, source: string, state: StatementMappingState): Statement[] {
+  const maybeStatement = unwrapStatementLikeNode(child);
+
+  if (maybeStatement.type.name === "OverlayGroupStatement") {
+    return mapOverlayGroupStatement<Statement>(maybeStatement, source, state, (member) => mapBodyChild(member, source, state));
+  }
+  const mapped = mapStatementNode(maybeStatement, source, state);
+  return mapped ? [mapped] : [];
+}
+
+const AXIS_COMMAND_NODES = new Set(["AddPlotStatement", "AddLegendEntryStatement", "AddLegendImageStatement", "LegendStatement",
+  "PgfplotsExtraStatement", "PgfplotsInvokeForeachStatement", "AxisLabelStatement", "AxisFontEnvironment"]);
 
 const OVERLAY_GROUP_COMMANDS: readonly OverlayGroupCommand[] = ["only", "uncover", "visible", "invisible", "alt", "temporal", "onslide"];
 
@@ -70,7 +82,13 @@ const OVERLAY_GROUP_COMMANDS: readonly OverlayGroupCommand[] = ["only", "uncover
  * An overlay command around statements, as its head followed by the
  * statements of its bodies, each naming the head and its body.
  */
-function mapOverlayGroupStatement(node: SyntaxNode, source: string, state: StatementMappingState): Statement[] {
+export function mapOverlayGroupStatement<Member extends { overlayGroups?: Statement["overlayGroups"] }>(
+  node: SyntaxNode,
+  source: string,
+  state: StatementMappingState,
+  // Maps one item of a body: a statement, or inside an axis an axis item (an `\addplot`).
+  mapMember: (child: SyntaxNode) => Member[]
+): Array<OverlayGroupStatement | Member> {
   const statementIndex = allocateStatementIndex(state);
   const commandNode = findFirstChildByName(node, "OverlayGroupCmd") ?? findFirstChildByName(node, "OnslideCmd");
   const specNode = findFirstChildByName(node, "OverlaySpec");
@@ -88,9 +106,11 @@ function mapOverlayGroupStatement(node: SyntaxNode, source: string, state: State
     spec: specNode ? mapOverlaySpec(specNode, source) : { span: { from: node.from, to: node.from }, contentSpan: { from: node.from, to: node.from }, raw: "" },
     branches: bodies.map((body) => ({ from: body.from + 1, to: source[body.to - 1] === "}" ? body.to - 1 : body.to }))
   };
-  const statements: Statement[] = [head];
+  const statements: Array<OverlayGroupStatement | Member> = [head];
   bodies.forEach((body, branch) => {
-    for (const member of mapBodyStatements(body, source, state)) {
+    const members: Member[] = [];
+    forEachChild(body, (child) => { members.push(...mapMember(child)); });
+    for (const member of members) {
       member.overlayGroups = [{ groupId: head.id, branch }, ...(member.overlayGroups ?? [])];
       statements.push(member);
     }
@@ -129,6 +149,10 @@ export function mapStatementNode(node: SyntaxNode, source: string, state: Statem
 
   if (node.type.name === "UnknownStatement") {
     return mapUnknownStatement(node, source, allocateStatementIndex(state));
+  }
+
+  if (node.type.name === "UnknownEnvironmentStatement") {
+    return mapUnknownEnvironmentStatement(node, source, allocateStatementIndex(state));
   }
 
   if (node.type.name === "StyleDefinitionStatement") {
@@ -175,12 +199,51 @@ export function mapStatementNode(node: SyntaxNode, source: string, state: Statem
     return mapScopeStatement(node, source, state);
   }
 
+  if (node.type.name === "PgfEnvironmentStatement") {
+    return mapPgfEnvironmentStatement(node, source, state);
+  }
+
+  if (node.type.name === "PgfLayerStatement") {
+    return mapPgfLayerStatement(node, source, state);
+  }
+
   if (node.type.name === "OverlayDeclarationStatement") {
     return mapOverlayDeclarationStatement(node, source, state);
   }
 
   if (node.type.name === "ForeachStatement") {
     return mapForeachStatement(node, source, state);
+  }
+
+  if (node.type.name === "AxisStatement" || node.type.name === "GroupPlotStatement") {
+    const mapItem = (child: SyntaxNode, mapAxisMember: (member: SyntaxNode) => AxisBodyItem[]): AxisBodyItem[] => {
+      const unwrapped = unwrapStatementLikeNode(child);
+      return unwrapped.type.name === "OverlayGroupStatement"
+        ? mapOverlayGroupStatement<AxisBodyItem>(unwrapped, source, state, mapAxisMember)
+        : mapBodyChild(child, source, state);
+    };
+    return node.type.name === "GroupPlotStatement" ? mapGroupPlotStatement(node, source, state, mapItem) : mapAxisStatement(node, source, state, mapItem);
+  }
+
+  if (node.type.name === "PgfplotsSetStatement") {
+    return mapPgfplotsSetStatement(node, source, state);
+  }
+
+  if (node.type.name === "UsePgfplotsLibraryStatement") {
+    return mapPgfplotsLibraryStatement(node, source, state);
+  }
+
+  if (node.type.name === "TexLengthStatement") {
+    return mapUnknownStatement(node, source, allocateStatementIndex(state));
+  }
+
+  if (node.type.name === "PgfplotsTableReadStatement") {
+    return mapPgfplotsTableReadStatement(node, source, state);
+  }
+
+  // An axis command in an overlay body outside any axis: reported as outside the axis.
+  if (AXIS_COMMAND_NODES.has(node.type.name)) {
+    return mapUnknownStatement(node, source, allocateStatementIndex(state));
   }
 
   return null;
@@ -199,9 +262,126 @@ function mapScopeStatement(node: SyntaxNode, source: string, state: StatementMap
   };
 }
 
+const PGF_ENVIRONMENT_NAMES: readonly PgfEnvironmentName[] = [
+  "pgfonlayer",
+  "pgfscope",
+  "pgfinterruptboundingbox",
+  "pgftransparencygroup",
+  "pgflowlevelscope",
+  "pgfviewboxscope"
+];
+
+/**
+ * A PGF environment (`{pgfonlayer}{name}`, `{pgfscope}`, ...) as a scope
+ * without options whose `environment` describes it. The begin token holds
+ * the arguments (lezer-tikz pgf-environment-tokens.ts).
+ */
+function mapPgfEnvironmentStatement(node: SyntaxNode, source: string, state: StatementMappingState): ScopeStatement {
+  const statementIndex = allocateStatementIndex(state);
+  const beginNode = findFirstChildByName(node, "BeginPgfEnvironment");
+  const endNode = findFirstChildByName(node, "EndPgfEnvironment");
+  const beginSpan = beginNode ? { from: beginNode.from, to: beginNode.to } : { from: node.from, to: node.from };
+  const begin = readPgfEnvironmentWord(source.slice(beginSpan.from, beginSpan.to));
+  const end = endNode ? readPgfEnvironmentWord(source.slice(endNode.from, endNode.to)) : null;
+  const name = begin?.name ?? "pgfscope";
+  const argumentsRead = readPgfEnvironmentArguments(source, beginSpan.from + (begin?.length ?? 0), beginSpan.to);
+  const layer = name === "pgfonlayer" && argumentsRead[0]?.delimiter === "{" ? argumentsRead[0].raw.trim() : undefined;
+  const environment: PgfScopeEnvironment = {
+    name,
+    form: begin?.form ?? "latex",
+    beginSpan,
+    arguments: argumentsRead,
+    ...(endNode ? { endSpan: { from: endNode.from, to: endNode.to } } : {}),
+    ...(end && end.name !== name ? { endName: end.name } : {}),
+    terminated: endNode !== null,
+    ...(layer !== undefined ? { layer } : {})
+  };
+  return {
+    kind: "Scope",
+    id: scopeStatementId(statementIndex),
+    span: { from: node.from, to: node.to },
+    body: mapBodyStatements(node, source, state),
+    environment
+  };
+}
+
+/** The environment a begin or end delimiter names, its form and the delimiter's length before any argument. */
+function readPgfEnvironmentWord(text: string): { name: PgfEnvironmentName; form: PgfScopeEnvironment["form"]; length: number } | null {
+  const latex = /^\\(?:begin|end)[ \t\r\n]*\{([^{}]*)\}/u.exec(text);
+  if (latex) {
+    const name = PGF_ENVIRONMENT_NAMES.find((candidate) => candidate === latex[1]);
+    return name ? { name, form: "latex", length: latex[0].length } : null;
+  }
+  const word = /^\\([A-Za-z@]+)/u.exec(text);
+  if (!word) return null;
+  for (const [prefix, form] of [["end", "plain"], ["stop", "context"], ["start", "context"], ["", "plain"]] as const) {
+    const name = PGF_ENVIRONMENT_NAMES.find((candidate) => `${prefix}${candidate}` === word[1]);
+    if (name) return { name, form, length: word[0].length };
+  }
+  return null;
+}
+
+/** The brace and bracket groups between `from` and `to`, skipping spaces and comments between them. */
+function readPgfEnvironmentArguments(source: string, from: number, to: number): PgfEnvironmentArgument[] {
+  const argumentsRead: PgfEnvironmentArgument[] = [];
+  let cursor = from;
+  while (cursor < to) {
+    const char = source.charAt(cursor);
+    if (char === "%") {
+      while (cursor < to && source.charAt(cursor) !== "\n" && source.charAt(cursor) !== "\r") cursor += 1;
+      continue;
+    }
+    if (char !== "{" && char !== "[") {
+      cursor += 1;
+      continue;
+    }
+    const close = char === "{" ? "}" : "]";
+    let depth = 0;
+    let end = cursor;
+    while (end < to) {
+      const current = source.charAt(end);
+      if (current === "\\") {
+        end += 2;
+        continue;
+      }
+      if (current === "%") {
+        while (end < to && source.charAt(end) !== "\n" && source.charAt(end) !== "\r") end += 1;
+        continue;
+      }
+      if (current === char || (char === "[" && current === "{")) depth += 1;
+      else if (current === close || (char === "[" && current === "}")) depth -= 1;
+      end += 1;
+      if (depth === 0) break;
+    }
+    argumentsRead.push({ delimiter: char, raw: source.slice(cursor + 1, Math.max(cursor + 1, end - 1)), span: { from: cursor, to: end } });
+    cursor = end;
+  }
+  return argumentsRead;
+}
+
+function mapPgfLayerStatement(node: SyntaxNode, source: string, state: StatementMappingState): PgfLayerStatement {
+  const statementIndex = allocateStatementIndex(state);
+  const groupNode = findFirstChildByName(node, "Group");
+  const command = findFirstChildByName(node, "PgfSetLayersCmd") ? "set" : "declare";
+  const argumentRaw = groupNode ? extractGroupInnerRaw(groupNode, source) : "";
+  const names = command === "set"
+    ? argumentRaw.split(",").map((entry) => entry.trim()).filter((entry) => entry.length > 0)
+    : [argumentRaw.trim()].filter((entry) => entry.length > 0);
+  return {
+    kind: "PgfLayer",
+    id: pgfLayerStatementId(statementIndex),
+    span: { from: node.from, to: node.to },
+    command,
+    argumentRaw,
+    ...(groupNode ? { argumentSpan: toGroupInnerSpan(groupNode, source) } : {}),
+    names
+  };
+}
+
 function mapForeachStatement(node: SyntaxNode, source: string, state: StatementMappingState): ForeachStatement {
   const statementIndex = allocateStatementIndex(state);
-  const foreachCmdNode = findFirstChildByName(node, "ForeachCmd");
+  const ungroupedNode = findFirstChildByName(node, "PgfplotsForeachUngroupedCmd");
+  const foreachCmdNode = findFirstChildByName(node, "ForeachCmd") ?? ungroupedNode;
   const foreachBodyNode = findFirstChildByName(node, "ForeachBody");
 
   const prefixFrom = foreachCmdNode ? foreachCmdNode.to : node.from;
@@ -244,7 +424,8 @@ function mapForeachStatement(node: SyntaxNode, source: string, state: StatementM
     listRaw: parsedHeader.listRaw,
     prefixRaw: parsedHeader.headerRaw,
     bodyRaw,
-    ...(bodySpan !== undefined ? { bodySpan } : {})
+    ...(bodySpan !== undefined ? { bodySpan } : {}),
+    ...(ungroupedNode ? { pgfplots: "ungrouped" as const } : {})
   };
 }
 
@@ -392,15 +573,18 @@ function toDeclareMathOperatorBody(operatorNameRaw: string, starred: boolean): s
 
 function mapPgfMathStatement(node: SyntaxNode, source: string, state: StatementMappingState): PgfMathStatement {
   const statementIndex = allocateStatementIndex(state);
-  const setMacroNode = findFirstChildByName(node, "PgfMathSetMacroCmd");
+  const setMacroNode = findFirstChildByName(node, "PgfMathSetMacroCmd") ?? findFirstChildByName(node, "PgfMathTruncateMacroCmd");
   const parseNode = findFirstChildByName(node, "PgfMathParseCmd");
   const commandNode = setMacroNode
     ?? parseNode
     ?? findFirstChildByName(node, "PgfMathSetSeedCmd");
+  // `\pgfmathsetmacro\name{…}`: the target may be an unbraced control sequence.
   const groups = findChildrenByName(node, "Group");
+  const target = findFirstChildByName(node, "CommandName");
   const rawCommand = commandNode ? source.slice(commandNode.from, commandNode.to) : "\\pgfmathparse";
-  const commandRaw = rawCommand === "\\pgfmathsetmacro" || rawCommand === "\\pgfmathsetseed"
+  const commandRaw = rawCommand === "\\pgfmathsetmacro" || rawCommand === "\\pgfmathtruncatemacro" || rawCommand === "\\pgfmathsetseed"
     ? rawCommand : "\\pgfmathparse";
+  const targetArg = setMacroNode && target ? [{ raw: source.slice(target.from, target.to), span: { from: target.from, to: target.to } }] : [];
 
   return {
     kind: "PgfMath",
@@ -408,8 +592,8 @@ function mapPgfMathStatement(node: SyntaxNode, source: string, state: StatementM
     span: { from: node.from, to: node.to },
     raw: source.slice(node.from, node.to),
     commandRaw,
-    argsRaw: groups.map((group) => extractGroupInnerRaw(group, source)),
-    argsSpan: groups.map((group) => toGroupInnerSpan(group, source))
+    argsRaw: [...targetArg.map((arg) => arg.raw), ...groups.map((group) => extractGroupInnerRaw(group, source))],
+    argsSpan: [...targetArg.map((arg) => arg.span), ...groups.map((group) => toGroupInnerSpan(group, source))]
   };
 }
 

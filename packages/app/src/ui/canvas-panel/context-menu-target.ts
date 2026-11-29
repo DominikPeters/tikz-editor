@@ -4,6 +4,8 @@ import { parseTikzForEdit, type EditParseOptions } from "@tikz-editor/core/edit/
 import type { PathStatement, Statement } from "@tikz-editor/core/ast/types";
 import type { ToolMode } from "../../store/types";
 import { clamp } from "./geometry";
+import { nestedStatements } from "@tikz-editor/core/ast/walk";
+import { isAxisId, parseAxisDescriptionId, parseAxisPlotId } from "@tikz-editor/core/pgfplots/edit-ids";
 
 export type ContextMenuSelectionAction =
   | { kind: "preserve" }
@@ -32,6 +34,21 @@ export function resolveCanvasContextMenuTarget(
     return {
       target: "canvas-empty",
       selectionAction: { kind: "clear" }
+    };
+  }
+
+  // pgfplots: an axis, one of its plots, or its title, labels or legend.
+  const chartTarget: CanvasContextMenuTarget | null = isAxisId(clickedSourceId)
+    ? "selection-single-axis"
+    : parseAxisPlotId(clickedSourceId)
+      ? "selection-single-plot"
+      : parseAxisDescriptionId(clickedSourceId)
+        ? "selection-single-axis-part"
+        : null;
+  if (chartTarget && !(selectedElementIds.has(clickedSourceId) && selectedElementIds.size > 1)) {
+    return {
+      target: chartTarget,
+      selectionAction: selectedElementIds.has(clickedSourceId) ? { kind: "preserve" } : { kind: "select-only", sourceId: clickedSourceId }
     };
   }
 
@@ -119,8 +136,9 @@ function resolveMatrixContextKind(
 
 function findPathStatementById(statements: readonly Statement[], sourceId: string): PathStatement | null {
   for (const statement of statements) {
-    if (statement.kind === "Scope") {
-      const nested = findPathStatementById(statement.body, sourceId);
+    const body = nestedStatements(statement);
+    if (body) {
+      const nested = findPathStatementById(body, sourceId);
       if (nested) {
         return nested;
       }

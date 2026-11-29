@@ -153,7 +153,34 @@ function isImplicitMacroCall(statement: SyntaxNode, source: string): boolean {
   if (statement.firstChild?.type.name !== "CommandName" || source[statement.to - 1] === ";") {
     return false;
   }
-  return /^(?:\s|%[^\n]*\n)*(?:\\end\s*\{|\})/u.test(source.slice(statement.to));
+  // Before `\end{…}`, `}` or a pgfplots axis command (`\pgfplotsinvokeforeach{…}{…}` then `\addplot`).
+  return /^(?:\s|%[^\n]*\n)*(?:\\end\s*\{|\}|\\(?:addplot|addlegendentry(?:expanded)?|addlegendimage|legend|pgfplotsextra)(?![A-Za-z@]))/u.test(source.slice(statement.to));
+}
+
+/** An axis without its `\end{…}`, or ended by another axis environment's. */
+function collectAxisDelimiterDiagnostics(node: SyntaxNode, source: string, diagnostics: Diagnostic[]): void {
+  const begin = node.getChild("BeginAxis") ?? node.getChild("BeginGroupPlot");
+  const end = node.getChild("EndAxis") ?? node.getChild("EndGroupPlot");
+  const nameOf = (delimiter: SyntaxNode | null): string => (delimiter ? /\{([^{}]*)\}/u.exec(source.slice(delimiter.from, delimiter.to))?.[1] ?? "" : "");
+  const name = nameOf(begin);
+  if (!end) {
+    diagnostics.push({
+      severity: "error",
+      message: `\`\\begin{${name}}\` has no matching \`\\end{${name}}\`.`,
+      span: begin ? { from: begin.from, to: begin.to } : { from: node.from, to: node.from },
+      code: "unterminated-environment"
+    });
+    return;
+  }
+  const endName = nameOf(end);
+  if (endName !== name) {
+    diagnostics.push({
+      severity: "error",
+      message: `\`\\begin{${name}}\` ends with \`\\end{${endName}}\`.`,
+      span: { from: end.from, to: end.to },
+      code: "mismatched-environment-end"
+    });
+  }
 }
 
 function spanForParseError(errorNode: SyntaxNode): Diagnostic["span"] {
@@ -193,7 +220,22 @@ export function collectStructuralDiagnostics(envNode: SyntaxNode, source: string
       collectForeachRangeEllipsisDiagnostics(node, source, diagnostics);
     }
 
-    if ((node.type.name === "PathStatement" || node.type.name === "UnknownStatement") && source[node.to - 1] !== ";"
+    if (node.type.name === "UnterminatedUnknownEnvironment") {
+      const begin = /^\\begin\s*\{([^{}]*)\}/u.exec(source.slice(node.from, node.to));
+      const name = begin?.[1] ?? "";
+      diagnostics.push({
+        severity: "error",
+        message: `\`\\begin{${name}}\` has no matching \`\\end{${name}}\`.`,
+        span: { from: node.from, to: node.from + (begin?.[0].length ?? node.to - node.from) },
+        code: "unterminated-environment"
+      });
+    }
+
+    if (node.type.name === "AxisStatement" || node.type.name === "GroupPlotStatement") {
+      collectAxisDelimiterDiagnostics(node, source, diagnostics);
+    }
+
+    if ((node.type.name === "PathStatement" || node.type.name === "UnknownStatement" || node.type.name === "AddPlotStatement") && source[node.to - 1] !== ";"
       && !(node.type.name === "UnknownStatement" && isImplicitMacroCall(node, source))) {
       diagnostics.push({
         severity: "warning",
@@ -232,6 +274,18 @@ export function collectStructuralDiagnostics(envNode: SyntaxNode, source: string
       }
       previousStrayTokenEnd = node.to;
       const preview = formatSourcePreview(source.slice(node.from, node.to));
+      // Inside an axis, a brace pair is a TeX group (its plots still belong to
+      // the axis, experiment E16) and other stray text draws nothing.
+      if (hasAncestor(node, "AxisStatement") || hasAncestor(node, "GroupPlotStatement")) {
+        if (preview === "{" || preview === "}") return;
+        diagnostics.push({
+          severity: "warning",
+          message: `Stray text \`${preview}\` in the axis draws nothing.`,
+          span: { from: node.from, to: node.to },
+          code: "stray-token"
+        });
+        return;
+      }
       diagnostics.push({
         severity: "error",
         message: preview === ";"

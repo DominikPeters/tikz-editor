@@ -68,6 +68,18 @@ export const capabilityFixtures: Record<string, string> = {
   \foreach \x [evaluate=\x as \r using random(1,5)] in {1,2}
     \node at (\x,0) {\r};
 \end{tikzpicture}`,
+  pgfmath_number_printing: String.raw`\begin{tikzpicture}
+  \pgfkeys{/pgf/number format/.cd,fixed,precision=1,use comma}
+  \pgfmathsetmacro{\v}{1234.56}
+  \node at (0,0) {\pgfmathprintnumber{\v}};
+  \node at (0,1) {\pgfmathprintnumber[sci,precision=2]{0.00123}};
+\end{tikzpicture}`,
+  pgfmath_declare_function: String.raw`\begin{tikzpicture}[declare function={f(\x)=\x*\x;}]
+  \draw plot[domain=0:2,samples=5] (\x,{f(\x)});
+  \begin{scope}[trig format=rad]
+    \node at (0,1) {\pgfmathparse{sin(pi/2)}\pgfmathresult};
+  \end{scope}
+\end{tikzpicture}`,
   option_styles: String.raw`\begin{tikzpicture}
   \draw[red,fill=blue,line width=1pt] (0,0) -- (1,0);
 \end{tikzpicture}`,
@@ -94,6 +106,30 @@ export const capabilityFixtures: Record<string, string> = {
     \draw (-0.2,-0.2) rectangle (1.2,0.2);
   \end{scope}
   \draw (0,0) -- (1,0);
+\end{tikzpicture}`,
+  pgf_layers: String.raw`\begin{tikzpicture}
+  \pgfdeclarelayer{back}
+  \pgfdeclarelayer{front}
+  \pgfsetlayers{back,main,front}
+  \node[fill=white, draw] (a) at (0,0) {A};
+  \begin{pgfonlayer}{back}
+    \fill[yellow] (-0.5,-0.5) rectangle (0.5,0.5);
+  \end{pgfonlayer}
+  \begin{pgfonlayer}{front}
+    \draw[red] (a.south west) -- (a.north east);
+  \end{pgfonlayer}
+\end{tikzpicture}`,
+  pgf_environments: String.raw`\begin{tikzpicture}
+  \draw (0,0) rectangle (2,1);
+  \begin{pgfscope}
+    \draw (0,0) -- (2,1);
+  \end{pgfscope}
+  \begin{pgfinterruptboundingbox}
+    \draw[red] (0,0) -- (5,0);
+  \end{pgfinterruptboundingbox}
+  \begin{pgflowlevelscope}{\pgftransformxshift{1cm}}
+    \draw (0,0) -- (1,1);
+  \end{pgflowlevelscope}
 \end{tikzpicture}`,
   arrow_tips: String.raw`\begin{tikzpicture}[>=Stealth]
   \draw[arrows={-Latex[open,length=10pt]}] (0,0) -- (1,0);
@@ -214,6 +250,14 @@ export const capabilityFixtures: Record<string, string> = {
   plot_operation: String.raw`\begin{tikzpicture}
   \draw plot coordinates {(0,0) (1,1) (2,0)};
   \draw[domain=0:2,samples=5] plot (\x,{exp(\x/2)});
+\end{tikzpicture}`,
+  plot_marks: String.raw`\begin{tikzpicture}
+  \draw[mark=*, mark size=3pt, mark options={fill=white}] plot coordinates {(0,0) (1,1) (2,0)};
+  \draw[only marks, mark=x, mark repeat=2] plot coordinates {(0,-1) (1,-1) (2,-1)};
+\end{tikzpicture}`,
+  plot_marks_library: String.raw`\begin{tikzpicture}
+  \draw[mark=halfcircle*, mark color=red] plot coordinates {(0,0) (1,1)};
+  \draw[mark=pentagon*, mark options={rotate=90}] plot coordinates {(0,-1) (1,-1)};
 \end{tikzpicture}`,
   to_operation: String.raw`\begin{tikzpicture}
   \draw (0,0) to (1,1);
@@ -397,5 +441,132 @@ Alpha.\newpage Beta.\par\framebreak Gamma.
   \node (a) at (0,0) {};
   \node (b) at (1,1) {};
   \node[draw,fit=(a) (b)] {};
+\end{tikzpicture}`,
+  pgfplots_axis: String.raw`\begin{tikzpicture}
+  \begin{axis}[xmin=0, xmax=2]
+    \addplot coordinates {(0,0) (1,1) (2,0)};
+  \end{axis}
+  \draw (0,0) -- (1,1);
+\end{tikzpicture}`,
+  pgfplots_ticks: String.raw`\begin{tikzpicture}
+  \begin{axis}[xtick distance=0.5, minor tick num=1, ytick={0,0.5,...,2}]
+    \addplot coordinates {(0,0) (1,1) (2,0)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_axis_descriptions: String.raw`\begin{tikzpicture}
+  \begin{axis}[xlabel={$x$}, ylabel={$y$}, title={Title}]
+    \addplot coordinates {(0,0) (1,1)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_axis_coordinates: String.raw`\begin{tikzpicture}
+  \begin{axis}[xmin=0, xmax=2, ymin=0, ymax=2]
+    \draw (axis cs:0,0) -- (1,1) -- (rel axis cs:1,0);
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_log_axes: String.raw`\begin{tikzpicture}
+  \begin{loglogaxis}
+    \addplot coordinates {(1,10) (10,100)};
+  \end{loglogaxis}
+\end{tikzpicture}`,
+  pgfplots_axis_lines: String.raw`\begin{tikzpicture}
+  \begin{axis}[axis lines=middle, xlabel={$x$}, ylabel={$y$}]
+    \addplot coordinates {(-1,-1) (2,3)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_addplot_coordinates: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot+[only marks] coordinates {(0,1) +- (0.1,0.2) [1] (1,2)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_addplot_expression: String.raw`\begin{tikzpicture}
+  \begin{axis}[domain=0:1]
+    \addplot {x^2};
+    \addplot ({cos(deg(x))},{sin(deg(x))});
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_addplot_table: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot table [x=a, y=b] {
+      a b
+      0 1
+      1 3
+    };
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_addplot_other_inputs: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot gnuplot [id=sq] {x**2};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_addplot3: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot3 [surf] {x*y};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_legend: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot {x};
+    \addlegendentry{linear}
+    \addlegendimage{red}
+    \legend{a,b}
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_plot_styles: String.raw`\begin{tikzpicture}
+  \begin{axis}[cycle list name=black white]
+    \addplot+[smooth, mark repeat=2] coordinates {(0,0) (1,1) (2,0) (3,1)};
+    \addplot+[const plot] coordinates {(0,1) (1,2) (2,1)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_bars: String.raw`\begin{tikzpicture}
+  \begin{axis}[ybar]
+    \addplot coordinates {(1,2) (2,3)};
+    \addplot coordinates {(1,1) (2,2)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_area: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot[fill=blue!20] coordinates {(1,2) (2,3) (4,1)} \closedcycle;
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_fill_between: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot[name path=A] coordinates {(0,1) (1,2) (2,1)};
+    \path[name path=B] (axis cs:0,0) -- (axis cs:2,0);
+    \addplot[gray] fill between[of=A and B, split];
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_error_bars: String.raw`\begin{tikzpicture}
+  \begin{axis}
+    \addplot+[error bars/.cd, y dir=both, y explicit] coordinates {(1,2) +- (0,0.5) (2,3) +- (0,1)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_symbolic_coords: String.raw`\begin{tikzpicture}
+  \begin{axis}[symbolic x coords={a,b,c}, xtick=data]
+    \addplot coordinates {(a,1) (b,3) (c,2)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_nodes_near_coords: String.raw`\begin{tikzpicture}
+  \begin{axis}[ybar, nodes near coords]
+    \addplot coordinates {(1,2) (2,3)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_document_lengths: String.raw`\begin{tikzpicture}
+  \begin{axis}[width=0.5\textwidth]
+    \addplot coordinates {(0,0) (1,1)};
+  \end{axis}
+\end{tikzpicture}`,
+  pgfplots_groupplots: String.raw`\begin{tikzpicture}
+  \begin{groupplot}[group style={group size=2 by 1}, width=4cm, height=3cm]
+    \nextgroupplot
+    \addplot coordinates {(0,0) (1,1)};
+    \nextgroupplot
+    \addplot coordinates {(0,1) (1,0)};
+  \end{groupplot}
+\end{tikzpicture}`,
+  pgfplots_pgfplotsset: String.raw`\begin{tikzpicture}
+  \pgfplotsset{every axis/.append style={thick}}
+  \begin{axis}
+    \addplot {x};
+  \end{axis}
 \end{tikzpicture}`
 };

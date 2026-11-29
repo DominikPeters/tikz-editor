@@ -1,0 +1,9 @@
+\usepgfplotslibrary{fillbetween}
+% fill between (behaviour AE)
+\begin{tikzpicture}
+\begin{semilogyaxis}[width=7cm,height=5cm]
+\addplot[blue,name path=hi] coordinates {(0,10) (1,200) (2,80) (3,500)};
+\addplot[red,name path=lo] coordinates {(0,1) (1.5,3) (3,2)};
+\addplot[blue!15] fill between[of=hi and lo];
+\end{semilogyaxis}
+\end{tikzpicture}

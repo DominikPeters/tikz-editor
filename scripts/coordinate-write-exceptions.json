@@ -161,6 +161,14 @@
   },
   {
     "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/beamer/deck-insert-pgfplots.ts",
+    "declaration": "beamerPgfplotsInsertionEdits.block",
+    "count": 1,
+    "expression": "userText(`${newline}${indent}\\\\begin{center}${newline}${indent} \\\\begin{tikzpicture}${newline}${indent} ${axis}${newline"
+  },
+  {
+    "rule": "F2",
     "symbol": "plainNumber",
     "file": "packages/core/src/beamer/deck-resize.ts",
     "declaration": "beamerImageResizePatches.replacement",
@@ -491,6 +499,22 @@
     "rule": "F2",
     "symbol": "userText",
     "file": "packages/core/src/edit/actions.ts",
+    "declaration": "applyInsertPgfplotsTemplate.snippet",
+    "count": 1,
+    "expression": "userText(text.replace(/\\n/gu, \"\\n \"), \"pasted-tikz\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/actions.ts",
+    "declaration": "applyMoveElements.state.current.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/actions.ts",
     "declaration": "applyUpdateNodeText.text",
     "count": 1,
     "expression": "userText(action.text, \"node-text\")"
@@ -579,7 +603,7 @@
     "rule": "F2",
     "symbol": "unchangedSource",
     "file": "packages/core/src/edit/actions/delete-elements.ts",
-    "declaration": "applyDeleteElementsAction.currentSource",
+    "declaration": "deleteAxisDescriptions.current",
     "count": 1,
     "expression": "unchangedSource(source)"
   },
@@ -1241,6 +1265,270 @@
   },
   {
     "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/axis-actions.ts",
+    "declaration": "applyDeletePlotPointAction.patches.replacement",
+    "count": 1,
+    "expression": "sourceSlice(source, { from, to: from })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/axis-actions.ts",
+    "declaration": "applyDeletePlotPointAction.updated",
+    "count": 1,
+    "expression": "sourceSlice(source, { from, to: from })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/axis-actions.ts",
+    "declaration": "applyMoveAxisAction.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/axis-actions.ts",
+    "declaration": "applyMoveLegendAction.value",
+    "count": 3,
+    "expression": "userText(name, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/axis-actions.ts",
+    "declaration": "success.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "applyInsertAxisPlotAction.command",
+    "count": 1,
+    "expression": "sourceSlice(source, last.commandSpan)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "applyInsertAxisPlotAction.trailing",
+    "count": 1,
+    "expression": "sourceSlice(source, last.trailingPath.span)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "applySetAxisElementAction.next.value",
+    "count": 1,
+    "expression": "userText(`{${AXIS_ELEMENT_PLACEHOLDER_TEXT[element]}}`, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "applySetAxisElementAction.value",
+    "count": 1,
+    "expression": "userText(\"{}\", \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "copiedOptions",
+    "count": 1,
+    "expression": "sourceSlice(source, entry.span)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "nextCoordinates",
+    "count": 1,
+    "expression": "userText(`coordinates {${points.join(\" \")}}`, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "result.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-elements.ts",
+    "declaration": "showLegend.replacements.fragment",
+    "count": 1,
+    "expression": "userText(placeholderLegendEntry(index + 1), \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/inspector.ts",
+    "declaration": "applyPgfplotsSetProperty.fragment",
+    "count": 1,
+    "expression": "userText(text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "asItem",
+    "count": 1,
+    "expression": "sourceSlice(source, entry.origin.span)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "asItem",
+    "count": 1,
+    "expression": "userText(/[,=]/u.test(raw) || raw !== raw.trim() ? `{${raw}}` : raw, \"source-editor\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "asStatement",
+    "count": 1,
+    "expression": "sourceSlice(source, entry.origin.span)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "asStatement",
+    "count": 1,
+    "expression": "userText(entry.text, \"source-editor\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "asStatement.options",
+    "count": 1,
+    "expression": "userText(`[${entry.options}]`, \"source-editor\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "legendContainer.sep",
+    "count": 1,
+    "expression": "sourceSlice(source, { from: first.to, to: second.from })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "legendEntriesContainer.sep",
+    "count": 1,
+    "expression": "sourceSlice(source, { from: first.to, to: second.from })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "legendEntriesForDeletedPlots",
+    "count": 1,
+    "expression": "sourceSlice(source, item)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "reorderPlotsWithLegend.list",
+    "count": 2,
+    "expression": "sourceSlice(source, item)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "reorderPlotsWithLegend.moved",
+    "count": 1,
+    "expression": "sourceSlice(source, unitSpan(target))"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "reorderPlotsWithLegend.plotText",
+    "count": 1,
+    "expression": "sourceSlice(source, plot.span)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "setPlotLegendEntry.contents",
+    "count": 2,
+    "expression": "sourceSlice(source, item)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/legend-edits.ts",
+    "declaration": "setPlotLegendEntry.typed",
+    "count": 1,
+    "expression": "userText(value, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/templates.ts",
+    "declaration": "ensurePgfplotsSetup",
+    "count": 2,
+    "expression": "userText(\"\\\\pgfplotsset{compat=1.18}\\n\", \"pasted-tikz\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/templates.ts",
+    "declaration": "pgfplotsPreambleInsertions.text",
+    "count": 1,
+    "expression": "userText(text, \"pasted-tikz\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-type.ts",
+    "declaration": "applyChangeChartTypeAction.replacements.fragment",
+    "count": 1,
+    "expression": "userText(edit.text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/plot-data.ts",
+    "declaration": "applyEditPlotDataAction.replacements.fragment",
+    "count": 1,
+    "expression": "userText(edit.text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/inspector.ts",
+    "declaration": "applyPgfplotsSetProperty.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/inspector.ts",
+    "declaration": "applyPlotMark.newSource",
+    "count": 2,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
     "symbol": "editedSlice",
     "file": "packages/core/src/edit/property-write-planner.ts",
     "declaration": "deriveSingleSourcePatch.replacement",
@@ -1318,5 +1606,13 @@
     "declaration": "deriveSingleSourcePatch.replacement",
     "count": 1,
     "expression": "sourceSlice(next, { from: prefix, to: nextSuffix })"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/group-inspector.ts",
+    "declaration": "applyGroupPlotSetProperty.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
   }
 ]

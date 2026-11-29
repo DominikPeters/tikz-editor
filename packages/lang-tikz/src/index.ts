@@ -15,7 +15,17 @@ const tikzHighlighting = styleTags({
   Comment: t.lineComment,
 
   // Environment delimiters
-  "BeginTikz EndTikz BeginScope EndScope": t.keyword,
+  "BeginTikz EndTikz BeginScope EndScope BeginAxis EndAxis BeginGroupPlot EndGroupPlot BeginPgfEnvironment EndPgfEnvironment": t.keyword,
+  // PGF's layer declarations.
+  "PgfDeclareLayerCmd PgfSetLayersCmd": t.keyword,
+
+  // pgfplots commands and \addplot's input keywords.
+  "AddPlotCmd AddPlot3Cmd AddLegendEntryCmd AddLegendImageCmd LegendCmd PgfplotsSetCmd PgfplotsExtraCmd UsePgfplotsLibraryCmd NextGroupPlotCmd":
+    t.keyword,
+  "PlotCoordinates/CoordinatesKw PlotTable/TableKw PlotTable/FromKw PlotInputName": t.typeName,
+  AddPlotIncrement: t.operator,
+  // Inline table rows are one raw token.
+  TableData: t.string,
 
   // Path commands and definition-style commands
   "DrawCmd PathCmd FillDrawCmd FillCmd PatternCmd ClipCmd ShadeCmd ShadeDrawCmd UseAsBoundingBoxCmd MatrixCmd ColorletCmd DefineColorCmd DefCmd LetDefCmd NewCommandCmd RenewCommandCmd TikzSetCmd TikzStyleCmd PgfkeysCmd":
@@ -153,24 +163,39 @@ const highlightedTexFragmentParser = texFragmentParser.configure({
   bufferLength: EDITOR_BUFFER_LENGTH,
 });
 
-const mixedTikzParser = baseTikzParser.configure({
+// Typed: it mounts itself over unknown environments.
+const mixedTikzParser: typeof baseTikzParser = baseTikzParser.configure({
   bufferLength: EDITOR_BUFFER_LENGTH,
   props: [
     tikzHighlighting,
     foldNodeProp.add({
       TikzEnvironment: foldInside,
       ScopeStatement: foldInside,
+      AxisStatement: foldInside,
+      GroupPlotStatement: foldInside,
+      // A cell folds after its \\nextgroupplot (and options) to its last item.
+      GroupPlotCell: (node) => { const head = node.firstChild; return head && node.to > head.to + 1 ? { from: head.to, to: node.to } : null; },
+      PgfEnvironmentStatement: foldInside,
       Group: foldInside,
+      // One token, so it folds between its own braces.
+      TableData: (node) => (node.to - node.from > 2 ? { from: node.from + 1, to: node.to - 1 } : null),
     }),
   ],
-  wrap: parseMixed((node) =>
-    node.name === "NodeTextGroup"
-      ? {
-          parser: highlightedTexFragmentParser,
-          bracketed: true,
-        }
-      : null
-  ),
+  wrap: parseMixed((node) => {
+    if (node.name === "NodeTextGroup") {
+      return {
+        parser: highlightedTexFragmentParser,
+        bracketed: true,
+      };
+    }
+    // The grammar skips an environment it has no rule for as one token, so
+    // the editor's model is not misled by its body. For highlighting, read
+    // that body as TikZ commands anyway, as it was before the fallback.
+    if (node.name === "UnknownEnvironmentStatement") {
+      return { parser: mixedTikzParser };
+    }
+    return null;
+  }),
 });
 
 function isTikzEnvironment(node: SyntaxNodeRef, input: Input): boolean {

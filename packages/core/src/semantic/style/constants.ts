@@ -161,6 +161,12 @@ export const NON_STYLE_OPTION_KEYS = new Set([
   "nodes",
   "name prefix",
   "name suffix",
+  // pgfmath scope keys, applied to the frame by `applyPgfMathScopeOptions`.
+  "declare function",
+  "/pgf/declare function",
+  "/tikz/declare function",
+  "trig format",
+  "/pgf/trig format",
   "level",
   "level distance",
   "sibling distance",
@@ -203,6 +209,21 @@ export const NON_STYLE_OPTION_KEYS = new Set([
   "samples at",
   "variable",
   "mark",
+  "mark size",
+  "mark options",
+  "every mark/.style",
+  "every mark/.append style",
+  "mark repeat",
+  "mark phase",
+  "mark indices",
+  "mark color",
+  "/pgf/mark color",
+  "text mark",
+  "/pgf/text mark",
+  "text mark style",
+  "/pgf/text mark style",
+  "text mark as node",
+  "/pgf/text mark as node",
   "tension",
   "bend angle",
   "in",
@@ -348,6 +369,9 @@ export const NON_STYLE_OPTION_FLAGS = new Set([
   "ybar interval",
   "xbar interval",
   "only marks",
+  "no marks",
+  "no markers",
+  "text mark as node",
   "above",
   "below",
   "left",
@@ -406,7 +430,7 @@ export const NON_STYLE_OPTION_FLAGS = new Set([
 ]);
 
 export { PT_PER_CM };
-export const DEFAULT_TEXT_FONT_SIZE = 9.96264;
+export const DEFAULT_TEXT_FONT_SIZE = 10;
 export const FONT_SIZE_COMMAND_FACTORS: Record<string, number> = {
   "\\tiny": 0.5,
   "\\scriptsize": 0.7,

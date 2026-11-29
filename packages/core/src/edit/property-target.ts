@@ -1,6 +1,6 @@
 import { requireDefined } from "../utils/invariants.js";
 import { requireArrayValue } from "../utils/collections.js";
-import type { Span, Statement, PathStatement, PathItem, NodeItem, PicOperationItem, ChildOperationItem } from "../ast/types.js";
+import type { AddPlotStatement, AxisStatement, Span, Statement, PathStatement, PathItem, NodeItem, PicOperationItem, ChildOperationItem } from "../ast/types.js";
 import type { ParseTikzResult } from "../parser/index.js";
 import { parseStatementsFromBodyWithMapping, type ForeachStatementBodyParseResult } from "../foreach/snippet-parse.js";
 import { parseTikzForEdit, type EditParseOptions } from "./parse-options.js";
@@ -18,7 +18,8 @@ import { readBalancedBlock } from "../semantic/style/option-utils.js";
 import { resolveMatrixCellEditTarget, resolveMatrixMode } from "../semantic/nodes/matrix.js";
 import { incrementProfilingCounter } from "../profiling.js";
 import { findPathStatementById } from "./statement-find.js";
-import { walkPathItems } from "../ast/walk.js";
+import { axisBodyStatements, groupPlotStatements, nestedStatements, walkPathItems } from "../ast/walk.js";
+import { parseAxisDescriptionId } from "../pgfplots/edit-ids.js";
 import { ForeachSnippetParseCache } from "../foreach/snippet-parse-cache.js";
 
 // Every foreach-template target reparses its loop's body, and the canvas
@@ -42,7 +43,8 @@ function targetStatements(parse: ParseTikzResult): Map<string, Statement> {
   const visit = (statements: readonly Statement[]) => {
     for (const statement of statements) {
       index.set(statement.id, statement);
-      if (statement.kind === "Scope") visit(statement.body);
+      const nested = nestedStatements(statement);
+      if (nested) visit(nested);
       if (statement.kind === "Path") {
         const add = (item: { id?: string }) => { if (item.id) index.set(item.id, statement); };
         walkPathItems(statement.items, { onPathItem: add, onNode: add });
@@ -74,14 +76,21 @@ export type PropertyTargetKind =
   | "to-operation"
   | "edge-operation"
   | "coordinate-operation"
-  | "svg-operation";
+  | "svg-operation"
+  /** A pgfplots axis (`axis:N`), or one of its descriptions (`axis:N:xlabel`, …), whose keys live in the axis options. */
+  | "pgfplots-axis"
+  /** An `\addplot` of an axis (`axis:N:plot:M`). */
+  | "pgfplots-plot"
+  /** A pgfplots group plot (`group:N`), whose keys live in the `groupplot` options (behaviour AD). */
+  | "pgfplots-group";
 
 export const TIKZPICTURE_GLOBAL_TARGET_ID = "__tikzpicture__";
 export const STYLE_SOURCE_TARGET_PREFIX = "__style_source__:";
 export const FOREACH_TEMPLATE_TARGET_PREFIX = "__foreach_template__:";
 export const PIC_TEMPLATE_TARGET_PREFIX = "__pic_template__:";
 
-export type PropertyTargetOptionsFormat = "bracketed" | "bare" | "braced";
+/** `plus-bracketed`: a new list is written as `+[…]` (an `\addplot` without options keeps its cycle list, behaviour G2). */
+export type PropertyTargetOptionsFormat = "bracketed" | "bare" | "braced" | "plus-bracketed";
 
 export type PropertyTarget = {
   id: string;
@@ -683,8 +692,9 @@ function resolvePathStatementNodeTextSpan(statements: readonly Statement[], stat
       const nodeItem = statement.items.find((item): item is NodeItem => item.kind === "Node");
       return nodeItem?.textSpan ?? null;
     }
-    if (statement.kind === "Scope") {
-      const nested = resolvePathStatementNodeTextSpan(statement.body, statementId);
+    const body = nestedStatements(statement);
+    if (body) {
+      const nested = resolvePathStatementNodeTextSpan(body, statementId);
       if (nested) {
         return nested;
       }
@@ -712,9 +722,41 @@ function findTargetInStatements(statements: Statement[], source: string, element
 
     if (statement.kind === "Scope") {
       if (statement.id === elementId) {
-        return makeScopeTarget(statement, source);
+        // A PGF environment (`{pgfonlayer}{name}`, ...) takes no TikZ options.
+        return statement.environment ? null : makeScopeTarget(statement, source);
       }
       const nested = findTargetInStatements(statement.body, source, elementId);
+      if (nested) {
+        return nested;
+      }
+    }
+
+    if (statement.kind === "Axis") {
+      const axisTarget = makePgfplotsTarget(statement, source, elementId);
+      if (axisTarget) {
+        return axisTarget;
+      }
+      const nested = findTargetInStatements(axisBodyStatements(statement), source, elementId);
+      if (nested) {
+        return nested;
+      }
+    }
+
+    // A group plot: its own options, then its cells (axes) and the statements before them.
+    if (statement.kind === "GroupPlot") {
+      if (statement.id === elementId) {
+        return {
+          id: statement.id,
+          kind: "pgfplots-group",
+          span: statement.span,
+          ...(statement.options === undefined ? {} : { options: statement.options }),
+          ...(statement.optionsSpan === undefined ? {} : { optionsSpan: statement.optionsSpan }),
+          optionsFormat: "bracketed",
+          insertOffset: statement.beginSpan.to,
+          ownerSourceId: statement.id
+        };
+      }
+      const nested = findTargetInStatements(groupPlotStatements(statement), source, elementId);
       if (nested) {
         return nested;
       }
@@ -985,12 +1027,13 @@ function resolveMatrixCellTargetInStatements(
 }
 
 function findNodeItemInStatements(
-  statements: Statement[],
+  statements: readonly Statement[],
   nodeId: string
 ): { statement: PathStatement; node: NodeItem } | null {
   for (const statement of statements) {
-    if (statement.kind === "Scope") {
-      const nested = findNodeItemInStatements(statement.body, nodeId);
+    const body = nestedStatements(statement);
+    if (body) {
+      const nested = findNodeItemInStatements(body, nodeId);
       if (nested) {
         return nested;
       }
@@ -1009,12 +1052,13 @@ function findNodeItemInStatements(
 }
 
 function findForeachStatementById(
-  statements: Statement[],
+  statements: readonly Statement[],
   statementId: string
 ): Extract<Statement, { kind: "Foreach" }> | null {
   for (const statement of statements) {
-    if (statement.kind === "Scope") {
-      const nested = findForeachStatementById(statement.body, statementId);
+    const body = nestedStatements(statement);
+    if (body) {
+      const nested = findForeachStatementById(body, statementId);
       if (nested) {
         return nested;
       }
@@ -1488,6 +1532,38 @@ function resolveTreeChildNodeSpanInfo(
     ...(textSpan === undefined ? {} : { textSpan }),
     insertOffset,
     fallbackUsed
+  };
+}
+
+function makePgfplotsTarget(axis: AxisStatement, source: string, elementId: string): PropertyTarget | null {
+  const description = parseAxisDescriptionId(elementId);
+  if (elementId === axis.id || description?.axisId === axis.id) {
+    return {
+      id: elementId,
+      kind: "pgfplots-axis",
+      span: axis.span,
+      ...(axis.options === undefined ? {} : { options: axis.options }),
+      ...(axis.optionsSpan === undefined ? {} : { optionsSpan: axis.optionsSpan }),
+      optionsFormat: "bracketed",
+      insertOffset: axis.beginSpan.to,
+      ownerSourceId: axis.id
+    };
+  }
+  const plot = axis.body.find((item): item is AddPlotStatement => item.kind === "AddPlot" && item.id === elementId);
+  if (!plot) {
+    return null;
+  }
+  void source;
+  return {
+    id: plot.id,
+    kind: "pgfplots-plot",
+    span: plot.span,
+    ...(plot.options === undefined ? {} : { options: plot.options }),
+    ...(plot.optionsSpan === undefined ? {} : { optionsSpan: plot.optionsSpan }),
+    // G2: `\addplot[opts]` drops the cycle list, so a plot without options gains `+[…]`.
+    optionsFormat: plot.options || plot.increment ? "bracketed" : "plus-bracketed",
+    insertOffset: plot.incrementSpan?.to ?? plot.commandSpan.to,
+    ownerSourceId: axis.id
   };
 }
 
