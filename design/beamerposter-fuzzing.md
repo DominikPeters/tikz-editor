@@ -364,3 +364,38 @@ The 36 prepared posters, rerun on `abfc4138`
 After merging pgfplots (PR #44, `482d889c`): no poster regresses; Gemini's
 worst dy, from its pgfplots figure, drops from 183 to 30pt and brazil goes
 from 15 to 30 matched lines (1,720 → 1,735 overall).
+
+## Posters with plots, 2026-11-29
+
+- Corpus: three posters draw pgfplots axes in their body (Gemini, brazil,
+  atigb). Gemini's plot block now matches LuaLaTeX completely, after three
+  fixes it exposed: pgfmath closing a `(` still open at the end of an
+  expression (atigb's `abs(-(x + 0)*… + 2*3*1`), the font's own `liga`
+  ligatures (Lato's ti/tt; the runtime-font oracle now probes every letter
+  pair), and caption templates set in local theme files (`[numbered]`,
+  `[period]`). atigb's plots parse but sit in the minipage column pattern.
+- A hand-written A1 poster with two axes, a caption and an unclosed `abs(`
+  matches LuaLaTeX on every text line (52, max 0.007pt) and rectangle; in
+  the web app it opens, the drawing selects, and Edit Drawing shows the axis
+  at its column width.
+- The poster fuzz profile (generator version 2) has plot block bodies and a
+  `poster-plots` family: axes sized to `\linewidth` or fixed, expressions
+  (including an unclosed `abs(`), coordinates and bars, labels, grid, legend,
+  captioned figures. Metamorphic relations and the compute fuzzer's poster
+  test pass on the new cases. LuaLaTeX run (seed 20261129, 12 cases): the plot
+  case matches on every text line and rectangle; its one failure is the
+  block-colour sample landing on the bar chart (harness, not renderer).
+
+Found, not yet fixed:
+- **type1cm optical sizes.** beamerposter loads `type1cm`, whose Computer
+  Modern size tables round down (`<8-9> cmsy8`); the editor picks the nearest
+  design size (`< 8.5 → cmsy8`). At poster scale, sizes between design sizes
+  are common: script math at 8.53pt is `cmss8` in TeX, `cmss9` here.
+  Touches `math/font-profile.ts`, direct calls in `math/layout.ts`, and the
+  sans math in `beamer/theme/font.ts`; the profile needs a type1cm variant
+  chosen when beamerposter (or type1cm) is loaded.
+- Fuzz offsets outside plots: rejected-headline fallback heights (12.6pt),
+  body colour boxes (30pt), nested colour themes (18.6pt rectangles),
+  separator columns (2.75pt), and 0.3–0.65pt vertical offsets in four cases.
+- The paint check samples a block body at its centre; when a plot fills the
+  block it measures the plot. The sample should avoid painted content.

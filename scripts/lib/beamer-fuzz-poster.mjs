@@ -6,12 +6,12 @@
 import { generateBroadBeamerCases } from "./beamer-fuzz-broad.mjs";
 import { imageProduction } from "./beamer-fuzz-images.mjs";
 
-export const POSTER_GENERATOR_VERSION = 1;
+export const POSTER_GENERATOR_VERSION = 2;
 // Ordered by what the corpus comparison found most: headline fallbacks first.
 export const POSTER_FAMILIES = [
   "poster-rejected-headline", "poster-local-theme", "poster-indirect-load", "poster-block-families",
   "poster-mode-noise", "poster-input-block", "poster-headline-logo", "poster-colorbox-body",
-  "poster-separator-columns", "poster-nested-color", "poster-stock-theme",
+  "poster-separator-columns", "poster-nested-color", "poster-stock-theme", "poster-plots",
 ];
 export const POSTER_AXES = {
   size: ["a0", "a1", "a3", "custom"],
@@ -48,8 +48,43 @@ function cycler(values, random) {
   return () => used < values.length ? values[(start + used++) % values.length] : values[random(values.length)];
 }
 
-function blockBody(seed, random) {
-  const roll = random(10);
+/**
+ * A pgfplots axis in a block: sized to the column (`\\linewidth`) as posters
+ * do, or fixed; an expression (sometimes with a parenthesis pgfmath closes at
+ * the end), coordinates or bars; labels, grid, legend; sometimes a captioned
+ * figure.
+ */
+function plotBody(random) {
+  const pick = values => values[random(values.length)];
+  const options = [`width=${pick(["\\linewidth", ".9\\linewidth", ".7\\linewidth", "12cm"])}`];
+  const height = pick(["", ".6\\linewidth", ".75\\linewidth", "9cm"]);
+  if (height) options.push(`height=${height}`);
+  if (random(2) === 0) options.push("xlabel={$x$}");
+  if (random(2) === 0) options.push("ylabel={Value}");
+  if (random(3) === 0) options.push(pick(["grid=major", "ymajorgrids"]));
+  const kind = pick(["expression", "expression", "coordinates", "bars", "unclosed"]);
+  const plots = [];
+  if (kind === "bars") {
+    options.push("ybar", "symbolic x coords={A,B,C}", "xtick=data");
+    plots.push(`\\addplot coordinates {(A,${1 + random(5)}) (B,${1 + random(5)}) (C,${1 + random(5)})};`);
+  } else if (kind === "coordinates") {
+    plots.push(`\\addplot coordinates {(0,${random(5)}) (1,${random(5)}) (2,${random(5)}) (3,${random(5)})};`);
+  } else {
+    const expression = kind === "unclosed" ? "abs(x^3 - x" : pick(["x^2", "x^3 - x", "exp(-x^2)", "sin(deg(x))"]);
+    plots.push(`\\addplot[${pick(["blue", "red, dashed", "thick"])}, domain=-2:2, samples=${pick([11, 25])}] {${expression}};`);
+    if (random(3) === 0) plots.push("\\addlegendentry{Model}");
+  }
+  const axis = `\\begin{tikzpicture}\\begin{axis}[${options.join(", ")}]${plots.join("")}\\end{axis}\\end{tikzpicture}`;
+  const text = random(2) === 0
+    ? `Alpha plots it.\\begin{figure}${axis}\\caption{Omega result.}\\end{figure}`
+    : `Alpha plots it.\\begin{center}${axis}\\end{center}`;
+  return { kind: "plot", text, witnesses: ["Alpha"] };
+}
+
+function blockBody(seed, random, plot = false) {
+  if (plot) return plotBody(random);
+  const roll = random(12);
+  if (roll >= 10) return plotBody(random);
   if (roll < 6) {
     const family = BODY_FAMILIES[random(BODY_FAMILIES.length)];
     const [generated] = generateBroadBeamerCases({ seed, cases: 1, families: [family] });
@@ -94,7 +129,8 @@ export function generatePosterPlans({ seed, cases, offset = 0 }) {
       indirectLoad: family === "poster-indirect-load" || random(8) === 0,
       blockTemplates: (() => {
         const chosen = {};
-        const roll = family === "poster-block-families" ? 1 + random(7) : random(3) === 0 ? 1 : 0;
+        // The family's first case each run has all three, later ones a random mix.
+        const roll = family === "poster-block-families" ? (i < POSTER_FAMILIES.length ? 7 : 1 + random(7)) : random(3) === 0 ? 1 : 0;
         if (roll & 1) chosen.block = pick(["rule", "plain"]);
         if (roll & 2) chosen.alerted = pick(["rule", "plain"]);
         if (roll & 4) chosen.example = pick(["rule", "plain"]);
@@ -114,7 +150,7 @@ export function generatePosterPlans({ seed, cases, offset = 0 }) {
       return Array.from({ length: blocks }, (_, b) => ({
         kind: family === "poster-block-families" ? ["block", "alertblock", "exampleblock"][(column + b) % 3] : pick(["block", "block", "alertblock", "exampleblock"]),
         title: TITLES[(column * 2 + b) % TITLES.length],
-        body: blockBody((seed + index * 977 + column * 31 + b) >>> 0, random),
+        body: blockBody((seed + index * 977 + column * 31 + b) >>> 0, random, family === "poster-plots" && b === 0),
       }));
     });
     const blockCount = columns.reduce((n, blocks) => n + blocks.length, 0);
@@ -315,6 +351,7 @@ export function materializePosterPlan(plan, options = {}) {
   const preamble = [];
   preamble.push(`\\documentclass[final,${plan.classSize}pt]{beamer}`);
   preamble.push("\\usepackage{tikz}");
+  if (plan.columns.some(blocks => blocks.some(block => block.body.kind === "plot"))) preamble.push("\\usepackage{pgfplots}", "\\pgfplotsset{compat=1.18}");
   // An indirect load stays in the theme's text, inlined or not.
   if (!local?.indirectLoad) preamble.push(`\\usepackage[${posterOptions(plan, options)}]{beamerposter}`);
   preamble.push("\\definecolor{fuzzpaint}{RGB}{255,0,255}", "\\definecolor{fuzzsecond}{RGB}{18,137,67}", "\\definecolor{fzmain}{RGB}{40,60,160}");
