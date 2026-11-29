@@ -67,7 +67,7 @@ import { normalizeColor } from "../semantic/style/colors.js";
 import { barCorners, barGroups, barRects, stackPlots } from "./bars.js";
 import { documentClassLengths, scanLengthRegisters, substituteDocumentLengths, type DocumentLengthEnvironment } from "./document-lengths.js";
 import { computeExtraTicks, computeLogTicks, computeTicks, dataTickValues, type DirectionTicks } from "./ticks.js";
-import { internalBase, internalLimitsModel, toInternal } from "./scale.js";
+import { fromInternal, internalBase, internalLimitsModel, toInternal } from "./scale.js";
 import { fillBetweenAxisModel, fillBetweenRegion, readFillBetweenSpec, segmentStyleLists, type FillBetweenSpec, type SoftClipArgument } from "./fill-between.js";
 import { pathFromCommands, type FbCommand, type FbPath, type FbPoint, type FbRect } from "./fill-between-geometry.js";
 import { collectPathIntersectionDirectives, registerNamedPath } from "../semantic/path/intersections.js";
@@ -691,7 +691,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // Stage 3.
   const drawn = plots.flatMap((plot) => (plot.points && !plot.model.forget ? [plot.points] : plot.points ? [plot.points] : []));
   // X2: error bar ends count for the limits (E20 `err-limits`).
-  const errorEnds = plots.flatMap((plot) => (plot.points && plot.model.errorBars ? [errorBarSegments(plot.points, plot.model.errorBars).flatMap((bar) => [{ x: bar.to.x, y: bar.to.y, jump: false }])] : []));
+  const errorEnds = plots.flatMap((plot) => (plot.points && plot.model.errorBars ? [errorBarSegments(plot.points, plot.model.errorBars, model).map((bar) => ({ ...bar.to, jump: false }))] : []));
   const limitsModel = internalLimitsModel(model);
   for (const bad of limitsModel.invalid) diagnostics.push({ severity: "warning", code: `invalid-pgfplots-value:${bad.key}`, message: `\`${bad.key}=${String(bad.value)}\` is not valid on a log axis.`, span: axis.optionsSpan ?? axis.beginSpan });
   const limitsResult = computeLimits(limitsModel.model, [...drawn, ...errorEnds], boxSizeWithoutLimits(model));
@@ -971,7 +971,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const sizeText = markOther.find((part) => /^mark size\s*=/u.test(part));
     const markSize = sizeText ? readLength(sizeText.replace(/^mark size\s*=/u, "")) ?? 2 : plotModel.markSize ?? 2;
     const primitives = bars.mark && isPlotMarkName(bars.mark) ? plotMarkPrimitives(bars.mark, { size: markSize, strokeColor: markStyle.stroke ?? "black", fillColor: markStyle.fill ?? markStyle.stroke ?? "black" }) : null;
-    errorBarSegments(points, bars).forEach((bar, n) => {
+    errorBarSegments(points, bars, model).forEach((bar, n) => {
       const from = mapPoint(bar.from.x, bar.from.y);
       const to = mapPoint(bar.to.x, bar.to.y);
       const path = makePath(statement.id, `error:${String(n)}`, { ...barStyle, fill: null }, axisFrame.styleChain, statement.span);
@@ -1671,14 +1671,20 @@ function symbolicTickLabels(ticks: DirectionTicks, names: readonly string[] | un
   };
 }
 
-/** X2: the error bars of a plot in data units: x before y, plus before minus, per point. */
-function errorBarSegments(points: readonly PlotPoint[], bars: NonNullable<PlotModel["errorBars"]>): Array<{ from: Point; to: Point }> {
+/** X2: apply errors in data units, then map the ends to the same axis
+ * coordinates as the points. Per point: x before y, plus before minus. */
+function errorBarSegments(
+  points: readonly PlotPoint[],
+  bars: NonNullable<PlotModel["errorBars"]>,
+  axis: Pick<AxisModel, "x" | "y">
+): Array<{ from: Point; to: Point }> {
   const out: Array<{ from: Point; to: Point }> = [];
   for (const point of points) {
     for (const axisLetter of ["x", "y"] as const) {
       const d = bars[axisLetter];
       if (d.dir === "none") continue;
-      const v = axisLetter === "x" ? point.x : point.y;
+      const direction = axis[axisLetter];
+      const v = fromInternal(direction, point[axisLetter]);
       const amount = (side: "Plus" | "Minus"): number | null => {
         if (d.mode === "fixed") return d.value;
         if (d.mode === "fixed relative") return d.value * Math.abs(v);
@@ -1690,7 +1696,12 @@ function errorBarSegments(points: readonly PlotPoint[], bars: NonNullable<PlotMo
         if ((side === "Plus" && d.dir === "minus") || (side === "Minus" && d.dir === "plus")) continue;
         const e = amount(side);
         if (e === null) continue;
-        const end = side === "Plus" ? v + e : v - e;
+        const offset = side === "Plus" ? e : -e;
+        const end = toInternal(direction, v + offset);
+        if (!Number.isFinite(end)) continue;
+        // Inverting a logarithm rounds. A subtraction that reaches zero
+        // can therefore leave a tiny positive residue in data units.
+        if (direction.mode === "log" && offset < 0 && toInternal(direction, -offset) === point[axisLetter]) continue;
         out.push({ from: { x: point.x, y: point.y }, to: axisLetter === "x" ? { x: end, y: point.y } : { x: point.x, y: end } });
       }
     }

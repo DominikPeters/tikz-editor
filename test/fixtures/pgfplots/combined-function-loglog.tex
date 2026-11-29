@@ -1,0 +1,13 @@
+% The sampled curve extends outside both explicit limits. Check logarithmic
+% sampling, clipping, major ticks, and a labeled extra tick together.
+\begin{tikzpicture}
+\begin{loglogaxis}[
+  declare function={square(\t)=\t*\t;},
+  xmin=1, xmax=100, ymin=1, ymax=1000,
+  xtick={1,10,100}, ytick={1,10,100,1000},
+  extra x ticks={4}, extra x tick labels={$4$},
+  xlabel={$t$}, ylabel={$f(t)$},
+]
+  \addplot[blue, thick, domain=0.5:120, samples=13] {square(x)};
+\end{loglogaxis}
+\end{tikzpicture}

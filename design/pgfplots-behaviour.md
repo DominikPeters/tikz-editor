@@ -2421,3 +2421,12 @@ in either option order, keeps the shape width. The path widths exclude 0.4pt of
 outer separation. The editor agrees within 0.001pt; no oracle tolerance changed.
 Regression checks in `test/semantic-font-context.spec.ts` keep geometry independent
 of the later text font and exercise replacement of inherited assignments.
+
+**AG3 — Error bars use data units on log axes.** With `compat=1.18`,
+LuaLaTeX places the ends of an x error at `x=4` with `+=1` and `-=0.5` at
+the canvas positions of 5 and 3.5. A side whose endpoint is nonpositive
+is omitted along with its cap. A 25% y error on a computed value of 64
+extends the automatic upper limit to include 80 before enlargement.
+The `combined-function-log-x-errors` and `combined-function-log-y-table`
+fixtures check the painted bars and caps. The latter also checks the
+automatic limit and explicit major and minor ticks against the oracle.

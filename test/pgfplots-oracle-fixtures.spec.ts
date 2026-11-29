@@ -56,7 +56,8 @@ const SKIP: Record<string, Partial<Record<"probes" | "map" | "tickPlacement" | "
   "tick-number-format-cd": { tickPlacement: "x range 0.0076 at |x| ~ 1: the tick probe carries ~0.003pt of fixed-point noise (behaviour N2)" },
   "empty-axis": { probes: "no \\addplot: \\pgfplotsextra (limits, map probes) does not run (H3)", map: "no limits probe", tickPlacement: "no limits probe" },
   xticklabels: { probes: "ytick=\\empty: no y tick labels, so no y tick probe", tickPlacement: "no y tick probe" },
-  ...Object.fromEntries(["log-basis-two", "log-explicit-ticks", "log-loglog-default", "log-semilogy-grid", "log-small-range", "log-wide-range", "log-xmode-discard"]
+  ...Object.fromEntries(["log-basis-two", "log-explicit-ticks", "log-loglog-default", "log-semilogy-grid", "log-small-range", "log-wide-range", "log-xmode-discard",
+    "combined-function-loglog", "combined-function-log-x-errors", "combined-function-log-y-table"]
     .map((name) => [name, { tickPlacement: "log labels print b^k (or a fixed-point value), not \\tick (behaviour Q4)" }])),
   ...Object.fromEntries(["axis-lines-left", "axis-lines-middle", "axis-lines-center-offset", "axis-lines-right"]
     .map((name) => [name, { tickPlacement: "ticks and labels hang on the axis lines, centred (behaviour R3, R5)", clip: "no closed box path: separate axis lines (R2)" }])),
@@ -87,6 +88,7 @@ const SKIP: Record<string, Partial<Record<"probes" | "map" | "tickPlacement" | "
   "tick-styles": { tickPlacement: "x ticks on top, y labels on the right" },
   "symbolic-coords": { probes: "symbolic axes: map/rect probes off, tick probe replaced (harness)", map: "no map probe on a symbolic axis", tickPlacement: "no x tick probe", clip: "no rect probe" },
   "symbolic-partial": { probes: "symbolic axes: map/rect probes off, tick probe replaced (harness)", map: "no map probe on a symbolic axis", tickPlacement: "no x tick probe", clip: "no rect probe" },
+  "combined-function-symbolic-table": { probes: "symbolic axes: map/rect probes off, tick probe replaced (harness)", map: "no map probe on a symbolic axis", tickPlacement: "no x tick probe", clip: "no rect probe" },
   "scope-shift": { singleAxis: "a path outside the axis grows the picture" },
   "two-axes": { singleAxis: "two axes" },
   "cycle-list-named": { singleAxis: "two axes" },

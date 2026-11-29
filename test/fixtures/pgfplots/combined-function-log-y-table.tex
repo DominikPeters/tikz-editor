@@ -1,0 +1,19 @@
+% Use expression column data on a log y direction, with relative error bars
+% and explicit major and minor ticks. The top error extends the automatic
+% upper limit to include 80 before enlargement.
+\begin{tikzpicture}
+\begin{semilogyaxis}[
+  declare function={square(\t)=\t*\t;},
+  xmin=0, xmax=5, ymin=1,
+  xtick={0,1,2,3,4,5}, ytick={1,10,50}, log ticks with fixed point,
+  minor ytick={2,5,20,50}, yminorgrids,
+]
+  \addplot[blue, mark=*, error bars/.cd, y dir=both, y fixed relative=0.25]
+    table[x=trial, y expr=square(\thisrow{value})] {
+    trial value
+    1 2
+    2 4
+    4 8
+  };
+\end{semilogyaxis}
+\end{tikzpicture}

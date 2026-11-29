@@ -52,6 +52,12 @@ const KNOWN: Record<string, { tier1?: Record<string, string>; tier2?: Record<str
   "context-every-path": { tier2: { "textbox-missing": ERROR_MARK_BOX } },
   "symbolic-coords": { tier1: { "tick-count": SYMBOLIC_TICK_PROBE } },
   "symbolic-partial": { tier1: { "tick-count": SYMBOLIC_TICK_PROBE } },
+  "combined-function-symbolic-table": {
+    tier1: { "tick-count": SYMBOLIC_TICK_PROBE },
+    tier2: { "textbox-missing": ERROR_MARK_BOX }
+  },
+  "combined-function-log-x-errors": { tier2: { "textbox-missing": ERROR_MARK_BOX } },
+  "combined-function-log-y-table": { tier2: { "textbox-missing": ERROR_MARK_BOX } },
   "function-large": {
     tier1: { map: "the oracle's axis cs probe at |y| ~ 3e6 reads points up to 7.7pt off its own rel axis cs rectangle (TeX fixed point, behaviour N2/K5); the plotted curves match in Tier 2" }
   },

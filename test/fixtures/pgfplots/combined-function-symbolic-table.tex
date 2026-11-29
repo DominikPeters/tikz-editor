@@ -1,0 +1,21 @@
+% Symbolic x values select the positions. The computed table values and
+% their y errors determine the automatic y range.
+\begin{tikzpicture}
+\begin{axis}[
+  declare function={twice(\t)=2*\t;},
+  symbolic x coords={alpha,beta,gamma}, xtick=data,
+  width=220pt, ymin=0, ytick={0,2,4,6,8}, ylabel={Reading},
+]
+  \addplot[blue, error bars/.cd, y dir=both, y explicit] table[
+    x=phase, y expr=twice(\thisrow{reading}), y error=err
+  ] {
+    phase reading err
+    alpha 1 0.25
+    beta  3 0.5
+    gamma 4 1
+  };
+  \addplot[red, only marks, mark=*] coordinates {
+    (alpha,1) (gamma,3)
+  };
+\end{axis}
+\end{tikzpicture}
