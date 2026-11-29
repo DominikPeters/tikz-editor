@@ -360,3 +360,7 @@ The 36 prepared posters, rerun on `abfc4138`
   `\shortstack`): atlas, coda, oe-kist, ibadai, surf-face, marinspin, each with
   150–240 LuaLaTeX lines the editor does not draw. SJTU's beamerposter load
   through a theme macro that picks a file at run time.
+
+After merging pgfplots (PR #44, `482d889c`): no poster regresses; Gemini's
+worst dy, from its pgfplots figure, drops from 183 to 30pt and brazil goes
+from 15 to 30 matched lines (1,720 → 1,735 overall).
