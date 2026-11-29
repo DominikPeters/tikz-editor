@@ -4,9 +4,28 @@ import { prepareBeamerDocument } from "../packages/core/src/beamer/index.js";
 import { computerModernTexMetricProvider, layoutSimpleTexParagraph, texLength } from "../packages/core/src/text/tex/index.js";
 import { buildNativeBeamerPageTrace } from "../scripts/lib/beamer-frame-compare.mjs";
 import { projectBeamerCaptions } from "../packages/core/src/beamer/captions.js";
+import { createBeamerProjectFiles } from "../packages/core/src/beamer/project-files.js";
 import { createIdentityMappedText, projectInputRange } from "../packages/core/src/text/source-map.js";
 
 describe("Beamer stock float captions", () => {
+  it("takes caption templates set in a local theme file", async () => {
+    // Gemini's theme sets \setbeamertemplate{caption}[numbered] and the
+    // period separator in beamerthemegemini.sty; LuaLaTeX prints "Figure 1.".
+    const theme = String.raw`\setbeamertemplate{caption}[numbered]
+\setbeamertemplate{caption label separator}[period]`;
+    const source = String.raw`\documentclass{beamer}
+\usetheme{local}
+\begin{document}
+\begin{frame}
+\begin{figure}\caption{Alpha plot.}\end{figure}
+\end{frame}
+\end{document}`;
+    const projectFiles = createBeamerProjectFiles(new Map([["beamerthemelocal.sty", theme]]), "k");
+    const result = await prepareBeamerDocument(source, { projectFiles }).renderFrame();
+    const trace = buildNativeBeamerPageTrace(result, computerModernTexMetricProvider);
+    expect(trace.lines.map(line => line.text)).toContain("Figure1.Alphaplot.");
+  });
+
   it("matches the package's starred caption baseline and keeps its label absent", async () => {
     const source = readFileSync(new URL("./fixtures/beamer/corpus-followups/tables-caption-star.tex", import.meta.url), "utf8");
     const result = await prepareBeamerDocument(source).renderFrame();

@@ -20,8 +20,14 @@ const PAIR_CODES = [
 ];
 const METRIC_CODES = [0x20, ...PAIR_CODES, 0xe9, 0xfc, 0xdf, 0xc5, 0x2026, 0xfb01, 0xfb02];
 const LIGATURES = ["ff", "fi", "fl", "ffi", "ffl", "fj"];
+// Every pair of ASCII letters is probed too, and each ligature found is
+// extended one letter at a time (Lato forms "ti" and "tt" with liga). Only
+// probes that form a single glyph are kept, apart from the fixed list above.
+const LETTERS = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const LETTER_PAIRS = LETTERS.flatMap(first => LETTERS.map(second => first + second));
+const MAX_LIGATURE_COMPONENTS = 4;
 
-function probe(fontPath) {
+function probe(fontPath, ligatureTexts = [...LIGATURES, ...LETTER_PAIRS], ligaturesOnly = false) {
   const dir = mkdtempSync(join(tmpdir(), "runtime-font-oracle-"));
   try {
     const hex = code => `\\char"${code.toString(16).toUpperCase()}`;
@@ -33,7 +39,7 @@ function probe(fontPath) {
       `\\setbox\\probe=\\hbox{${hex(code)}\\ }\\directlua{space(${code},32)}`,
       `\\setbox\\probe=\\hbox{\\ ${hex(code)}}\\directlua{space(32,${code})}`,
     ]);
-    const ligatures = LIGATURES.map(text => `\\setbox\\probe=\\hbox{${text}}\\directlua{lig("${text}")}`);
+    const ligatures = ligatureTexts.map(text => `\\setbox\\probe=\\hbox{${text}}\\directlua{lig("${text}")}`);
     // Lua lives in its own file: inside \directlua, TeX would read `%` as a comment.
     const lua = `local f = font.getfont(font.current())
 local size = f.size
@@ -74,8 +80,8 @@ end
 \begin{document}
 \directlua{dofile("oracle.lua")}
 ${ligatures.join("\n")}
-${spaces.join("%\n")}
-${pairs.join("%\n")}
+${ligaturesOnly ? "" : spaces.join("%\n")}
+${ligaturesOnly ? "" : pairs.join("%\n")}
 \end{document}
 `;
     writeFileSync(join(dir, "oracle.tex"), source);
@@ -89,7 +95,11 @@ ${pairs.join("%\n")}
       if (fields[1] === "char") result.chars[fields[2]] = { width: Number(fields[3]), height: Number(fields[4]), depth: Number(fields[5]) };
       if (fields[1] === "kern") result.kerns.push([Number(fields[2]), Number(fields[3]), Number(fields[4])]);
       if (fields[1] === "spacekern") result.spaceKerns.push([Number(fields[2]), Number(fields[3]), Number(fields[4])]);
-      if (fields[1] === "lig") result.ligatures[fields[2]] = (fields[3] ?? "").split(",").filter(Boolean).map(Number);
+      if (fields[1] === "lig") {
+        const codes = (fields[3] ?? "").split(",").filter(Boolean).map(Number);
+        // A probe is kept when it forms one glyph (a ligature of all its letters).
+        if (LIGATURES.includes(fields[2]) || codes.length === 1) result.ligatures[fields[2]] = codes;
+      }
     }
     return result;
   } finally {
@@ -102,7 +112,16 @@ const fonts = names.map(name => {
   const path = execFileSync("kpsewhich", [name], { encoding: "utf8" }).trim();
   if (!path) throw new Error(`kpsewhich could not find ${name}`);
   process.stderr.write(`[runtime-font-oracle] ${name}\n`);
-  return probe(path);
+  const result = probe(path);
+  // Extend the ligatures found by one letter at a time.
+  let frontier = Object.keys(result.ligatures).filter(text => result.ligatures[text].length === 1);
+  for (let length = 3; length <= MAX_LIGATURE_COMPONENTS && frontier.length > 0; length += 1) {
+    const texts = frontier.flatMap(base => LETTERS.map(letter => base + letter)).filter(text => !(text in result.ligatures));
+    const extended = probe(path, texts, true).ligatures;
+    for (const [text, codes] of Object.entries(extended)) if (!LIGATURES.includes(text) || !(text in result.ligatures)) result.ligatures[text] = codes;
+    frontier = Object.keys(extended).filter(text => extended[text].length === 1);
+  }
+  return result;
 });
 mkdirSync(dirname(OUTPUT), { recursive: true });
 writeFileSync(OUTPUT, `${JSON.stringify({ generatedBy: "scripts/generate-runtime-font-oracle.mjs", fonts }, null, 1)}\n`);

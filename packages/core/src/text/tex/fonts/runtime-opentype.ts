@@ -28,6 +28,11 @@ const PAIR_CODES = [
 ];
 // Common ligatures luaotfload applies with fontspec's default Ligatures=Common.
 const LIGATURE_INPUTS = ["ff", "fi", "fl", "ffi", "ffl", "fj", "ffj", "ft", "fft", "fb", "fh", "fk", "ffb", "ffh", "ffk"];
+// The font's own `liga` ligatures beyond the f-family (Lato's "ti", "tt", ...):
+// every pair of ASCII letters is shaped, and each ligature found is extended
+// one letter at a time, up to this many components.
+const LIGATURE_LETTERS = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const MAX_LIGATURE_COMPONENTS = 4;
 
 const round = (value: number) => Number(value.toFixed(6));
 
@@ -118,19 +123,33 @@ export function buildRuntimeTexFont(hb: RuntimeHarfBuzz, bytes: Uint8Array, name
   const ligKerns: GeneratedTexLigKern[] = [];
   // Ligatures, longest components resolved through shorter ones (ff then ffi).
   const ligatureOf = new Map<string, number>();
-  for (const input of LIGATURE_INPUTS) {
+  const tried = new Set<string>();
+  const tryLigature = (input: string): boolean => {
+    if (tried.has(input)) return ligatureOf.has(input);
+    tried.add(input);
     const codes = [...input].map(char => char.codePointAt(0) ?? 0);
-    if (codes.some(code => font.nominalGlyph(code) === undefined)) continue;
+    if (codes.some(code => font.nominalGlyph(code) === undefined)) return false;
     const shaped = shape(codes);
-    if (shaped.length !== 1) continue;
+    if (shaped.length !== 1) return false;
     const ligature = shaped[0];
-    if (!ligature) continue;
-    const code = addGlyph(ligature.codepoint);
+    if (!ligature) return false;
     const prefix = input.slice(0, -1);
     const left = prefix.length === 1 ? prefix.codePointAt(0) : ligatureOf.get(prefix);
-    if (left === undefined) continue;
+    if (left === undefined) return false;
+    const code = addGlyph(ligature.codepoint);
     ligKerns.push(["lig", left, codes.at(-1) ?? 0, code]);
     ligatureOf.set(input, code);
+    return true;
+  };
+  // Shorter ligatures first, so longer ones resolve through them (ff then ffi).
+  const byLength = (length: number) => LIGATURE_INPUTS.filter(input => input.length === length);
+  for (const input of byLength(2)) tryLigature(input);
+  for (const first of LIGATURE_LETTERS) for (const second of LIGATURE_LETTERS) tryLigature(first + second);
+  let frontier = [...ligatureOf.keys()];
+  for (let length = 3; length <= MAX_LIGATURE_COMPONENTS && frontier.length > 0; length += 1) {
+    for (const input of byLength(length)) tryLigature(input);
+    frontier = frontier.flatMap(base => LIGATURE_LETTERS.filter(letter => tryLigature(base + letter)).map(letter => base + letter));
+    frontier.push(...byLength(length).filter(input => ligatureOf.has(input) && !frontier.includes(input)));
   }
 
   // Pair kerns among the measured codes, and between them and ligatures.

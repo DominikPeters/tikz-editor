@@ -163,6 +163,8 @@ export type ResolvedBeamerTheme = {
   fonts: Readonly<Record<BeamerThemeFontRole, BeamerThemeFont>>;
   /** Face fields explicitly assigned to a role, excluding inherited parent values. */
   fontRoleOverrides?: Readonly<Partial<Record<BeamerThemeFontRole, readonly ("family" | "series" | "shape")[]>>>;
+  /** `\setbeamertemplate{role}[choice]` in force at the end of the preamble, local theme files included. */
+  templateChoices?: Readonly<Record<string, string>>;
   dimensions: Readonly<BeamerThemeDimensions>;
   templates: Readonly<BeamerThemeTemplates>;
   options: Readonly<Record<string, string | boolean>>;

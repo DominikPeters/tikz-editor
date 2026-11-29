@@ -205,10 +205,14 @@ class Parser {
       this.skipSpaces();
       const items = this.s.charAt(this.i) === close ? [] : this.parseList();
       this.skipSpaces();
-      if (this.s.charAt(this.i) !== close) {
+      // pgfmath closes parentheses still open at the end of the expression:
+      // `abs(-2*3` is 6 and `2*(3+(4` is 14 (LuaLaTeX probe,
+      // artifacts/poster-fixes/plots/paren.tex; seen in a corpus poster).
+      const autoClosed = close === ")" && this.i >= this.s.length;
+      if (this.s.charAt(this.i) !== close && !autoClosed) {
         throw new PgfMathSyntaxError("unexpected-token", `Missing closing '${close}' in expression.`);
       }
-      this.i += 1;
+      if (!autoClosed) this.i += 1;
       const node: PgfMathNode = char === "(" ? { t: "group", items } : { t: "array", items };
       return this.parseIndexSuffix(node);
     }

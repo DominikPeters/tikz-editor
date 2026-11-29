@@ -38,9 +38,13 @@ export function projectBeamerCaptions(mapped: MappedText, source: string, theme?
   const documentSubfigures = documentEnvironments.filter(env => env.name === "subfigure");
   const captions = documentSyntax.controls.filter(command => command.name === "caption" &&
     !documentSubfigures.some(env => env.contentSpan.from <= command.span.from && command.span.to <= env.contentSpan.to));
+  // The resolved theme holds the choices in force at the end of the preamble,
+  // local theme files included (Gemini sets caption [numbered] there); the
+  // document body can change them later.
+  const bodyStart = theme?.templateChoices ? Math.max(0, source.search(/\\begin\s*\{document\}/u)) : 0;
   const templateAt = (role: string, offset: number, fallback: string) => {
-    let template = fallback;
-    for (const command of documentSyntax.controlsIn({ from: 0, to: offset })) {
+    let template = theme?.templateChoices?.[role] ?? fallback;
+    for (const command of documentSyntax.controlsIn({ from: bodyStart, to: offset })) {
       if (command.name !== "setbeamertemplate") continue;
       // Beamer restores frame/environment and ordinary brace-local settings.
       if (templateScopes.some(scope => scope.contentSpan.from <= command.span.from && command.span.from < scope.contentSpan.to && !(scope.contentSpan.from <= offset && offset < scope.contentSpan.to))) continue;

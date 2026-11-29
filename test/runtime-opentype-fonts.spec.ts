@@ -51,20 +51,36 @@ describe.each(oracle.fonts)("runtime OpenType font $file against LuaLaTeX", (exp
     }
   });
 
-  it.skipIf(!bytes)("forms the same ligatures, with the same character codes", () => {
+  // The character codes the preview's lig/kern program makes of `text`.
+  const ligatureCodes = (text: string): number[] => {
     const ligs = built!.font.ligKerns.filter(rule => rule[0] === "lig");
-    for (const [text, codes] of Object.entries(expected.ligatures)) {
-      let current = text.codePointAt(0) ?? 0;
-      const result: number[] = [];
-      for (const char of [...text].slice(1)) {
-        const right = char.codePointAt(0) ?? 0;
-        const rule = ligs.find(candidate => candidate[1] === current && candidate[2] === right);
-        if (rule) current = rule[3];
-        else { result.push(current); current = right; }
-      }
-      result.push(current);
-      expect(result, text).toEqual(codes);
+    let current = text.codePointAt(0) ?? 0;
+    const result: number[] = [];
+    for (const char of [...text].slice(1)) {
+      const right = char.codePointAt(0) ?? 0;
+      const rule = ligs.find(candidate => candidate[1] === current && candidate[2] === right);
+      if (rule) current = rule[3];
+      else { result.push(current); current = right; }
     }
+    result.push(current);
+    return result;
+  };
+
+  it.skipIf(!bytes)("forms the same ligatures, with the same character codes", () => {
+    for (const [text, codes] of Object.entries(expected.ligatures)) expect(ligatureCodes(text), text).toEqual(codes);
+  });
+
+  it.skipIf(!bytes)("forms no ligature of ASCII letters that luaotfload does not", () => {
+    // The oracle probed every letter pair and extended each ligature it found.
+    const letters = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const extra: string[] = [];
+    let frontier = letters.flatMap(first => letters.map(second => first + second));
+    while (frontier.length > 0) {
+      const formed = frontier.filter(text => ligatureCodes(text).length === 1);
+      extra.push(...formed.filter(text => !(text in expected.ligatures)));
+      frontier = formed.filter(text => text.length < 4).flatMap(base => letters.map(letter => base + letter));
+    }
+    expect(extra).toEqual([]);
   });
 
   it.skipIf(!bytes)("kerns exactly the pairs luaotfload kerns", () => {

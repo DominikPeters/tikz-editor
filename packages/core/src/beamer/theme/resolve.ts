@@ -46,6 +46,8 @@ type MutableTheme = {
   colorAliasRgb: Record<string, BeamerColorRgb>;
   fonts: Record<BeamerThemeFontRole, BeamerThemeFont>;
   fontRoleOverrides?: ResolvedBeamerTheme["fontRoleOverrides"];
+  /** `\setbeamertemplate{role}[choice]` in force at the end of the preamble, theme files included. */
+  templateChoices?: Record<string, string>;
   dimensions: BeamerThemeDimensions;
   templates: BeamerThemeTemplates;
   options: Record<string, string | boolean>;
@@ -128,6 +130,7 @@ export function resolveBeamerTheme(
     colorAliasRgb: Object.freeze(Object.fromEntries(Object.entries(state.colorAliasRgb).map(([name, channels]) => [name, freezeColorChannels(channels)]))),
     fonts: freezeFonts(state.fonts),
     ...(state.fontRoleOverrides ? { fontRoleOverrides: state.fontRoleOverrides } : {}),
+    ...(state.templateChoices ? { templateChoices: Object.freeze({ ...state.templateChoices }) } : {}),
     dimensions: Object.freeze({
       ...state.dimensions,
       listLeftMarginEmByDepth: Object.freeze([
@@ -159,6 +162,13 @@ const INTERPRETED_TEMPLATE_ROLES: ReadonlySet<string> = new Set([
 function interpretedTemplateRoleAt(source: string, from: number): boolean {
   const match = /^\s*\{([^{}]*)\}\s*(\[|\{)/u.exec(source.slice(from, from + 120));
   return match !== null && INTERPRETED_TEMPLATE_ROLES.has((match[1] ?? "").replace(/\s+/gu, " ").trim()) && match[2] === "{";
+}
+
+/** The predefined choice a `\setbeamertemplate` selects; a body replaces it. */
+function recordTemplateChoice(state: MutableTheme, event: BeamerTemplateSetEvent): void {
+  state.templateChoices ??= {};
+  if (event.choice !== null) state.templateChoices[event.role] = event.choice;
+  else delete state.templateChoices[event.role];
 }
 
 function applyInterpretedTemplateSet(
@@ -250,7 +260,7 @@ function applyInterpretedTemplateAdd(
 function applyBodyTemplateDeclarations(state: MutableTheme, document: BeamerDocumentModel): void {
   const { beforeFrames, betweenFrames } = scanBeamerBodyTemplateDeclarations(document);
   for (const event of beforeFrames) {
-    if (event.kind === "template-set") applyInterpretedTemplateSet(state, event, null);
+    if (event.kind === "template-set") { recordTemplateChoice(state, event); applyInterpretedTemplateSet(state, event, null); }
     else applyInterpretedTemplateAdd(state, event, null);
   }
   for (const event of betweenFrames) {
@@ -671,7 +681,7 @@ function applyBeamerPreambleThemeEvents(
       applyBeamerFontspec(state, event, files, report);
       continue;
     }
-    if (event.kind === "template-set") { applyInterpretedTemplateSet(state, event, loadedAt); continue; }
+    if (event.kind === "template-set") { recordTemplateChoice(state, event); applyInterpretedTemplateSet(state, event, loadedAt); continue; }
     if (event.kind === "template-add") { applyInterpretedTemplateAdd(state, event, loadedAt); continue; }
     if (event.kind === "element-font") {
       state.elementFonts = { ...state.elementFonts, [event.element]: { ...state.elementFonts?.[event.element], ...parseBeamerElementFont(event.values, beamerFontSizeProfile(state), state.fontFamilyCommands) } };

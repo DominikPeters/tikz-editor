@@ -188,7 +188,8 @@ describe("semantic evaluator / pgfmath", () => {
       ["1..2", "unexpected-token"],
       ["1e+", "invalid-domain"],
       ["1 +", "unexpected-token"],
-      ["(1+2", "unexpected-token"],
+      // A ")" still open at the end is closed, as pgfmath does (test/pgfmath-unclosed-parens.spec.ts).
+      ["(1+2]", "unexpected-token"],
       ["(@)", "token"],
       ["1 ? 2", "unexpected-token"],
       ["1 ? @ : 2", "token"],
