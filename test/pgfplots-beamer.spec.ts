@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyDeckEditAction, renderBeamerFrame } from "../packages/core/src/beamer/index.js";
 import { pgfplotsPreambleInsertions } from "../packages/core/src/edit/pgfplots/templates.js";
@@ -23,6 +23,14 @@ const fixture = (name: string) => ({
 const CASES = ["d2-columns", "d4-block", "d7-only", "d8-madrid", "d9-169", "d12-pause-inside", "d13-overlay-matrix", "d14-overfull", "d15-inserted", "d16-madrid169-heights", "d18-colour-font"];
 
 describe("pgfplots in Beamer frames", () => {
+  // The Madrid footline prints \today: render on the day the oracles were compiled.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 28, 12));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   for (const name of CASES) {
     const { source, oracle } = fixture(name);
     it.each(oracle.pages.map((page) => [page.frame, page.step, page] as const))(`${name}: frame %i step %i matches LuaLaTeX`, async (frame, step, page) => {
