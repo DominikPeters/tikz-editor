@@ -164,6 +164,8 @@ type PosterSearch = {
   readonly passed: PosterOption[];
   readonly visited: Set<string>;
   scoped: Span | null;
+  /** A top-level `type1cm` load seen on the way (beamerposter loads it too). */
+  type1cm: boolean;
 };
 
 type PosterLoad = { span: Span; options: PosterOption[] };
@@ -232,11 +234,43 @@ function findPosterLoad(
         continue;
       }
       if (name === "beamerposter") return { span: at(span), options: [...search.passed, ...(options ? optionEntries(document, options.span, at) : [])] };
+      if (name === "type1cm") {
+        search.type1cm = true;
+        continue;
+      }
       const load = readLocalFile(`${name}.sty`, file?.use ?? span, options ? optionEntries(document, options.span, at) : [], search, file);
       if (load) return load;
     }
   }
   return null;
+}
+
+const type1cmCache = new WeakMap<BeamerDocumentModel, boolean>();
+
+/**
+ * Whether `type1cm` is in effect: loaded at top level by the preamble or a
+ * local theme or package file it loads, directly or through beamerposter
+ * (`beamerposter.sty` line 44). Its CM shape declarations replace the
+ * class's, since NFSS loads math fonts at `\begin{document}`.
+ */
+export function beamerLoadsType1cm(document: BeamerDocumentModel, context?: BeamerSyntaxContext): boolean {
+  const cached = type1cmCache.get(document);
+  if (cached !== undefined) return cached;
+  let loads = scanBeamerPoster(document, context) !== null;
+  if (!loads) {
+    const files = beamerProjectFiles(document);
+    const limit = document.preamble.span.to;
+    const preamble = document.source.slice(document.preamble.span.from, limit);
+    if (/type1cm/u.test(preamble) || files !== undefined && LOADS_FILES.test(preamble)) {
+      const modeSource = applyBeamerModes(document.source, "beamer", document.preamble.span.from, limit);
+      const scanned = modeSource === document.source ? document : scanBeamerDocument(modeSource);
+      const search: PosterSearch = { files, passed: [], visited: new Set(), scoped: null, type1cm: false };
+      findPosterLoad(scanned, createBeamerSyntaxContext(modeSource), search, null);
+      loads = search.type1cm;
+    }
+  }
+  type1cmCache.set(document, loads);
+  return loads;
 }
 
 function readLocalFile(
@@ -273,7 +307,7 @@ function scanUncached(document: BeamerDocumentModel, context: BeamerSyntaxContex
   const modeSource = applyBeamerModes(document.source, "beamer", document.preamble.span.from, limit);
   const scanned = modeSource === document.source ? document : scanBeamerDocument(modeSource);
   const scannedContext = modeSource === document.source ? context : createBeamerSyntaxContext(modeSource);
-  const search: PosterSearch = { files, passed: [], visited: new Set(), scoped: null };
+  const search: PosterSearch = { files, passed: [], visited: new Set(), scoped: null, type1cm: false };
   const loaded = findPosterLoad(scanned, scannedContext, search, null);
   if (search.scoped && !loaded) scopedLoads.set(document, search.scoped);
   if (!loaded) return null;

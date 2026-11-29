@@ -1,7 +1,9 @@
 import {
   computerModernTexMetricProvider,
   luaLatexAmsMathFontProfile,
+  luaLatexAmsType1cmMathFontProfile,
   luaLatexDefaultTextFontProfile,
+  resolveType1cmSansMathOpticalFont,
   texLength,
   type SimpleTexFontState,
   type TexMathFontProfile,
@@ -129,14 +131,15 @@ export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
   const key = Number.isFinite(role.lineHeightPt) && !Object.is(role.lineHeightPt, -0)
-    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily])
+    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex"])
     : null;
   if (key !== null) {
     const cached = mathProfiles.get(key);
     if (cached) return cached;
   }
   role = { ...role };
-  const base = luaLatexAmsMathFontProfile;
+  const type1cm = role.computerModernSizes === "type1cm";
+  const base = type1cm ? luaLatexAmsType1cmMathFontProfile : luaLatexAmsMathFontProfile;
   const textFontProfile = createBeamerTexTextFontProfile(role);
   const mathLettersProfile = role.mathFamily ? createBeamerTexTextFontProfile({ ...role, family: role.mathFamily }) : textFontProfile;
   const profile: TexMathFontProfile = {
@@ -183,8 +186,9 @@ export function createBeamerTexMathFontProfile(
       if (request.family === "operators") {
         if (role.mathFamily === "serif") return base.resolveMathFont(request);
         return computerModernTexMetricProvider.resolveFont({
-          // beamerbasefont.sty installs these NFSS optical sizes for cmss.
-          fontId: atPt <= 8 ? "cmss8" : atPt <= 9 ? "cmss9" :
+          // beamerbasefont.sty installs these NFSS optical sizes for cmss;
+          // type1cm, loaded later, replaces them with its ranges.
+          fontId: type1cm ? resolveType1cmSansMathOpticalFont(atPt) : atPt <= 8 ? "cmss8" : atPt <= 9 ? "cmss9" :
             atPt < 12 ? "cmss10" : atPt < 17.28 ? "cmss12" : "cmss17",
           atPt,
         });

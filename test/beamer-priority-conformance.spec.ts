@@ -38,6 +38,27 @@ describe("Beamer corpus-priority reproduction contracts", () => {
     }
     expect(probes.filter(probe => probe.id.startsWith(child.id + ":"))).toHaveLength(2);
   });
+  it("samples a block's fill outside the pictures it holds", async () => {
+    // A plot filling a block body: the sample measured the bars (poster fuzz
+    // seed 20261129, case 11), not the block background.
+    const source = String.raw`\documentclass{beamer}
+\usepackage{tikz}
+\begin{document}
+\begin{frame}
+\begin{block}{Data}
+Alpha plots it.\begin{figure}\begin{tikzpicture}\fill[blue] (0,0) rectangle (10.7,2);\end{tikzpicture}\caption{Omega result.}\end{figure}
+\end{block}
+\end{frame}
+\end{document}`;
+    const render = await prepareBeamerDocument(source).renderFrame();
+    const trace = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider);
+    const picture = render.layout.embeddedTikz[0]!.bounds;
+    expect(picture.width).toBeGreaterThan(200);
+    // No sample on the picture; where the picture leaves no flat fill, none at all.
+    const onPicture = blockPaintProbes(render, trace, { glyphs: trace.glyphs }).filter(probe =>
+      probe.x >= picture.x - 4 && probe.x <= picture.x + picture.width + 4 && probe.y >= picture.y - 4 && probe.y <= picture.y + picture.height + 4);
+    expect(onPicture).toEqual([]);
+  });
   it("rejects case-only identities and filenames while allowing shared source frames", () => {
     expect(priorityManifestFailures([{ id: "top", file: "columns.tex" }, { id: "bottom", file: "columns.tex" }])).toEqual([]);
     expect(priorityManifestFailures([{ id: "t", file: "top.tex" }, { id: "T", file: "capital-t.tex" }])).toContainEqual(expect.stringContaining("ID collision"));

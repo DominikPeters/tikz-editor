@@ -7,7 +7,7 @@ import type { BeamerDocumentModel, BeamerThemeKind } from "../types.js";
 import { createBeamerTexTextFontProfile } from "./font.js";
 import { beamerExMultiple } from "./font-metrics.js";
 import { beamerClassFontSize, beamerFontSizeProfile, beamerNamedFontSize, type BeamerFontSizeProfile } from "./font-sizes.js";
-import { beamerPosterListDimensionsEm, beamerPosterUnsupportedLoad, scanBeamerPoster, type BeamerPosterSettings } from "../poster.js";
+import { beamerLoadsType1cm, beamerPosterListDimensionsEm, beamerPosterUnsupportedLoad, scanBeamerPoster, type BeamerPosterSettings } from "../poster.js";
 import { scanBeamerFontDeclarations, applyBeamerFontRoleDeclaration } from "./font-declarations.js";
 import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerNavigationTemplates, scanBeamerTemplateDeclarations, type BeamerTemplateAddEvent, type BeamerTemplateSetEvent } from "./template-declarations.js";
 import { interpretedTemplateText } from "./template-chrome.js";
@@ -116,6 +116,9 @@ export function resolveBeamerTheme(
     definition.span.from > Math.max(-1, ...uses.filter(use => use.kind === "theme" || use.kind === "font-theme").map(use => use.source.span.from))).at(-1);
   if (sansOverride && (sansOverride.kind === "MacroCommandDefinition" ? sansOverride.bodyRaw : sansOverride.kind === "MacroDefinition" ? sansOverride.valueRaw : "").replace(/[{}\s]/gu, "") === "lmss") {
     for (const font of Object.values(state.fonts)) delete font.typeface;
+  }
+  if (beamerLoadsType1cm(document)) {
+    for (const font of Object.values(state.fonts)) font.computerModernSizes = "type1cm";
   }
   const lineSpread = Number(state.options["line-spread"] ?? 1);
   for (const role of ["normal-text", "block-body", "frame-title"] as const) {

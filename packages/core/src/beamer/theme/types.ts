@@ -53,6 +53,8 @@ export type BeamerThemeFont = {
   /** professionalfonts suppresses Beamer's replacements of math alphabets. */
   suppressMathReplacements?: boolean;
   mathFamily?: "serif" | "sans";
+  /** type1cm (beamerposter loads it) replaces the CM math shapes' sizes. */
+  computerModernSizes?: "type1cm";
   series: "medium" | "bold";
   shape: "upright" | "italic" | "slanted" | "small-caps";
   sizePt: number;

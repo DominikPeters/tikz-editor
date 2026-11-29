@@ -40,7 +40,10 @@ import type {
 import {
   defaultTexMathFontProfile,
   luaLatexAmsMathFontProfile,
+  luaLatexAmsType1cmMathFontProfile,
   resolveComputerModernMathOpticalFont,
+  resolveType1cmBoldMathOpticalFont,
+  resolveType1cmSansMathOpticalFont,
   type TexMathFontFamily,
   type TexMathFontProfile,
 } from "./font-profile.js";
@@ -5168,6 +5171,10 @@ interface AmsNestedAccentAdjustment {
   readonly baseGlue: TexMathGlueLayoutItem | null;
 }
 
+function isPlainAmsMathFontProfile(fontProfile: TexMathFontProfile): boolean {
+  return fontProfile.id === luaLatexAmsMathFontProfile.id || fontProfile.id === luaLatexAmsType1cmMathFontProfile.id;
+}
+
 function amsNestedAccentAdjustment(
   nucleus: Extract<TexMathNucleus, { readonly kind: "accent" }>,
   fontProfile: TexMathFontProfile,
@@ -5175,7 +5182,7 @@ function amsNestedAccentAdjustment(
   baseAtPt: TexLength,
   alphabet?: TexMathAlphabetCommand
 ): AmsNestedAccentAdjustment {
-  if (fontProfile.id !== luaLatexAmsMathFontProfile.id || !hasNestedAccentBase(nucleus.base)) {
+  if (!isPlainAmsMathFontProfile(fontProfile) || !hasNestedAccentBase(nucleus.base)) {
     return { overlayXShift: texHBoxOffsetX(0), baseGlue: null };
   }
   const deepestBase = innermostNestedAccentBase(nucleus.base);
@@ -5291,7 +5298,7 @@ function amsNestedAccentScriptGlyphMetrics(
   baseAtPt: TexLength,
   alphabet?: TexMathAlphabetCommand
 ): { readonly width: TexLength; readonly italicCorrection: TexLength } | null {
-  if (fontProfile.id !== luaLatexAmsMathFontProfile.id || !hasNestedAccentBase(nucleus.base)) {
+  if (!isPlainAmsMathFontProfile(fontProfile) || !hasNestedAccentBase(nucleus.base)) {
     return null;
   }
   const deepestBase = innermostNestedAccentBase(nucleus.base);
@@ -6709,9 +6716,12 @@ function resolveMathSymbolParts(
         ? resolveComputerModernMathOpticalFont(
             "symbols",
             alphabetAtPt,
-            false
+            false,
+            fontProfile.computerModernSizes
           )
-        : alphabetGlyph?.fontId;
+        : alphabetGlyph && fontProfile.computerModernSizes === "type1cm"
+          ? type1cmAlphabetFontId(alphabetGlyph.fontId, alphabetAtPt)
+          : alphabetGlyph?.fontId;
     const font = profileAlphabetFont ??
       fontProfile.metricProvider.resolveFont({
         ...(opticalAlphabetFontId !== undefined ? { fontId: opticalAlphabetFontId } : {}),
@@ -6803,7 +6813,9 @@ function resolveBoldMathFont(
   const profileFont = alphabet === "bm" ? null : fontProfile.resolveBoldMathFont?.({ family, style, baseAtPt });
   if (profileFont) return profileFont;
   let fontId: string | null = null;
-  if (family === "operators") {
+  if (fontProfile.computerModernSizes === "type1cm" && (family === "letters" || family === "symbols")) {
+    fontId = resolveType1cmBoldMathOpticalFont(family, fontProfile.resolveMathStyleAtPt(style, baseAtPt));
+  } else if (family === "operators") {
     fontId = style === "script" ? "cmbx7" : style === "scriptscript" ? "cmbx5" : "cmbx10";
   } else if (family === "letters") {
     fontId = style === "script" ? "cmmib7" : style === "scriptscript" ? "cmmib5" : "cmmib10";
@@ -6838,7 +6850,7 @@ function resolveMathAccent(
   if (resolved.family === "operators" && alphabet && alphabet !== "boldsymbol" && alphabet !== "bm") {
     const atPt = fontProfile.resolveMathStyleAtPt(style, baseAtPt);
     const fontId = alphabet === "mathcal"
-      ? resolveComputerModernMathOpticalFont("symbols", atPt, false)
+      ? resolveComputerModernMathOpticalFont("symbols", atPt, false, fontProfile.computerModernSizes)
       : defaultLuaLatexMathAlphabetFontId(alphabet, style, "A");
     font = fontProfile.resolveMathAlphabetFont?.({ alphabet, style, baseAtPt, text: "A" }) ??
       fontProfile.metricProvider.resolveFont({ fontId, atPt });
@@ -6897,6 +6909,21 @@ function defaultLuaLatexMathAlphabetGlyph(
     fontId: defaultLuaLatexMathAlphabetFontId(alphabet, style, text),
     code: text.charCodeAt(0),
   };
+}
+
+/**
+ * type1cm's ranges for the alphabet fonts whose every design the metric
+ * tables carry. cmbx, cmti and cmtt keep their style-keyed designs (cmbx6/8/9/12,
+ * cmti8/9/12 and cmtt9/12 are not in the tables).
+ */
+function type1cmAlphabetFontId(fontId: string, atPt: TexLength): string {
+  const prefix = /^(cmr|cmss|cmmib|cmbsy|msam|msbm|eufm|eufb)\d+$/u.exec(fontId)?.[1];
+  if (prefix === "cmr") return resolveComputerModernMathOpticalFont("operators", atPt, false, "type1cm");
+  if (prefix === "cmss") return resolveType1cmSansMathOpticalFont(atPt);
+  if (prefix === "cmmib") return resolveType1cmBoldMathOpticalFont("letters", atPt);
+  if (prefix === "cmbsy") return resolveType1cmBoldMathOpticalFont("symbols", atPt);
+  if (prefix === undefined) return fontId;
+  return `${prefix}${atPt < 7 ? 5 : atPt < 10 ? 7 : 10}`;
 }
 
 function defaultLuaLatexMathAlphabetFontId(

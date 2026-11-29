@@ -103,6 +103,14 @@ export interface TexMathLayoutParameters {
   readonly alignedJot: TexLength;
 }
 
+/**
+ * The NFSS shape declarations that select Computer Modern designs: LaTeX's
+ * own `.fd` files (discrete sizes), or `type1cm.sty`, which redeclares the
+ * CM shapes with size ranges that round down to a design size and scale it
+ * (beamerposter loads it).
+ */
+export type TexComputerModernSizeDeclarations = "latex" | "type1cm";
+
 export interface TexMathFontProfile {
   /** amsfonts replaces wide accents above a text-font width threshold. */
   readonly amsWideAccents?: boolean;
@@ -110,6 +118,8 @@ export interface TexMathFontProfile {
   readonly arrayAxisStyle?: "ambient" | "text";
   /** Locally inherited LaTeX arraystretch; cases resets it to 1.2. */
   readonly arrayStretch?: number;
+  /** Absent: LaTeX's `.fd` files. */
+  readonly computerModernSizes?: TexComputerModernSizeDeclarations;
   readonly id: string;
   readonly label: string;
   readonly engine: "lualatex";
@@ -234,8 +244,11 @@ function createComputerModernMathFontProfile(options: {
   readonly resolveMathFontId: (family: TexMathFontFamily, style: TexMathStyle) => DefaultComputerModernMathFont;
   readonly amsFontSelection?: boolean;
   readonly amsWideAccents?: boolean;
+  readonly computerModernSizes?: TexComputerModernSizeDeclarations;
 }): TexMathFontProfile {
+  const sizes = options.computerModernSizes ?? "latex";
   return {
+    ...(sizes === "type1cm" ? { computerModernSizes: sizes } : {}),
     id: options.id,
     label: options.label,
     engine: "lualatex",
@@ -262,12 +275,14 @@ function createComputerModernMathFontProfile(options: {
         options.resolveMathFontId(family, style),
         style,
         baseAtPt,
-        luaLatexMathStyleAtPt
+        luaLatexMathStyleAtPt,
+        sizes
       );
       const fontId = resolveComputerModernMathOpticalFont(
         family,
         atPt,
-        options.amsFontSelection ?? false
+        options.amsFontSelection ?? false,
+        sizes
       );
       return computerModernTexMetricProvider.resolveFont({ fontId, atPt });
     },
@@ -294,14 +309,36 @@ export const luaLatexAmsMathFontProfile: TexMathFontProfile = createComputerMode
 
 export const defaultTexMathFontProfile = luaLatexDefaultMathFontProfile;
 
+export const luaLatexType1cmMathFontProfile: TexMathFontProfile = createComputerModernMathFontProfile({
+  id: "lualatex-default-math-type1cm",
+  label: "LuaLaTeX Default Computer Modern Math (type1cm)",
+  preamble: [String.raw`\usepackage{type1cm}`],
+  manifest: defaultManifest,
+  resolveMathFontId: luaLatexDefaultMathFontId,
+  computerModernSizes: "type1cm",
+});
+
+export const luaLatexAmsType1cmMathFontProfile: TexMathFontProfile = createComputerModernMathFontProfile({
+  id: "lualatex-ams-math-type1cm",
+  label: "LuaLaTeX AMS Computer Modern Math (type1cm)",
+  preamble: [String.raw`\usepackage{amsmath,amssymb}`, String.raw`\usepackage{type1cm}`],
+  manifest: amsMathManifest,
+  resolveMathFontId: luaLatexAmsMathFontId,
+  amsFontSelection: true,
+  amsWideAccents: true,
+  computerModernSizes: "type1cm",
+});
+
 function mathFontAtPt(
   family: TexMathFontFamily,
   fontId: DefaultComputerModernMathFont,
   style: TexMathStyle,
   baseAtPt: TexLength,
-  resolveMathStyleAtPt: TexMathFontProfile["resolveMathStyleAtPt"]
+  resolveMathStyleAtPt: TexMathFontProfile["resolveMathStyleAtPt"],
+  sizes: TexComputerModernSizeDeclarations
 ): TexLength {
-  if (family === "extension" && fontId === "cmex10") {
+  // type1cm declares `<->cmex10`, scaled to each style's size.
+  if (family === "extension" && fontId === "cmex10" && sizes !== "type1cm") {
     return texLength(baseAtPt);
   }
   return resolveMathStyleAtPt(style, baseAtPt);
@@ -318,8 +355,10 @@ function mathFontAtPt(
 export function resolveComputerModernMathOpticalFont(
   family: TexMathFontFamily,
   atPt: TexLength,
-  amsFontSelection: boolean
+  amsFontSelection: boolean,
+  sizes: TexComputerModernSizeDeclarations = "latex"
 ): DefaultComputerModernMathFont {
+  if (sizes === "type1cm") return type1cmMathOpticalFont(family, atPt);
   if (family === "operators") {
     if (atPt < 5.5) return "cmr5";
     if (atPt < 6.5) return "cmr6";
@@ -362,6 +401,61 @@ export function resolveComputerModernMathOpticalFont(
   if (atPt < 6) return "msbm5";
   if (atPt < 8) return "msbm7";
   return "msbm10";
+}
+
+/**
+ * `type1cm.sty` (v0.04): `<a-b>` covers a <= size < b, and the design is
+ * scaled to the requested size. It declares OMX/cmex as `<->cmex10` and
+ * replaces amsfonts' cmex7-9 ranges, which beamer loads first.
+ */
+function type1cmMathOpticalFont(
+  family: TexMathFontFamily,
+  atPt: TexLength
+): DefaultComputerModernMathFont {
+  if (family === "operators") {
+    if (atPt < 6) return "cmr5";
+    if (atPt < 7) return "cmr6";
+    if (atPt < 8) return "cmr7";
+    if (atPt < 9) return "cmr8";
+    if (atPt < 10) return "cmr9";
+    if (atPt < 12) return "cmr10";
+    if (atPt < 17) return "cmr12";
+    return "cmr17";
+  }
+  if (family === "letters") {
+    if (atPt < 6) return "cmmi5";
+    if (atPt < 7) return "cmmi6";
+    if (atPt < 8) return "cmmi7";
+    if (atPt < 9) return "cmmi8";
+    if (atPt < 10) return "cmmi9";
+    if (atPt < 12) return "cmmi10";
+    return "cmmi12";
+  }
+  if (family === "symbols") {
+    if (atPt < 6) return "cmsy5";
+    if (atPt < 7) return "cmsy6";
+    if (atPt < 8) return "cmsy7";
+    if (atPt < 9) return "cmsy8";
+    if (atPt < 10) return "cmsy9";
+    return "cmsy10";
+  }
+  if (family === "extension") return "cmex10";
+  if (family === "amsSymbolsA") return atPt < 7 ? "msam5" : atPt < 10 ? "msam7" : "msam10";
+  return atPt < 7 ? "msbm5" : atPt < 10 ? "msbm7" : "msbm10";
+}
+
+/** type1cm's OML/cmm/b/it and OMS/cmsy/b/n: `<-7>` 5, `<7-10>` 7, `<10->` 10. */
+export function resolveType1cmBoldMathOpticalFont(
+  family: "letters" | "symbols",
+  atPt: TexLength
+): "cmmib5" | "cmmib7" | "cmmib10" | "cmbsy5" | "cmbsy7" | "cmbsy10" {
+  const design = atPt < 7 ? 5 : atPt < 10 ? 7 : 10;
+  return family === "letters" ? `cmmib${design}` : `cmbsy${design}`;
+}
+
+/** type1cm's OT1/cmss/m/n, which replaces beamerbasefont.sty's discrete sizes. */
+export function resolveType1cmSansMathOpticalFont(atPt: TexLength): "cmss8" | "cmss9" | "cmss10" | "cmss12" | "cmss17" {
+  return atPt < 9 ? "cmss8" : atPt < 10 ? "cmss9" : atPt < 12 ? "cmss10" : atPt < 17 ? "cmss12" : "cmss17";
 }
 
 const latexDeclaredMathSizes = [
