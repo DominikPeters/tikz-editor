@@ -525,6 +525,12 @@ export const APP_MENU_DEFINITION = [
         label: "Zoom Out",
         accelerator: "CmdOrCtrl+-"
       },
+      {
+        kind: "command",
+        commandId: APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN,
+        label: "Zoom to Column",
+        accelerator: "Alt+CmdOrCtrl+0"
+      },
       { kind: "separator" },
       {
         kind: "command",

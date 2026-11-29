@@ -49,6 +49,7 @@ import {
   type BeamerFrameLayout,
   type PreparedBeamerDocument
 } from "@tikz-editor/core/beamer/index";
+import type { BeamerPosterSettings } from "@tikz-editor/core/beamer/poster";
 import { createTexNodeTextEngine } from "@tikz-editor/core/text/tex-node-text-engine";
 import { sameSyntaxTree } from "@tikz-editor/core/text/tex/syntax-index";
 import type { Diagnostic } from "@tikz-editor/core/diagnostics/types";
@@ -157,6 +158,8 @@ export type DeckSnapshot = {
   frames: DeckFrameSummary[];
   /** The scanned deck this render used, which the slides panel shares. */
   document: BeamerDocumentModel;
+  /** beamerposter's settings as the render resolved them; null for a deck. */
+  poster?: BeamerPosterSettings | null;
   activeFrame: DeckActiveFrame | null;
   diagnostics: Diagnostic[];
   /**
@@ -673,7 +676,7 @@ function deckSnapshot(session: DeckComputeSession, frame: DeckActiveFrame, revis
   return { ...makeEmptySnapshot(session.source), revision, activeRootId: frame.frameId,
     graphicsPreviewBundleKey: session.graphicsContext.previewBundle.cacheKey,
     graphicsPreviewBundle: session.graphicsContext.previewBundle,
-    deck: { cacheEpoch: session.epoch, frames: session.frames, document: session.prepared.document,
+    deck: { cacheEpoch: session.epoch, frames: session.frames, document: session.prepared.document, poster: session.prepared.poster,
       activeFrame: frame, diagnostics: session.prepared.document.diagnostics, exactParse: session.parseExact } };
 }
 
@@ -988,6 +991,7 @@ async function computeDeckSnapshot(
       cacheEpoch: session.epoch,
       frames: session.frames,
       document: session.prepared.document,
+      poster: session.prepared.poster,
       activeFrame,
       diagnostics: session.prepared.document.diagnostics,
       exactParse: session.parseExact

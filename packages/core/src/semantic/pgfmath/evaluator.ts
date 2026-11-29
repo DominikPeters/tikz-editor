@@ -41,7 +41,7 @@
  * Parsing is cached per source text; `compilePgfMathExpression` exposes the
  * compiled closure for repeated evaluation with variable bindings.
  */
-import { getCurrentPgfMathRuntime, type PgfMathScope, type PgfMathTrigFormat } from "./runtime.js";
+import { getCurrentPgfMathRuntime, substitutePgfMathRegisters, type PgfMathScope, type PgfMathTrigFormat } from "./runtime.js";
 import type { PgfRandom } from "./rng.js";
 import { PT_PER_CM } from "../../coords/source.js";
 import {
@@ -227,7 +227,7 @@ export type PgfMathCompileResult = { ok: true; fn: CompiledPgfMathExpression } |
 export function compilePgfMathExpression(source: string, env: PgfMathCompileEnvironment = {}): PgfMathCompileResult {
   const variables = [...(env.variables ?? [])];
   const expanded = env.macros ? expandMacrosAsText(source, env.macros, new Set(variables)) : source;
-  const normalized = normalizeQuantityInput(expanded);
+  const normalized = normalizeQuantityInput(substitutePgfMathRegisters(expanded));
   const float = env.mode === "float";
   const compiled = compileCached(normalized, {
     float,
@@ -410,11 +410,11 @@ function evaluateValue(input: string, options: EvaluatePgfMathOptions): ValueRes
       return { ok: true, value, units: false, float };
     }
   }
-  const normalizedInput = normalizeQuantityInput(input);
+  const runtime = getCurrentPgfMathRuntime();
+  const normalizedInput = normalizeQuantityInput(substitutePgfMathRegisters(input, runtime?.registers));
   if (normalizedInput.length === 0) {
     return { ok: false, code: "empty", message: "Expression is empty." };
   }
-  const runtime = getCurrentPgfMathRuntime();
   const scope: PgfMathScope | null =
     options.functions !== undefined && options.trigFormat !== undefined ? null : (runtime?.scope?.() ?? null);
   const compiled = compileCached(normalizedInput, {

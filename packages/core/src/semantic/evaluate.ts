@@ -351,7 +351,8 @@ export function createSemanticEvaluationRun(
       rootOptionLayers.flatMap((layer) => layer.rawOptions),
       figureSourceRef
     );
-    const rootDelta = resolveContextDelta(
+    // The picture's options read pgfmath too (`x=\linewidth`).
+    const rootDelta = withStatementPgfMath(context, diagnostics, figure.options?.span ?? figure.span, () => resolveContextDelta(
       parent.style,
       parent.transform,
       rootOptionLayers,
@@ -360,7 +361,7 @@ export function createSemanticEvaluationRun(
       parent.styleChain,
       (raw) => resolveContextColorAliasValue(context, raw),
       parent.axisBasis
-    );
+    ));
     if (containsCmOption(rootDelta.expandedOptionLists)) {
       markFeature(featureUsage, "transform_cm", "supported");
     }
@@ -2179,6 +2180,24 @@ function applyPgfMathStatement(
   });
 }
 
+const DOCUMENT_LENGTH_REGISTERS = new WeakMap<NonNullable<SemanticContext["documentLengths"]>, Readonly<Record<string, number>>>();
+
+/**
+ * The host's document lengths as dimension registers. \linewidth and
+ * \columnwidth follow \textwidth unless the host gave them.
+ */
+function documentLengthRegisters(lengths: NonNullable<SemanticContext["documentLengths"]>): Readonly<Record<string, number>> {
+  let registers = DOCUMENT_LENGTH_REGISTERS.get(lengths);
+  if (!registers) {
+    registers = Object.fromEntries(Object.entries(lengths).filter(([, value]) => typeof value === "number"));
+    if (lengths.textwidth !== undefined) {
+      registers = { linewidth: lengths.textwidth, columnwidth: lengths.textwidth, ...registers };
+    }
+    DOCUMENT_LENGTH_REGISTERS.set(lengths, registers);
+  }
+  return registers;
+}
+
 /** The pgfmath runtime of a picture: its RNG, the current frame's pgfmath scope, text measuring. */
 function pgfMathRuntimeFor(context: SemanticContext, onWarning?: PgfMathRuntime["onWarning"]): PgfMathRuntime {
   const measureText = pgfMathTextMeasurer(context);
@@ -2186,6 +2205,7 @@ function pgfMathRuntimeFor(context: SemanticContext, onWarning?: PgfMathRuntime[
     rng: context.mathRandom,
     scope: () => readPgfMathScope(currentFrame(context).macroBindings),
     ...(measureText ? { measureText } : {}),
+    ...(context.documentLengths ? { registers: documentLengthRegisters(context.documentLengths) } : {}),
     ...(onWarning ? { onWarning } : {})
   };
 }

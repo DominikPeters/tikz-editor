@@ -232,12 +232,15 @@ export function saveWorkspace(state: {
 
 // ── Dock layout persistence ───────────────────────────────────────────────────
 
-function dockLayoutKey(kind: DocumentKind): string {
+/** A one-frame beamerposter document keeps an arrangement of its own. */
+type DockLayoutKind = DocumentKind | "poster";
+
+function dockLayoutKey(kind: DockLayoutKind): string {
   // Preserve existing diagram layouts without migrating or overwriting them.
-  return kind === "tikz" ? DOCK_LAYOUT_STORAGE_KEY : `${DOCK_LAYOUT_STORAGE_KEY}:beamer`;
+  return kind === "tikz" ? DOCK_LAYOUT_STORAGE_KEY : `${DOCK_LAYOUT_STORAGE_KEY}:${kind}`;
 }
 
-export function loadDockLayout(kind: DocumentKind = "tikz"): IJsonModel | null {
+export function loadDockLayout(kind: DockLayoutKind = "tikz"): IJsonModel | null {
   try {
     const raw = getActiveEditorPlatform().persistence.load(dockLayoutKey(kind));
     if (!raw) return null;
@@ -249,7 +252,7 @@ export function loadDockLayout(kind: DocumentKind = "tikz"): IJsonModel | null {
   }
 }
 
-export function saveDockLayout(json: IJsonModel, kind: DocumentKind = "tikz"): void {
+export function saveDockLayout(json: IJsonModel, kind: DockLayoutKind = "tikz"): void {
   try {
     getActiveEditorPlatform().persistence.save(dockLayoutKey(kind), JSON.stringify(json));
   } catch (error) {

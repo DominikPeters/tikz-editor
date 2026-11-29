@@ -90,6 +90,8 @@ function initialUiState(canvasViewPreferences: CanvasViewPreferences): Workspace
     zoomRequestDirection: null,
     zoomScaleRequestToken: 0,
     zoomScaleRequestValue: null,
+    zoomRectRequestToken: 0,
+    zoomRectRequestValue: null,
     canvasStatusHint: null,
     showSourcePanel: true,
     showInspectorPanel: true,
@@ -1656,6 +1658,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         zoomScaleRequestValue: action.scale
       };
       break;
+
+    case "REQUEST_ZOOM_TO_RECT": {
+      const { x, y, width, height } = action.rect;
+      if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height < 0) return state;
+      ui = { ...ui, zoomRectRequestToken: ui.zoomRectRequestToken + 1, zoomRectRequestValue: action.rect };
+      break;
+    }
 
     case "SET_CANVAS_STATUS_HINT":
       if (ui.canvasStatusHint === action.hint) return state;

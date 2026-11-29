@@ -1368,6 +1368,7 @@ function texIncludeGraphicsBox(params: {
         filename: params.filename,
         width: size.width,
         height: size.height,
+        ...(program.paintHeight !== undefined && !cropRect ? { paintHeight: program.paintHeight } : {}),
         naturalWidth: assetNatural.width,
         naturalHeight: assetNatural.height,
         cropRect,
@@ -1500,7 +1501,7 @@ function texIncludeGraphicsProgram(
   options: SimpleTexGraphicsOptions,
   natural: { readonly width: TexLength; readonly height: TexLength },
   dimensionContext?: TexDimensionContext
-): { readonly inner: { readonly width: TexLength; readonly height: TexLength }; readonly transforms: readonly GraphicxTransformSpec[] } {
+): { readonly inner: { readonly width: TexLength; readonly height: TexLength }; readonly transforms: readonly GraphicxTransformSpec[]; readonly paintHeight?: number } {
   const keys: readonly SimpleTexGraphicsSizeKey[] = options.sizeKeys ?? [
     ...(options.scale !== undefined ? [{ key: "scale" as const, value: options.scale }] : []),
     ...(options.width ? [{ key: "width" as const, value: options.width }] : []),
@@ -1516,6 +1517,7 @@ function texIncludeGraphicsProgram(
   const totalHeight = keys.some((entry) => entry.key === "totalheight");
   const rotationOptions = options.origin !== undefined ? parseOptionListRaw(`[origin=${options.origin}]`) : undefined;
   let requested = (): { width: TexLength; height: TexLength } => natural;
+  let paintHeight: number | undefined;
   let transformed = false;
   let width: number | null = null;
   let height: number | null = null;
@@ -1537,6 +1539,11 @@ function texIncludeGraphicsProgram(
       requested = () => ({ width: texLength(w), height: graphicxFactorProduct(natural.height, graphicxScaleRatio(w, natural.width)) });
     } else if (h !== null) {
       requested = () => ({ width: graphicxFactorProduct(natural.width, graphicxScaleRatio(h, natural.height)), height: texLength(h) });
+      // luatex.def scales the image by \Gscale@div's factor on both axes, so
+      // it paints natural height times that factor, from the baseline up,
+      // not the requested height (PDF cm of a height=2.5cm PNG, LuaLaTeX,
+      // artifacts/poster-fixes/offsets/img).
+      paintHeight = natural.height * graphicxScaleRatio(h, natural.height);
     }
   };
   for (const entry of keys) {
@@ -1557,7 +1564,7 @@ function texIncludeGraphicsProgram(
     }
   }
   setSize();
-  return { inner: requested(), transforms };
+  return { inner: requested(), transforms, ...(paintHeight !== undefined ? { paintHeight } : {}) };
 }
 
 type TexIncludeGraphicsCropRect = {
@@ -1620,6 +1627,8 @@ function renderTexIncludeGraphicsImageSvgBody(params: {
   readonly filename: string;
   readonly width: TexLength;
   readonly height: TexLength;
+  /** The painted height when it differs from the box's (uncropped images). */
+  readonly paintHeight?: number;
   readonly naturalWidth: TexLength;
   readonly naturalHeight: TexLength;
   readonly cropRect: TexIncludeGraphicsCropRect | null;
@@ -1628,7 +1637,7 @@ function renderTexIncludeGraphicsImageSvgBody(params: {
   readonly dataBase64: string;
 }): string {
   const width = params.width * TEX_SVG_UNIT_SCALE;
-  const height = params.height * TEX_SVG_UNIT_SCALE;
+  const height = (params.cropRect ? params.height : params.paintHeight ?? params.height) * TEX_SVG_UNIT_SCALE;
   const href = `data:${escapeTexSvgAttribute(params.mimeType)};base64,${escapeTexSvgAttribute(params.dataBase64)}`;
   if (params.cropRect) {
     const naturalWidth = params.naturalWidth * TEX_SVG_UNIT_SCALE;

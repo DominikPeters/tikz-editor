@@ -170,6 +170,7 @@ import type { ClientPoint,SvgBounds,ViewportPoint,WorldPoint } from "../coords/t
 import { getDockLayoutHandle } from "../DockLayout";
 import { useEditorCommandRuntime,type CommandOrigin } from "../editor-command-runtime";
 import { isMacLikePlatform } from "../key-labels";
+import { useSinglePagePoster } from "../../presentation/poster-mode";
 import {
 formatEquationText,
 type EquationNodeTarget
@@ -458,6 +459,8 @@ export const CanvasPanel = memo(function CanvasPanel({
     zoomRequestDirection,
     zoomScaleRequestToken,
     zoomScaleRequestValue,
+    zoomRectRequestToken,
+    zoomRectRequestValue,
     showGrid,
     showTransparencyGrid,
     snapModes,
@@ -501,6 +504,8 @@ export const CanvasPanel = memo(function CanvasPanel({
     zoomRequestDirection: s.zoomRequestDirection,
     zoomScaleRequestToken: s.zoomScaleRequestToken,
     zoomScaleRequestValue: s.zoomScaleRequestValue,
+    zoomRectRequestToken: s.zoomRectRequestToken,
+    zoomRectRequestValue: s.zoomRectRequestValue,
     showGrid: s.showGrid,
     showTransparencyGrid: s.showTransparencyGrid,
     snapModes: s.snapModes,
@@ -782,6 +787,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     const ref = activeRootId ? parseDocumentRootId(activeRootId) : null;
     return ref?.kind === "beamer-frame-tikz" ? ref : null;
   }, [activeRootId]);
+  const poster = useSinglePagePoster();
   const isNestedFigureMode =
     nestedFigureRef != null && documentKind === "beamer" && snapshot.deck == null;
   /** A drawing layer, edited in place over its slide (`frame:i:overlay:j`). */
@@ -2062,6 +2068,8 @@ export const CanvasPanel = memo(function CanvasPanel({
     zoomRequestDirection,
     zoomScaleRequestToken,
     zoomScaleRequestValue,
+    zoomRectRequestToken,
+    zoomRectRequestValue,
     activeCanvasDragKind,
     activeSourceScrubSourceId,
     textEditActive: canvasTextEditActive,
@@ -2696,12 +2704,12 @@ export const CanvasPanel = memo(function CanvasPanel({
     () =>
       isNestedFigureMode
         ? {
-            slideLabel: `Slide ${nestedFigureRef.frameIndex + 1}`,
+            slideLabel: poster ? "Poster" : `Slide ${nestedFigureRef.frameIndex + 1}`,
             figureLabel: nestedFigureRef.layer ? "Drawing" : `Figure ${nestedFigureRef.index + 1}`,
             onExit: exitNestedFigure
           }
         : null,
-    [exitNestedFigure, isNestedFigureMode, nestedFigureRef]
+    [exitNestedFigure, isNestedFigureMode, nestedFigureRef, poster]
   );
 
   /**

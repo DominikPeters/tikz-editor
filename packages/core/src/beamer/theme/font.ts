@@ -4,6 +4,7 @@ import {
   luaLatexAmsType1cmMathFontProfile,
   luaLatexDefaultTextFontProfile,
   resolveType1cmSansMathOpticalFont,
+  nearestNfssSize,
   texLength,
   type SimpleTexFontState,
   type TexMathFontProfile,
@@ -127,6 +128,9 @@ export function createBeamerTexTextFontProfile(
  * family. It deliberately leaves Greek letters, symbols, large operators,
  * and AMS symbols in their ordinary Computer Modern math families.
  */
+/** beamerbasefont.sty's OT1/cmss/m/n sizes. */
+const BEAMER_CMSS_SIZES: readonly number[] = [3, 4, 5, 6, 7, 8, 9, 10, 10.95, 12, 14.4, 17.28, 20.74, 24.88, 29.86, 35.83, 42.99, 51.59];
+
 export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
@@ -185,12 +189,14 @@ export function createBeamerTexMathFontProfile(
       }
       if (request.family === "operators") {
         if (role.mathFamily === "serif") return base.resolveMathFont(request);
+        // beamerbasefont.sty installs these NFSS sizes for cmss, and NFSS loads
+        // the nearest one (11.8pt is cmss12 at 12pt); type1cm, loaded later,
+        // replaces them with its scaled ranges.
+        const loadedAtPt = type1cm ? atPt : nearestNfssSize(atPt, BEAMER_CMSS_SIZES);
         return computerModernTexMetricProvider.resolveFont({
-          // beamerbasefont.sty installs these NFSS optical sizes for cmss;
-          // type1cm, loaded later, replaces them with its ranges.
-          fontId: type1cm ? resolveType1cmSansMathOpticalFont(atPt) : atPt <= 8 ? "cmss8" : atPt <= 9 ? "cmss9" :
-            atPt < 12 ? "cmss10" : atPt < 17.28 ? "cmss12" : "cmss17",
-          atPt,
+          fontId: type1cm ? resolveType1cmSansMathOpticalFont(atPt) : loadedAtPt <= 8 ? "cmss8" : loadedAtPt <= 9 ? "cmss9" :
+            loadedAtPt < 12 ? "cmss10" : loadedAtPt < 17.28 ? "cmss12" : "cmss17",
+          atPt: loadedAtPt,
         });
       }
       return base.resolveMathFont(request);

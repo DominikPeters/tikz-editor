@@ -10,9 +10,16 @@ function trim(items: AppMenuItem[]): AppMenuItem[] {
   while (result.at(-1)?.kind === "separator") result.pop();
   return result;
 }
-/** Document commands follow the tab; drawing tools follow its active editing surface. */
-export function appMenuForDocument(definition: AppMenuDefinition, context: { kind: DocumentKind; nestedDrawing: boolean; presenting: boolean; focus?: "editor" | "audience" | "presenter" }): AppMenuDefinition {
+const SLIDE_PANEL_COMMANDS: readonly AppMenuCommandId[] = [IDS.TOGGLE_FIGURES_PANEL, IDS.TOGGLE_BUILDS_PANEL, IDS.TOGGLE_NOTES_PANEL];
+
+/**
+ * Document commands follow the tab; drawing tools follow its active editing
+ * surface. A one-frame beamerposter document (`poster`) has no slide strip,
+ * overlays or notes.
+ */
+export function appMenuForDocument(definition: AppMenuDefinition, context: { kind: DocumentKind; nestedDrawing: boolean; presenting: boolean; focus?: "editor" | "audience" | "presenter"; poster?: boolean }): AppMenuDefinition {
   const deck = context.kind === "beamer", drawing = !deck || context.nestedDrawing;
+  const poster = deck && context.poster === true;
   return definition.flatMap(section => {
     if (section.id === "present" && !deck && !context.presenting) return [];
     if (section.id === "path" && !drawing) return [];
@@ -26,9 +33,13 @@ export function appMenuForDocument(definition: AppMenuDefinition, context: { kin
         if (launch ? !deck || context.presenting : item.commandId !== IDS.PRESENT_OPTIONS && !context.presenting) return [];
       }
       if (!deck && (item.commandId === IDS.TOGGLE_BUILDS_PANEL || item.commandId === IDS.TOGGLE_NOTES_PANEL)) return [];
+      if (poster && SLIDE_PANEL_COMMANDS.includes(item.commandId)) return [];
+      if (poster && item.commandId === IDS.SHOW_COMPILED_SLIDE) return [{ ...item, label: item.label.replace("Slide", "Poster") }];
       // On a slide, Insert's drawing tools open the slide's drawing layer.
       if (!drawing && item.commandId === IDS.SHOW_COMPILED_PICTURE) return [];
       if (!deck && item.commandId === IDS.SHOW_COMPILED_SLIDE) return [];
+      if (item.commandId === IDS.ZOOM_TO_COLUMN && !deck) return [];
+      if (item.commandId === IDS.FIT_TO_CONTENT && poster) return [{ ...item, label: "Fit Page" }];
       if (item.commandId === IDS.TOGGLE_FIGURES_PANEL) return [{ ...item, label: deck ? "Slides" : "Figures" }];
       if (item.commandId === IDS.CLOSE_DOCUMENT && context.focus && context.focus !== "editor") return [{ ...item, label: "Close Window" }];
       if (item.commandId === IDS.FORMAT_TIKZ && deck) return [{ ...item, label: "Format Source Code" }];

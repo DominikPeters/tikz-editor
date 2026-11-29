@@ -58,9 +58,12 @@ describe("column divider resizing", () => {
     expect(Math.abs(resized.rightWidth - 12)).toBeLessThanOrEqual(POINTER_TOLERANCE_PT);
     expect(resized.leftWidth + resized.rightWidth).toBeCloseTo(divider.leftWidth + divider.rightWidth, 3);
   });
-  it("does not publish misleading handles for arbitrary expressions or hidden columns", async () => {
+  it("offers the source of an expression instead of a drag, and has no handles for hidden columns", async () => {
     const source = document(columns(["\\dimexpr\\textwidth/2\\relax", ".5\\textwidth"]));
-    expect(beamerColumnDividers(source, await render(source))).toEqual([]);
+    const [divider] = beamerColumnDividers(source, await render(source));
+    expect(divider?.sources).toEqual([]);
+    expect(divider?.computed && source.slice(divider.computed.from, divider.computed.to)).toBe("\\dimexpr\\textwidth/2\\relax");
+    expect(beamerColumnResizePatches(source, divider, 20)).toEqual([]);
     const hidden = document(String.raw`\only<2>{${columns([".5\\textwidth", ".5\\textwidth"])}}`);
     expect(beamerColumnDividers(hidden, await render(hidden))).toEqual([]);
     expect(beamerColumnDividers(hidden, await render(hidden, 2))).toHaveLength(1);

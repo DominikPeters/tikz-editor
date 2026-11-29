@@ -10,15 +10,16 @@ import type { BeamerStructuralEdit } from "./structural-edit.js";
 import type { BeamerDocumentModel, BeamerThemeKind, BeamerThemeUseModel } from "./types.js";
 import { isDeckPageEditAction, type DeckPageEditAction } from "./document-page-edits.js";
 import type { DeckColorEditAction } from "./document-color-edits.js";
+import { isDeckPosterEditAction, type DeckPosterEditAction } from "./document-poster-edits.js";
 
 export type DeckThemeEditAction =
   | { kind: "deckSetPresentationTheme"; name: string }
   | { kind: "deckSetThemeOption"; key: string; value: string | true | null }
   | { kind: "deckSetTheme"; themeKind: Exclude<BeamerThemeKind, "theme">; name: string | null };
-export type DeckDocumentEditAction = DeckThemeEditAction | DeckPageEditAction | DeckColorEditAction;
+export type DeckDocumentEditAction = DeckThemeEditAction | DeckPageEditAction | DeckColorEditAction | DeckPosterEditAction;
 
 export function isDeckDocumentEditAction(action: { kind: string }): action is DeckDocumentEditAction {
-  return action.kind === "deckSetColor" || action.kind === "deckSetPresentationTheme" || action.kind === "deckSetThemeOption" || action.kind === "deckSetTheme" || isDeckPageEditAction(action);
+  return action.kind === "deckSetColor" || action.kind === "deckSetPresentationTheme" || action.kind === "deckSetThemeOption" || action.kind === "deckSetTheme" || isDeckPageEditAction(action) || isDeckPosterEditAction(action);
 }
 
 export function themeOptionEditBlocker(document: BeamerDocumentModel): BeamerPreambleEditBlocker | null {

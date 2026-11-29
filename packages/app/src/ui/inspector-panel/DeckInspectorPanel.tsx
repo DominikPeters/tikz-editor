@@ -30,6 +30,7 @@ import { DeckField } from "./deck-fields";
 import { DeckDocumentSections, DeckScopeHeader, DeckSlideInfoSection } from "./DeckDocumentSections";
 import { useInspectorPreviewScrub } from "./useInspectorPreviewScrub";
 import css from "./InspectorPanel.module.css";
+import { useSinglePagePoster } from "../../presentation/poster-mode";
 import { replaceSelectedDeckGraphics } from "../deck-graphics-replacement";
 import { resetSelectedDeckGraphicsCrop } from "../deck-graphics-crop";
 import { deckCropMatches, startDeckCrop, stopDeckCrop, useDeckCropStore } from "../canvas-panel/deck-crop-store";
@@ -60,6 +61,7 @@ export function DeckInspectorPanel(): JSX.Element {
 
   const activeFrame = snapshot.deck?.activeFrame ?? null;
   const deckDocument = snapshot.deck?.document;
+  const poster = useSinglePagePoster();
   const activeRootId = useEditorStore(s => s.activeRootId);
   const activeStep = useEditorStore(s => requestedDeckStep(s.deckStepByRootKey, s.activeDocumentId, s.activeRootId));
   const fresh = activeFrame != null && snapshot.source === source && activeFrame.frameId === activeRootId &&
@@ -93,8 +95,8 @@ export function DeckInspectorPanel(): JSX.Element {
       return buildDeckObjectInspector(source, selectedNode, { layout: activeFrame.layout, ...(message === undefined ? {} : { message }) });
     }
     // The render's scan of the deck, rather than scanning it again here.
-    return buildDeckFrameInspector(source, activeFrame.frameId, deckDocument);
-  }, [activeFrame, deckDocument, fresh, selectedNode, source]);
+    return buildDeckFrameInspector(source, activeFrame.frameId, deckDocument, { poster });
+  }, [activeFrame, deckDocument, fresh, poster, selectedNode, source]);
 
   // Keep showing the last model while a re-render is in flight so the panel
   // does not flicker to empty between an edit and its reconciled snapshot.
@@ -386,19 +388,19 @@ export function DeckInspectorPanel(): JSX.Element {
       <SidePanel.Content className={css.content ?? ""}>
         {rendered ? <div className={css.deckScope}>
           <DeckScopeHeader
-            title={frameSummary ? `Slide ${frameSummary.frameIndex + 1}` : "Slide"}
+            title={poster ? "Poster" : frameSummary ? `Slide ${frameSummary.frameIndex + 1}` : "Slide"}
             detail={frameSummary?.title ?? null}
           />
           <SidePanel.Section>
             <SidePanel.SectionBody>{fieldList}</SidePanel.SectionBody>
           </SidePanel.Section>
           {slideContext ? (
-            <DeckSlideInfoSection context={slideContext} stepCount={frameSummary?.stepCount ?? 1} />
+            <DeckSlideInfoSection context={slideContext} stepCount={frameSummary?.stepCount ?? 1} poster={poster} />
           ) : null}
         </div> : null}
         {documentModel ? (
           <div className={css.deckScope} data-inspector-panel>
-            <DeckScopeHeader title="Presentation" />
+            <DeckScopeHeader title={poster ? "Document" : "Presentation"} />
             <DeckDocumentSections model={documentModel} onCommit={commit} onApplyTheme={applyTheme} onCommand={runCommand} />
           </div>
         ) : null}
@@ -415,6 +417,7 @@ function deckDocumentActionForWrite(write: DeckInspectorWrite, value: string | n
   if (write.kind === "setColor") return { kind: "deckSetColor", role: write.role, side: write.side, value: value === null ? null : String(value) };
   // An empty choice or a cleared field returns to the default.
   if (write.kind === "setClassOption") return { kind: "deckSetClassOption", key: write.key, value: value == null || value === "" ? null : String(value) };
+  if (write.kind === "setPosterPage") return { kind: "deckSetPosterPage", key: write.key, value: value == null || value === "" ? null : String(value) };
   if (write.kind === "setNavigationSymbols") return { kind: "deckSetNavigationSymbols", visible: value == null || value === "" ? null : value === "shown" };
   if (write.kind === "setMetadataShort") return { kind: "deckSetMetadataShort", field: write.field, value: value == null || value === "" ? null : String(value) };
   if (write.kind === "setTheme") return { kind: "deckSetTheme", themeKind: write.themeKind, name: typeof value === "string" && value.length > 0 ? value : null };
@@ -447,6 +450,7 @@ function deckActionForWrite(
       return objectId == null ? null : { kind: "deckSetListLabelTemplate", frameId, objectId, template: typeof value === "string" && value.length > 0 ? value : null };
     case "setColor":
     case "setClassOption":
+    case "setPosterPage":
     case "setNavigationSymbols":
     case "setMetadataShort":
     case "setTheme":

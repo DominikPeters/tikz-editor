@@ -52,7 +52,7 @@ Alpha plots it.\begin{figure}\begin{tikzpicture}\fill[blue] (0,0) rectangle (10.
 \end{document}`;
     const render = await prepareBeamerDocument(source).renderFrame();
     const trace = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider);
-    const picture = render.layout.embeddedTikz[0]!.bounds;
+    const picture = render.layout.embeddedTikz[0].bounds;
     expect(picture.width).toBeGreaterThan(200);
     // No sample on the picture; where the picture leaves no flat fill, none at all.
     const onPicture = blockPaintProbes(render, trace, { glyphs: trace.glyphs }).filter(probe =>

@@ -114,7 +114,7 @@ import type {
   BeamerTitlePageBodyNode,
 } from "./content-types.js";
 import { resolveBeamerPageGeometry } from "./geometry.js";
-import { beamerPosterMacroBindings, scanBeamerPoster } from "./poster.js";
+import { beamerPosterMacroBindings, scanBeamerPoster, type BeamerPosterSettings } from "./poster.js";
 import { withBeamerProjectFiles } from "./project-files.js";
 import { beamerVirtualRoot, beamerColumnMacros, beamerMainSyntaxForReparse, buildBeamerEffectivePreamble, beamerVirtualPictureRoots, buildBeamerVirtualSource, projectBeamerInputUses, rehomeBeamerVirtualSpans, registerBeamerVirtualSource, type BeamerVirtualSource } from "./input-files.js";
 import { projectBeamerLengthRegisters, scanBeamerLengthRegisters, type BeamerLengthRegisters } from "./lengths.js";
@@ -334,6 +334,7 @@ type BeamerRenderContext = {
   readonly references: BeamerReferenceIndex;
   readonly overlaysByFrameId: ReadonlyMap<string, BeamerOverlayModel>;
   readonly page: BeamerPageGeometry;
+  readonly poster: BeamerPosterSettings | null;
   readonly navigationModel: BeamerNavigationModel;
   readonly theoremOccurrences: ReadonlyMap<number, BeamerTheoremOccurrence>;
 };
@@ -377,7 +378,8 @@ function createBeamerRenderContext(
   const lengthDocument = modePreamble === preambleDocument ? preambleDocument : withBeamerProjectFiles(modePreamble, options.projectFiles);
   const scannedLengths = scanBeamerLengthRegisters(lengthDocument, { em: preambleFont.sizePt, ex: fontXHeightPt(preambleFont) }, lengthDocument === preambleDocument ? preambleSyntax : undefined);
   const lengths = effective ? { ...scannedLengths, diagnostics: scannedLengths.diagnostics.map(diagnostic => ({ ...diagnostic, span: effective.toDocument(diagnostic.span) })) } : scannedLengths;
-  const posterBindings = beamerPosterMacroBindings(scanBeamerPoster(preambleDocument, preambleSyntax));
+  const poster = scanBeamerPoster(preambleDocument, preambleSyntax);
+  const posterBindings = beamerPosterMacroBindings(poster);
   const pointMacroBindings = new Map<number, ReadonlyMap<string, MacroBinding>>();
   const bindingsAt = (offset: number): ReadonlyMap<string, MacroBinding> => {
     const cached = pointMacroBindings.get(offset);
@@ -415,6 +417,7 @@ function createBeamerRenderContext(
     })(),
     overlaysByFrameId,
     page: resolveBeamerPageGeometry(preambleDocument, theme),
+    poster,
     navigationModel: createBeamerNavigationModel(document),
     theoremOccurrences: resolveBeamerTheoremOccurrences(
       document,
@@ -431,6 +434,8 @@ function createBeamerRenderContext(
 export type PreparedBeamerDocument = {
   readonly document: BeamerDocumentModel;
   readonly theme: ResolvedBeamerTheme;
+  /** beamerposter's settings, wherever the preamble loads it; null for a deck. */
+  readonly poster: BeamerPosterSettings | null;
   /** Retained by the app compute session for incremental document parsing. */
   readonly syntax: TexSyntaxIndex;
   /** Overlay step count for one frame, without rendering it. */
@@ -547,6 +552,7 @@ export function prepareBeamerDocument(
   return {
     document: context.document,
     theme: context.theme,
+    poster: context.poster,
     syntax: context.syntax,
     frameStepCount: (frameIndex) => {
       return requireDefined(context.overlaysByFrameId.get(requireFrame(frameIndex).id), "Expected an internal render value").stepCount;
@@ -1192,6 +1198,11 @@ async function renderBeamerFrameStep(params: {
     items,
     embeddedTikz,
     modelBuilder,
+    // \textwidth and \linewidth where the picture's box is set, \textheight and the paper.
+    documentLengthsAt: (span) => ({ ...references.pictureLengths,
+      ...(beamerPictureLengths({ context, span, bodySpan: frame.bodySpan, textWidth: page.textArea.width,
+        paperWidth: page.page.width, emPt: theme.fonts["normal-text"].sizePt, listLeftMarginEmByDepth: theme.dimensions.listLeftMarginEmByDepth,
+        ...(references.lengthRegisters !== undefined ? { registers: references.lengthRegisters } : {}) }) ?? { textwidth: page.textArea.width }) }),
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}),
     ...(params.drawingLayer !== undefined ? { drawingLayer: params.drawingLayer } : {}),
     ...(params.work !== undefined ? { work: params.work } : {}),
@@ -2673,8 +2684,16 @@ async function prepareBlockWithTheme(params: {
     ? terminalBodyFlow?.kind === "paragraph" ? terminalBodyFlow.trailingListGlue.naturalPt
       : terminalBodyFlow?.kind === "block" ? terminalBodyFlow.block.plan.geometry.afterSkipPt : 0
     : 0;
+  // The default template's body is a vbox: it keeps the closing skip of a
+  // final list, and of a final center, figure or table (\endtrivlist's
+  // \addvspace\@topsepadd; LuaLaTeX, artifacts/poster-fixes/offsets/figure).
+  const bodySourceText = params.source.slice(params.node.bodySpan.from, params.node.bodySpan.to);
+  const bodyTrailingSkip = body && plan.style === "default"
+    ? trailingScopedBeamerListSkip(createIdentityMappedText(bodySourceText, params.node.bodySpan.from), params.references, theoremBodyFont, body)
+      + trailingBeamerTrivlistSkip(bodySourceText, beamerListLayoutProfile(themeWithBodyFont, params.references.crampedLists).trivlistTopsepPt ?? 9)
+    : 0;
   const bodyExtent = body ? (plan.style === "default"
-    ? paragraphMaterialExtent(body) + trailingScopedBeamerListSkip(createIdentityMappedText(params.source.slice(params.node.bodySpan.from, params.node.bodySpan.to), params.node.bodySpan.from), params.references, theoremBodyFont, body)
+    ? paragraphMaterialExtent(body) + bodyTrailingSkip
     : paragraphLineExtent(body)) : (bodyFlow?.extent ?? 0) - terminalBodySkip;
   const titleLine = title?.layout.report.lines[0];
   // The title template packs its paragraph into a vbox, whose reference is
@@ -2726,9 +2745,12 @@ async function prepareBlockWithTheme(params: {
       endingDepth: Math.max(0, contentBottom - referenceY),
     };
   }
+  // A default block's colour boxes paint their own extent: a coloured body
+  // below an uncoloured title does not move the title.
+  const bodyOnlyBackground = plan.style === "default" && geometry.flowBoxHeight === "title-ascent" && geometry.bodyExtraHeightPt > 0;
   const backgroundTop =
     geometry.beforeSkipPt +
-    Math.max(0, geometry.outerBleedPt - geometry.roundedTopInsetPt);
+    (bodyOnlyBackground && geometry.titleExtraHeightPt === 0 ? 0 : Math.max(0, geometry.outerBleedPt - geometry.roundedTopInsetPt));
   const titleBackgroundHeight =
     titleAscent +
     Math.max(titleDepth, geometry.titleDepthFloorPt) +
@@ -2739,8 +2761,11 @@ async function prepareBlockWithTheme(params: {
     geometry.transitionHeightPt;
   const titleBoxExtent =
     titleAscent + Math.max(titleDepth, geometry.titleDepthFloorPt);
+  // A leading columns environment is an \hbox on the body's vertical list:
+  // interline glue from the template's \vbox{} sets it like a first line.
   const firstBodyHeight = firstBody ? paragraphStartingMaterialHeight(firstBody)
-    : firstFlowItem?.kind === "block" ? firstFlowItem.block.flowBoxHeight : undefined;
+    : firstFlowItem?.kind === "block" ? firstFlowItem.block.flowBoxHeight
+    : firstFlowItem?.kind === "columns" ? firstFlowItem.box.height : undefined;
   const firstBodyBaselineSkip = firstBody ? paragraphStartingBaselineSkip(firstBody, theoremBodyFont.lineHeightPt)
     : firstFlowItem?.kind === "block" ? (firstFlowItem.block.theme ?? params.theme).fonts["normal-text"].lineHeightPt : theoremBodyFont.lineHeightPt;
   const bodyBaselineInset =
@@ -2784,7 +2809,8 @@ async function prepareBlockWithTheme(params: {
       message: "This beamercolorbox's options are not supported in this preview." });
     return null;
   }
-  const bodyBoxHeight = bodyBaselineInset + bodyExtent - bodyEndingDepth;
+  // A coloured body box ends with its colour separation (glue): depth zero.
+  const bodyBoxHeight = bodyOnlyBackground ? bodyBaselineInset + bodyExtent + geometry.bodyExtraHeightPt : bodyBaselineInset + bodyExtent - bodyEndingDepth;
   const titleBodyInterline = params.theme.fonts[plan.bodyFontRole].lineHeightPt - (geometry.titleExtraHeightPt > 0 ? 0 : titleDepth) - bodyBoxHeight;
   const titleBodyGap = plan.style === "default" && geometry.flowBoxHeight === "title-ascent"
     ? titleBodyInterline >= 0 ? titleBodyInterline : 1
@@ -2800,7 +2826,9 @@ async function prepareBlockWithTheme(params: {
     bodyBaselineInset +
     bodyExtent +
     geometry.bodyExtraHeightPt;
-  const backgroundBottom = bodyBackgroundTop + bodyBackgroundHeight;
+  // Without the title's \nointerlineskip join, interline glue separates the body box from the title.
+  const placedBodyBackgroundTop = bodyOnlyBackground ? bodyParagraphTop - bodyBaselineInset : bodyBackgroundTop;
+  const backgroundBottom = placedBodyBackgroundTop + bodyBackgroundHeight;
   const naturalHeight =
     bodyParagraphTop +
     bodyExtent +
@@ -2818,19 +2846,23 @@ async function prepareBlockWithTheme(params: {
     titleAscent,
     titleDepth,
     titleBackgroundHeight,
-    bodyBackgroundTop,
+    bodyBackgroundTop: placedBodyBackgroundTop,
     bodyParagraphTop,
     bodyBackgroundHeight,
     backgroundTop,
     backgroundBottom,
     naturalHeight,
+    // The block's first box is the title's colour box. With a background it
+    // closes with its colour separation (glue), so its depth is zero and its
+    // height the whole box (LuaLaTeX, artifacts/poster-fixes/offsets/case0/x1.tex).
     flowBoxHeight:
       geometry.flowBoxHeight === "title-ascent"
-        ? titleAscent + geometry.roundedTopInsetPt
+        ? geometry.titleExtraHeightPt > 0 ? titleBackgroundHeight : titleAscent + geometry.roundedTopInsetPt
         : naturalHeight,
     endingDepth:
+      // A body vbox that ends with a list's or trivlist's closing glue has no depth.
       geometry.flowEndingDepth === "body-last-line"
-        ? body ? paragraphLastLineDepth(body) : bodyEndingDepth
+        ? body ? bodyTrailingSkip > 0 ? 0 : paragraphLastLineDepth(body) : bodyEndingDepth
         : 0,
   };
 }
@@ -4173,6 +4205,7 @@ async function emitBeamerOverlayPictures(params: {
   modelBuilder: ReturnType<typeof createSvgModelBuilder>;
   graphicsResolver?: DocumentGraphicsResolver;
   drawingLayer?: string;
+  documentLengthsAt?: (span: Span) => NonNullable<BeamerEmbeddedTikzLayout["documentLengths"]>;
   work?: BeamerRenderWork;
 }): Promise<void> {
   const pictures = beamerOverlayPicturesIn(params.context, params.bodySpan);
@@ -4218,6 +4251,7 @@ async function emitBeamerOverlayPictures(params: {
         // without, `current page` takes the picture's origin for the page's corner.
         evaluate: {
           initialFont: beamerTikzFontCommand(params.font),
+          ...(params.documentLengthsAt ? { documentLengths: params.documentLengthsAt(picture.span) } : {}),
           ...(pictureStep.overlayVisibility ? { overlayVisibility: pictureStep.overlayVisibility } : {}),
           ...(picture.tikzLayer && { pictureOptions: BEAMER_TIKZ_LAYER_OPTIONS }),
           currentPage: picture.rememberPicture

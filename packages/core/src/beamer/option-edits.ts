@@ -11,9 +11,12 @@ export function rewriteBeamerOptions(
   source: string,
   argument: Pick<BeamerDelimitedSourceValue, "span" | "contentSpan">,
   keep: (entry: OptionEntry, index: number) => boolean,
-  replacement?: { index: number; text: TikzFragment },
-  append?: TikzFragment
+  replacement?: { index: number; text: TikzFragment } | readonly { index: number; text: TikzFragment }[],
+  append?: TikzFragment,
+  /** Between the last kept entry and `append`. */
+  separator: ", " | "," = ", "
 ): BeamerStructuralEdit[] {
+  const replacements = replacement === undefined ? [] : "index" in replacement ? [replacement] : replacement;
   const entries = parseOptionListRaw(`[${source.slice(argument.contentSpan.from, argument.contentSpan.to)}]`, argument.contentSpan.from - 1).entries;
   const comments = createBeamerSyntaxContext(source).syntax.comments.filter(comment =>
     comment.from >= argument.contentSpan.from && comment.to <= argument.contentSpan.to);
@@ -40,11 +43,12 @@ export function rewriteBeamerOptions(
     trivia({ from: cursor, to: entry.span.from }, index > 0 && kept[index - 1] === true && index <= last);
     if (kept[index]) {
       emitted = true;
-      parts.push(replacement?.index === index ? replacement.text : sourceSlice(source, entry.span));
-      if (replacement?.index === index) for (const comment of comments.filter(comment => entry.span.from <= comment.from && comment.to <= entry.span.to)) {
+      const replaced = replacements.find(candidate => candidate.index === index);
+      parts.push(replaced ? replaced.text : sourceSlice(source, entry.span));
+      if (replaced) for (const comment of comments.filter(comment => entry.span.from <= comment.from && comment.to <= entry.span.to)) {
         parts.push(sourceSlice(source, comment), layout(source.includes("\r\n") ? "\r\n" : "\n"));
       }
-      if (index === last && append !== undefined) parts.push(tikz`, ${append}`);
+      if (index === last && append !== undefined) parts.push(separator === "," ? tikz`,${append}` : tikz`, ${append}`);
     } else {
       // A comment inside a removed value still belongs to the user's source.
       for (const comment of comments.filter(comment => entry.span.from <= comment.from && comment.to <= entry.span.to)) {

@@ -1344,6 +1344,11 @@
 .deckColumnDivider[data-visible="true"] .deckDividerGrip,
 .deckColumnDivider:focus-visible .deckDividerGrip,
 .deckColumnDivider:focus-visible .deckDividerLine { opacity: 1; }
+/* A computed width: the divider opens its source instead of dragging. */
+.deckColumnDivider[data-computed="true"] { cursor: pointer; }
+.deckColumnDivider[data-gutter="true"] { cursor: ew-resize; }
+.deckColumnDivider[data-gutter="true"] .deckDividerLine { stroke-dasharray: 1 2; }
+.deckColumnDivider[data-computed="true"] .deckDividerLine { stroke-dasharray: 3 3; }
 .deckImageCorner { outline: none; touch-action: none; }
 .deckImageCorner:focus-visible .handle { stroke-width: 2px; vector-effect: non-scaling-stroke; }
 

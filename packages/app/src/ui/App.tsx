@@ -70,6 +70,7 @@ import { PresentationWindow, PresentationDisplayIdentifier } from "../presentati
 import { PresentationOptionsModal } from "../presentation/PresentationOptionsModal";
 import { presentationService } from "../presentation/service";
 import { bindPresentationFocus } from "../presentation/focus";
+import { useSinglePagePoster } from "../presentation/poster-mode";
 import presentationCss from "../presentation/PresentationControls.module.css";
 
 /** How long typing must pause before a deck with syntax errors is parsed afresh. */
@@ -352,9 +353,10 @@ function EditorApp() {
   const nestedDrawing = parseDocumentRootId(activeRootId ?? "")?.kind === "beamer-frame-tikz" || snapshot.overlayLayer != null;
   const presenting = !!presentation.snapshot;
   const menuFocus = platform.menu?.usesNativeMenuBar ? presentation.focus : "editor";
+  const poster = useSinglePagePoster();
   const menuDefinition = useMemo(() => appMenuForDocument(filterAppMenuDefinitionForTarget(APP_MENU_DEFINITION, menuTarget), {
-    kind: documentKind, nestedDrawing, presenting, focus: menuFocus
-  }), [menuTarget, documentKind, nestedDrawing, presenting, menuFocus]);
+    kind: documentKind, nestedDrawing, presenting, focus: menuFocus, poster
+  }), [menuTarget, documentKind, nestedDrawing, presenting, menuFocus, poster]);
   const [showOpenExampleModal, setShowOpenExampleModal] = useState(false);
   const [showOpenFromArxivModal, setShowOpenFromArxivModal] = useState(false);
   const [openFromArxivSession, setOpenFromArxivSession] = useState<ArxivPaperSession>({
@@ -1791,6 +1793,13 @@ function EditorApp() {
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && key === "0") {
         if (runtime.runCommand(APP_MENU_COMMAND_IDS.FIT_TO_CONTENT, "shortcut")) {
+          e.preventDefault();
+        }
+        return;
+      }
+      // Option+0 types º on a Mac keyboard: match the key's position.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.altKey && e.code === "Digit0") {
+        if (runtime.runCommand(APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN, "shortcut")) {
           e.preventDefault();
         }
         return;

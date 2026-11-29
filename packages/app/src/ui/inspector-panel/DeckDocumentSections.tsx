@@ -55,8 +55,11 @@ function revealDockPanel(id: "builds" | "notes"): void {
 export function DeckSlideInfoSection(props: {
   context: DeckSlideContext;
   stepCount: number;
-}): JSX.Element {
-  const { context, stepCount } = props;
+  /** A one-frame poster: no section, steps or notes, only what the preview leaves out. */
+  poster?: boolean;
+}): JSX.Element | null {
+  const { context, stepCount, poster } = props;
+  if (poster && context.issues.length === 0) return null;
   // Speaker notes have a panel in the desktop dock only.
   const notesPanel = getDockLayoutHandle() != null;
   return (
@@ -64,19 +67,21 @@ export function DeckSlideInfoSection(props: {
       <SidePanel.SectionHeader>Info</SidePanel.SectionHeader>
       <SidePanel.SectionBody>
         <div className={css.deckFields}>
-          <InfoRow label="Section" value={context.section ?? "None"} dim={context.section == null} />
-          {context.subsection != null ? <InfoRow label="Subsection" value={context.subsection} /> : null}
-          <InfoRow
-            label="Steps"
-            value={stepCount === 1 ? "1 step" : `${stepCount} steps`}
-            action={{ label: "Overlays", run: () => { revealDockPanel("builds"); } }}
-          />
-          <InfoRow
-            label="Notes"
-            value={context.noteCount === 0 ? "None" : context.noteCount === 1 ? "1 note" : `${context.noteCount} notes`}
-            dim={context.noteCount === 0}
-            action={notesPanel ? { label: "Notes", run: () => { revealDockPanel("notes"); } } : undefined}
-          />
+          {poster ? null : <>
+            <InfoRow label="Section" value={context.section ?? "None"} dim={context.section == null} />
+            {context.subsection != null ? <InfoRow label="Subsection" value={context.subsection} /> : null}
+            <InfoRow
+              label="Steps"
+              value={stepCount === 1 ? "1 step" : `${stepCount} steps`}
+              action={{ label: "Overlays", run: () => { revealDockPanel("builds"); } }}
+            />
+            <InfoRow
+              label="Notes"
+              value={context.noteCount === 0 ? "None" : context.noteCount === 1 ? "1 note" : `${context.noteCount} notes`}
+              dim={context.noteCount === 0}
+              action={notesPanel ? { label: "Notes", run: () => { revealDockPanel("notes"); } } : undefined}
+            />
+          </>}
           {context.issues.length > 0 ? (
             <ul className={css.deckIssues}>
               {context.issues.map((issue) => (

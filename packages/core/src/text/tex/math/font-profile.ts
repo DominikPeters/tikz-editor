@@ -278,13 +278,16 @@ function createComputerModernMathFontProfile(options: {
         luaLatexMathStyleAtPt,
         sizes
       );
+      // LaTeX's .fd files declare discrete sizes: NFSS loads the nearest one.
+      const loadedAtPt = sizes === "latex" && (family === "operators" || family === "letters" || family === "symbols")
+        ? nearestNfssSize(atPt, LATEX_COMPUTER_MODERN_SIZES) : atPt;
       const fontId = resolveComputerModernMathOpticalFont(
         family,
-        atPt,
+        loadedAtPt,
         options.amsFontSelection ?? false,
         sizes
       );
-      return computerModernTexMetricProvider.resolveFont({ fontId, atPt });
+      return computerModernTexMetricProvider.resolveFont({ fontId, atPt: loadedAtPt });
     },
   };
 }
@@ -387,9 +390,10 @@ export function resolveComputerModernMathOpticalFont(
     return "cmsy10";
   }
   if (family === "extension") {
+    // amsfonts.sty: <-7.5>cmex7 <7.5-8.5>cmex8 <8.5-9.5>cmex9 <9.5->cmex10.
     if (!amsFontSelection) return "cmex10";
-    if (atPt < 8) return "cmex7";
-    if (atPt < 9) return "cmex8";
+    if (atPt < 7.5) return "cmex7";
+    if (atPt < 8.5) return "cmex8";
     if (atPt < 9.5) return "cmex9";
     return "cmex10";
   }
@@ -456,6 +460,32 @@ export function resolveType1cmBoldMathOpticalFont(
 /** type1cm's OT1/cmss/m/n, which replaces beamerbasefont.sty's discrete sizes. */
 export function resolveType1cmSansMathOpticalFont(atPt: TexLength): "cmss8" | "cmss9" | "cmss10" | "cmss12" | "cmss17" {
   return atPt < 9 ? "cmss8" : atPt < 10 ? "cmss9" : atPt < 12 ? "cmss10" : atPt < 17 ? "cmss12" : "cmss17";
+}
+
+/** The sizes LaTeX's omlcmm.fd, omscmsy.fd and ot1cmr.fd declare. */
+export const LATEX_COMPUTER_MODERN_SIZES: readonly number[] = [5, 6, 7, 8, 9, 10, 10.95, 12, 14.4, 17.28, 20.74, 24.88];
+
+/**
+ * NFSS size substitution for a shape with discrete sizes: a requested size
+ * it does not declare loads the nearest declared one (a tie the smaller), so
+ * 11.8pt symbols are `cmsy10 at 12pt` and 16pt letters `cmmi12 at 17.28pt`
+ * (LuaLaTeX, artifacts/poster-fixes/offsets/cmsizes).
+ */
+export function nearestNfssSize(atPt: TexLength, sizes: readonly number[]): TexLength {
+  const requested = Math.round(atPt * 65536);
+  // Outside the declared sizes NFSS would also substitute the end one; the
+  // editor keeps scaling there, so that tiny and huge synthetic sizes stay
+  // proportional (beamerposter decks reach large sizes through type1cm).
+  const first = sizes[0]; const lastSize = sizes.at(-1);
+  if (first === undefined || lastSize === undefined || requested < Math.round(first * 65536) || requested > Math.round(lastSize * 65536)) return atPt;
+  let best = atPt;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const size of sizes) {
+    const distance = Math.abs(Math.round(size * 65536) - requested);
+    if (distance === 0) return atPt;
+    if (distance < bestDistance) { best = texLength(size); bestDistance = distance; }
+  }
+  return best;
 }
 
 const latexDeclaredMathSizes = [

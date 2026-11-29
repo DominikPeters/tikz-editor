@@ -101,6 +101,7 @@ export {
   luaLatexType1cmMathFontProfile,
   resolveType1cmBoldMathOpticalFont,
   resolveType1cmSansMathOpticalFont,
+  nearestNfssSize,
   type TexComputerModernSizeDeclarations,
   type TexMathFontFamily,
   type TexMathFontManifestEntry,

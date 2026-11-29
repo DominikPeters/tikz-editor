@@ -155,25 +155,86 @@ export function interpretBlockTemplate(input: InterpretedBlockInput): Interprete
 /**
  * A template's `\parskip` between the paragraphs of a body: each blank line
  * outside environments and groups becomes `\par\vspace{...}`, which the text
- * engine lays out (it does not read `\parskip` itself).
+ * engine lays out (it does not read `\parskip` itself). A list or trivlist
+ * environment (center, figure, itemize, ...) that text runs into, and text
+ * that follows one, start paragraphs as well: LaTeX's \@trivlist adds
+ * \parskip to \@topsep, and the paragraph after it takes its own (LuaLaTeX,
+ * artifacts/poster-fixes/offsets/case9).
  */
+const TRIVLIST_ENVIRONMENTS = new Set(["center", "flushleft", "flushright", "figure", "table", "itemize", "enumerate", "description",
+  "quote", "quotation", "verse", "trivlist", "list"]);
+/** Environments that start in vertical mode (`\par` first) without a trivlist. */
+const VERTICAL_ENVIRONMENTS = new Set(["columns", "block", "alertblock", "exampleblock", "beamercolorbox", "equation", "equation*", "align", "align*", "gather", "gather*", "multline", "multline*"]);
+/** Commands that do not start a paragraph. */
+const NON_PARAGRAPH_COMMANDS = new Set(["centering", "raggedright", "raggedleft", "vspace", "vskip", "smallskip", "medskip", "bigskip", "setlength",
+  "addtolength", "color", "usebeamercolor", "usebeamerfont", "tiny", "scriptsize", "footnotesize", "small", "normalsize", "large", "Large", "LARGE",
+  "huge", "Huge", "bfseries", "itshape", "rmfamily", "sffamily", "ttfamily", "mdseries", "upshape", "label", "pause", "relax", "def", "let"]);
+
+/** Whether a new paragraph (horizontal material) follows `from`, past spaces, one line end and closing braces. */
+function startsParagraphAfter(text: string, from: number): boolean {
+  const rest = text.slice(from).replace(/^(?:[ \t]|\}|\n(?![ \t]*\n))*/u, "");
+  // A blank line next inserts its own skip.
+  if (rest.length === 0 || /^\s/u.test(rest) || rest.startsWith("%")) return false;
+  const begin = /^\\begin\s*\{\s*([^}\s]*)\s*\}/u.exec(rest);
+  if (begin) return !TRIVLIST_ENVIRONMENTS.has(begin[1] ?? "") && !VERTICAL_ENVIRONMENTS.has(begin[1] ?? "");
+  return !/^\\(?:end|par|vspace|vskip|smallskip|medskip|bigskip)(?![A-Za-z@])|^\\\[/u.test(rest);
+}
+
 export function withParagraphSkip(mapped: MappedText, parskipPt: number, owner: Span): MappedText {
   if (parskipPt === 0) return mapped;
   const text = mapped.text;
   const pieces: MappedText[] = [];
   let last = 0;
+  // Where the last inserted skip ends, so that one break gets one skip.
+  let skipEnd = -1;
+  const insert = (at: number, resume: number, par: boolean) => {
+    pieces.push(sliceMappedText(mapped, last, at), createGeneratedMappedText(par ? `\\par\\vspace{${parskipPt}pt}` : `\\vspace{${parskipPt}pt}`, "Beamer template paragraph skip", owner));
+    last = resume;
+    skipEnd = resume;
+  };
   let depth = 0;
-  const pattern = /\\(begin|end)\s*\{[^}]*\}|\\.|[{}]|\n[ \t]*\n\s*/gu;
+  let envDepth = 0;
+  // Whether horizontal material precedes since the last paragraph break, and whether anything precedes.
+  let inParagraph = false;
+  let hasContent = false;
+  const pattern = /\\(begin|end)\s*\{([^}]*)\}|\\(?:[A-Za-z@]+|.)|[{}]|%[^\n]*(?:\n|$)|\n[ \t]*\n\s*|\S/gu;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const token = match[0];
-    if (match[1] === "begin") depth += 1;
-    else if (match[1] === "end") depth -= 1;
-    else if (token === "{") depth += 1;
+    const name = match[2]?.trim();
+    const trivlist = name !== undefined && TRIVLIST_ENVIRONMENTS.has(name);
+    if (match[1] === "begin") {
+      if (depth === 0 && trivlist) {
+        if (inParagraph) insert(match.index, match.index, true);
+        else if (hasContent && (skipEnd < 0 || !/^\s*$/u.test(text.slice(skipEnd, match.index)))) insert(match.index, match.index, false);
+      }
+      inParagraph = !trivlist && !VERTICAL_ENVIRONMENTS.has(name ?? "");
+      hasContent = true;
+      depth += 1;
+      envDepth += 1;
+    } else if (match[1] === "end") {
+      depth -= 1;
+      envDepth -= 1;
+      if (depth === 0 && trivlist) {
+        inParagraph = false;
+        const after = match.index + token.length;
+        // Text in the same paragraph after the environment starts a new one.
+        if (startsParagraphAfter(text, after)) insert(after, after, true);
+      }
+    } else if (token === "{") depth += 1;
     else if (token === "}") depth -= 1;
-    else if (token.startsWith("\n") && depth === 0) {
-      pieces.push(sliceMappedText(mapped, last, match.index), createGeneratedMappedText(`\\par\\vspace{${parskipPt}pt}`, "Beamer template paragraph skip", owner));
-      last = match.index + token.length;
-    }
+    else if (token.startsWith("%")) continue;
+    else if (token.startsWith("\n")) {
+      if (depth !== 0) continue;
+      insert(match.index, match.index + token.length, true);
+      inParagraph = false;
+    } else if (token === "\\par") {
+      inParagraph = false;
+      // An explicit \par outside environments: the next paragraph takes \parskip too.
+      const after = match.index + token.length;
+      if (envDepth === 0 && startsParagraphAfter(text, after)) insert(after, after, false);
+    } else if (/^\\[A-Za-z@]/u.test(token)) {
+      if (!NON_PARAGRAPH_COMMANDS.has(token.slice(1))) { inParagraph = true; hasContent = true; }
+    } else { inParagraph = true; hasContent = true; }
   }
   if (last === 0) return mapped;
   pieces.push(sliceMappedText(mapped, last, text.length));

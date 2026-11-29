@@ -78,6 +78,7 @@ import { requestSourceFormat } from "./source-sync";
 import { resolveOpenedFileForDocument, resolveOpenedPowerPointForDocument } from "./svg-import";
 import { resolveNodePositioningContextMenuAction } from "./canvas-panel/node-positioning-context-action";
 import { buildChartCommandBindings, plotReorderAvailability } from "./chart-commands";
+import { deckColumnZoomRect } from "./canvas-panel/deck-column-zoom";
 import type { Span } from "@tikz-editor/core/ast/types";
 
 export type CommandOrigin = "menu" | "shortcut" | "context-menu" | "platform";
@@ -103,6 +104,8 @@ type RuntimeInput = {
   drawingLayerRootId?: string | null;
   sourceRevision?: number;
   snapshot: SessionSnapshot;
+  /** The selected slide object's column, for View › Zoom to Column. */
+  deckColumnRect?: { x: number; y: number; width: number; height: number } | null;
   toolMode: ToolMode;
   selectedElementIds: ReadonlySet<string>;
   activeHandleId: string | null;
@@ -178,6 +181,7 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     drawingLayerRootId = null,
     sourceRevision,
     snapshot,
+    deckColumnRect = null,
     toolMode,
     selectedElementIds,
     activeHandleId,
@@ -979,6 +983,10 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
         dispatch({ type: "REQUEST_FIT_TO_CONTENT" });
       }
     },
+    [APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN]: {
+      enabled: deckColumnRect != null,
+      run: () => { if (deckColumnRect) dispatch({ type: "REQUEST_ZOOM_TO_RECT", rect: deckColumnRect }); }
+    },
     [APP_MENU_COMMAND_IDS.ZOOM_IN]: {
       enabled: snapshot.svg != null || snapshot.deck != null,
       run: () => { dispatch({ type: "REQUEST_ZOOM", direction: "in" }); }
@@ -1229,6 +1237,7 @@ export function useEditorCommandRuntime(
   const drawingLayerRootId = useEditorStore((s) => s.documents[s.activeDocumentId]?.drawingLayerRootId ?? null);
   const sourceRevision = useEditorStore((s) => s.sourceRevision);
   const snapshot = useEditorStore((s) => s.snapshot);
+  const deckColumnRect = useEditorStore(deckColumnZoomRect);
   const toolMode = useEditorStore((s) => s.toolMode);
   const selectedElementIds = useEditorStore((s) => s.selectedElementIds);
   const activeHandleId = useEditorStore((s) => s.activeHandleId);
@@ -1296,6 +1305,7 @@ export function useEditorCommandRuntime(
         drawingLayerRootId,
         sourceRevision: effectiveCommandInputs.sourceRevision,
         snapshot: effectiveCommandInputs.snapshot,
+        deckColumnRect,
         toolMode,
         selectedElementIds: effectiveCommandInputs.selectedElementIds,
         activeHandleId: effectiveCommandInputs.activeHandleId,
@@ -1387,6 +1397,7 @@ export function useEditorCommandRuntime(
       indentSize,
       updateCanvasSettings,
       dispatch,
+      deckColumnRect,
       options.onOpenExample,
       options.onOpenFromArxiv,
       options.onOpenSvgExport,

@@ -211,20 +211,24 @@ describe("document inspector with project files", () => {
 \begin{document}\begin{frame}x\end{frame}\end{document}`;
     const page = buildDeckDocumentInspector(scanBeamerDocument(source)).page;
     expect(page.map(field => field.id)).toEqual(["poster-size", "poster-orientation", "poster-scale", "navigation-symbols"]);
-    expect(page[0]).toMatchObject({ value: "a1", write: null, readOnly: { span: { from: source.indexOf("\\usepackage") } } });
-    expect(page[1]).toMatchObject({ value: "portrait" });
-    expect(page[2]).toMatchObject({ value: "1.2" });
+    expect(page[0]).toMatchObject({ value: "a1", write: { kind: "setPosterPage", key: "size" } });
+    expect(page[1]).toMatchObject({ value: "portrait", write: { kind: "setPosterPage", key: "orientation" } });
+    expect(page[2]).toMatchObject({ value: 1.2, write: { kind: "setPosterPage", key: "scale" } });
   });
 
-  it("finds beamerposter loaded by a macro of an included file", () => {
+  it("finds beamerposter loaded by a macro of an included file, and keeps its page read-only", () => {
     const source = String.raw`\documentclass{beamer}
 \input{sizes}
 \PosterWorkshop
 \begin{document}\begin{frame}x\end{frame}\end{document}`;
     const sizes = String.raw`\newcommand{\PosterWorkshop}{\usepackage[size=custom,width=60.96,height=91.44]{beamerposter}}`;
     const page = buildDeckDocumentInspector(attach(source, files({ "sizes.tex": sizes })).document).page;
-    expect(page[0]).toMatchObject({ id: "poster-size", value: "custom", options: expect.arrayContaining([{ value: "custom", label: "Custom (60.96 × 91.44 cm)" }]) });
-    expect(page[1]).toMatchObject({ value: "landscape" });
+    expect(page.map(field => field.id)).toEqual(["poster-size", "poster-orientation", "poster-width", "poster-height", "poster-scale", "navigation-symbols"]);
+    expect(page[0]).toMatchObject({ id: "poster-size", value: "custom", write: null, readOnly: { reason: expect.stringContaining("Edit its options there") } });
+    // A custom size is assigned after beamerposter's orientation swap: its shape is the orientation.
+    expect(page[1]).toMatchObject({ value: "portrait", write: null });
+    expect(page[2]).toMatchObject({ value: 60.96, unit: "cm", write: null });
+    expect(page[3]).toMatchObject({ value: 91.44, write: null });
   });
 
   it("keeps slide documents on the aspect ratio", () => {

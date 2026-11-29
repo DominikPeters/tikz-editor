@@ -25,6 +25,7 @@ import {
 import { isDeckDocumentEditAction, planDeckDocumentThemeEdit, type DeckDocumentEditAction } from "./document-theme-edits.js";
 import { isDeckPageEditAction, planDeckPageEdit } from "./document-page-edits.js";
 import { planDeckColorEdit } from "./document-color-edits.js";
+import { isDeckPosterEditAction, planDeckPosterEdit } from "./document-poster-edits.js";
 import type { BeamerFrameLayout } from "./types.js";
 import { planBeamerListHeadEdit } from "./list-head.js";
 
@@ -94,6 +95,7 @@ const DECK_EDIT_ACTION_KINDS: ReadonlySet<string> = new Set([
   "deckSetNavigationSymbols",
   "deckSetMetadataShort",
   "deckSetColor",
+  "deckSetPosterPage",
 ]);
 
 export function isDeckEditAction(action: { kind: string }): action is DeckEditAction {
@@ -614,7 +616,9 @@ function applySetColumnWidth(
 
 export function applyDeckDocumentEditAction(source: string, action: DeckDocumentEditAction): EditActionResult {
   const document = scanBeamerDocument(source);
-  const plan = action.kind === "deckSetColor" ? planDeckColorEdit(document, action) : isDeckPageEditAction(action) ? planDeckPageEdit(document, action) : planDeckDocumentThemeEdit(document, action);
+  const plan = action.kind === "deckSetColor" ? planDeckColorEdit(document, action)
+    : isDeckPosterEditAction(action) ? planDeckPosterEdit(document, action)
+    : isDeckPageEditAction(action) ? planDeckPageEdit(document, action) : planDeckDocumentThemeEdit(document, action);
   return "reason" in plan ? { kind: "unsupported", reason: plan.reason } : finishEdits(source, plan.edits);
 }
 

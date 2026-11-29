@@ -28,7 +28,8 @@ import {
   resolveBeamerThemeColorOrigin,
 } from "./theme/resolve.js";
 import type { ResolvedBeamerTheme } from "./theme/types.js";
-import type { DeckInspectorColor, DeckInspectorField } from "./deck-inspector.js";
+import type { DeckInspectorColor, DeckInspectorField, DeckInspectorWrite } from "./deck-inspector.js";
+import { posterCm, posterPageEditBlocker } from "./document-poster-edits.js";
 import type {
   BeamerDocumentModel,
   BeamerFrameLayout,
@@ -313,19 +314,32 @@ function colorFields(document: BeamerDocumentModel, theme: ResolvedBeamerTheme, 
 const POSTER_SIZE_LABELS: Readonly<Record<BeamerPosterSettings["size"], string>> = {
   a0b: "A0b", a0: "A0", a1: "A1", a2: "A2", a3: "A3", a4: "A4", custom: "Custom",
 };
-const TEX_POINTS_PER_CM = 72.27 / 2.54;
 
-/** A beamerposter document has a poster page instead of an aspect ratio and a class font size. */
-function posterPageFields(poster: BeamerPosterSettings, toDocument: (span: Span) => Span): DeckInspectorField[] {
-  const readOnly = { reason: "Set by the beamerposter options.", span: toDocument(poster.span) };
-  const cm = (points: number) => Math.round((points / TEX_POINTS_PER_CM) * 100) / 100;
-  const paper = `${cm(poster.geometryPaper.widthPt)} × ${cm(poster.geometryPaper.heightPt)} cm`;
-  const sizes = Object.entries(POSTER_SIZE_LABELS).map(([value, label]) => ({ value, label: value === "custom" ? `${label} (${paper})` : label }));
+/**
+ * A beamerposter document has a poster page instead of an aspect ratio and a
+ * class font size. The fields write the options of the document's own
+ * `\usepackage[...]{beamerposter}`; loaded otherwise, they are read-only.
+ */
+function posterPageFields(document: BeamerDocumentModel, viewPoster: BeamerPosterSettings, toDocument: (span: Span) => Span): DeckInspectorField[] {
+  const poster = { ...viewPoster, span: toDocument(viewPoster.span) };
+  const width = posterCm(poster.geometryPaper.widthPt);
+  const height = posterCm(poster.geometryPaper.heightPt);
+  const custom = poster.size === "custom";
+  const sizes = Object.entries(POSTER_SIZE_LABELS).map(([value, label]) => ({ value, label }));
+  const writable = (key: Extract<DeckInspectorWrite, { kind: "setPosterPage" }>["key"]) => {
+    const blocked = posterPageEditBlocker(document, poster, key);
+    return blocked ? { write: null, readOnly: blocked } : { write: { kind: "setPosterPage" as const, key } };
+  };
+  const cmField = (key: "width" | "height", label: string, value: number): DeckInspectorField =>
+    ({ kind: "number", id: `poster-${key}`, label, value, step: 1, min: 1, unit: "cm", ...writable(key) });
   return [
-    { kind: "enum", id: "poster-size", label: "Poster size", value: poster.size, options: sizes, write: null, readOnly },
-    { kind: "enum", id: "poster-orientation", label: "Orientation", value: poster.portrait ? "portrait" : "landscape",
-      options: [{ value: "portrait", label: "Portrait" }, { value: "landscape", label: "Landscape" }], write: null, readOnly },
-    { kind: "text", id: "poster-scale", label: "Scale", value: String(Math.round(poster.scale * 1000) / 1000), write: null, readOnly },
+    { kind: "enum", id: "poster-size", label: "Poster size", value: poster.size, options: sizes, ...writable("size") },
+    { kind: "enum", id: "poster-orientation", label: "Orientation",
+      // A custom size is assigned after beamerposter's orientation swap: its shape is the orientation.
+      value: (custom ? width < height : poster.portrait) ? "portrait" : "landscape",
+      options: [{ value: "portrait", label: "Portrait" }, { value: "landscape", label: "Landscape" }], ...writable("orientation") },
+    ...(custom ? [cmField("width", "Width", width), cmField("height", "Height", height)] : []),
+    { kind: "number", id: "poster-scale", label: "Scale", value: Math.round(poster.scale * 1000) / 1000, step: 0.1, min: 0.1, ...writable("scale") },
   ];
 }
 
@@ -341,7 +355,7 @@ function pageFields(document: BeamerDocumentModel, theme: ResolvedBeamerTheme, p
     aspectOptions.push({ value: aspect, label: aspect });
   }
   const shown = theme.templates.navigationSymbols.id !== "beamer/navigation-symbols/none";
-  const slideFields: DeckInspectorField[] = poster ? posterPageFields(poster, toDocument) : [
+  const slideFields: DeckInspectorField[] = poster ? posterPageFields(document, poster, toDocument) : [
     {
       kind: "enum", id: "aspectratio", label: "Aspect ratio", value: aspect,
       options: aspectOptions, write: classBlocked ? null : { kind: "setClassOption", key: "aspectratio" },

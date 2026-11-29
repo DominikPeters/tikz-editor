@@ -10,6 +10,7 @@ import { useFigureThumbnails, type ThumbnailRootEntry } from "../ui/useFigureThu
 import toolbarCss from "../ui/Toolbar.module.css";
 import menuCss from "../ui/AppMenuBar.module.css";
 import css from "./PresentationControls.module.css";
+import { useSinglePagePoster } from "./poster-mode";
 
 // The button repeats the layout last chosen from the gallery, except a
 // title page, which a deck rarely wants twice.
@@ -29,6 +30,7 @@ export function insertSlideAfterCurrent() {
 
 export function NewSlideButton() {
   const kind = useEditorStore(state => state.documentKind);
+  const poster = useSinglePagePoster();
   const locked = useEditorStore(state => !!state.documents[state.activeDocumentId]?.assistantLockReason);
   const uiFontSizePx = useSettingsStore(state => state.settings.general.uiFontSizePx);
   const [template, setTemplate] = useState(lastTemplate);
@@ -54,7 +56,7 @@ export function NewSlideButton() {
     const overflow = (galleryRef.current?.getBoundingClientRect().right ?? 0) - (window.innerWidth - 8);
     if (position && overflow > 0.5 && position.left > 8) setPosition({ ...position, left: Math.max(8, position.left - overflow) });
   }, [position]);
-  if (kind !== "beamer") return null;
+  if (kind !== "beamer" || poster) return null;
   const name = BEAMER_SLIDE_TEMPLATES.find(candidate => candidate.id === template)?.name;
   const choose = (id: BeamerSlideTemplateId) => {
     if (id !== "title") { lastTemplate = id; setTemplate(id); }

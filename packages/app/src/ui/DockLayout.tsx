@@ -20,8 +20,8 @@ import "flexlayout-react/style/gray.css";
 import "./DockLayout.css";
 import { hasMultipleRoots, snapshotRoots } from "../root-inventory";
 import { isDockLayoutJson } from "./dock-layout-validation";
-import { DOCK_PANEL_IDS, dockSideOf, movePanelToSide, panelHomeSide, panelTitle, useDockPanelMenus } from "./dock-panel-menus";
-import type { DocumentKind } from "@tikz-editor/core/document/kind";
+import { DOCK_PANEL_IDS, dockSideOf, movePanelToSide, panelHomeSide, panelTitle, POSTER_HIDDEN_PANELS, useDockPanelMenus, type DockLayoutKind } from "./dock-panel-menus";
+import { useSinglePagePoster } from "../presentation/poster-mode";
 
 // ── Panel IDs ─────────────────────────────────────────────────────────────────
 
@@ -99,7 +99,8 @@ function buildDefaultLayout(): IJsonModel {
   };
 }
 
-function defaultLayoutForKind(kind: DocumentKind = "tikz"): IJsonModel {
+function defaultLayoutForKind(kind: DockLayoutKind = "tikz"): IJsonModel {
+  if (kind === "poster") return withoutPanels(defaultLayoutForKind("beamer"), POSTER_HIDDEN_PANELS);
   const base = buildDefaultLayout();
   if (kind === "tikz") return base;
   const right = base.layout.children[2];
@@ -133,6 +134,21 @@ function defaultLayoutForKind(kind: DocumentKind = "tikz"): IJsonModel {
       ],
     },
   };
+}
+
+/** The layout without these tabs, and without the tabsets they leave empty (other than home tabsets). */
+function withoutPanels(json: IJsonModel, panelIds: readonly string[]): IJsonModel {
+  function transform(node: unknown): unknown {
+    if (!isRecord(node)) return null;
+    if (node.type === "tab" && typeof node.id === "string" && panelIds.includes(node.id)) return null;
+    if (!Array.isArray(node.children)) return node;
+    const children = node.children.map(transform).filter((child) => child != null);
+    const home = typeof node.id === "string" && (HOME_TABSET_IDS as readonly string[]).includes(node.id) && node.id !== "left-tabset";
+    return children.length === 0 && node.children.length > 0 && !home ? null : { ...node, children };
+  }
+  const layout = transform(json.layout);
+  const transformed: unknown = { ...json, layout };
+  return isDockLayoutJson(transformed) ? transformed : json;
 }
 
 /** Strip assistant tabs if assistant is not available on this platform,
@@ -299,7 +315,7 @@ export type BuiltInWorkspaceId = keyof typeof LAYOUT_PRESETS;
 export type BuiltInWorkspace = {
   id: BuiltInWorkspaceId;
   name: string;
-  build: (kind?: DocumentKind) => IJsonModel;
+  build: (kind?: DockLayoutKind) => IJsonModel;
 };
 
 export const BUILT_IN_WORKSPACES: readonly BuiltInWorkspace[] = [
@@ -421,17 +437,18 @@ export function getDockLayoutHandle(): DockLayoutHandle | null {
   return activeDockHandle;
 }
 
-function createLayoutModel(json: unknown, kind: DocumentKind = "tikz"): { model: Model; recovered: boolean } {
+function createLayoutModel(json: unknown, kind: DockLayoutKind = "tikz"): { model: Model; recovered: boolean } {
   try {
     if (!isDockLayoutJson(json)) throw new Error("Invalid dock layout structure.");
-    return { model: Model.fromJson(sanitizeLayout(json)), recovered: false };
+    const sanitized = sanitizeLayout(json);
+    return { model: Model.fromJson(kind === "poster" ? withoutPanels(sanitized, POSTER_HIDDEN_PANELS) : sanitized), recovered: false };
   } catch (error) {
     console.info("[tikz-editor] Failed to apply dock layout; using the default layout.", error);
     return { model: Model.fromJson(defaultLayoutForKind(kind)), recovered: true };
   }
 }
 
-function createInitialModel(kind: DocumentKind): Model {
+function createInitialModel(kind: DockLayoutKind): Model {
   const persisted = loadDockLayout(kind);
   const { model, recovered } = persisted
     ? createLayoutModel(persisted, kind)
@@ -444,12 +461,13 @@ function createInitialModel(kind: DocumentKind): Model {
 // Memoized: the app re-renders on each edit, and re-rendering the dock makes
 // flexlayout measure every panel (a forced layout) though none has moved.
 export const DockLayout = memo(function DockLayout(props: DockLayoutProps) {
-  const kind = useEditorStore(s => s.documentKind);
+  const documentKind = useEditorStore(s => s.documentKind);
+  const poster = useSinglePagePoster();
   // A nested TikZ picture keeps its parent deck's panel arrangement.
-  return <DocumentDockLayout {...props} kind={kind} />;
+  return <DocumentDockLayout {...props} kind={documentKind === "beamer" && poster ? "poster" : documentKind} />;
 });
 
-function DocumentDockLayout({ repeatPreviewModel, onSubmitPrompt, onInterruptTurn, onNewChat, kind }: DockLayoutProps & { kind: DocumentKind }) {
+function DocumentDockLayout({ repeatPreviewModel, onSubmitPrompt, onInterruptTurn, onNewChat, kind }: DockLayoutProps & { kind: DockLayoutKind }) {
   const dispatch = useEditorStore((s) => s.dispatch);
   const [layout, setLayout] = useState(() => ({ kind, model: createInitialModel(kind) }));
   // Keep FlexLayout mounted: its document visibility listener survives an
@@ -484,7 +502,7 @@ function DocumentDockLayout({ repeatPreviewModel, onSubmitPrompt, onInterruptTur
           return (
             <WhileTabVisible node={node}>
               <Suspense fallback={null}>
-                <MemoRootNavigator vertical={kind === "beamer" && parent instanceof TabSetNode && dockSideOf(modelRef.current, parent) === "left"} />
+                <MemoRootNavigator vertical={kind !== "tikz" && parent instanceof TabSetNode && dockSideOf(modelRef.current, parent) === "left"} />
               </Suspense>
             </WhileTabVisible>
           );
@@ -536,7 +554,7 @@ function DocumentDockLayout({ repeatPreviewModel, onSubmitPrompt, onInterruptTur
       if (existing) {
         m.doAction(Actions.deleteTab(panelId));
       } else {
-        const tabJson = { type: "tab", id: panelId, name: panelTitle(panelId, useEditorStore.getState().documentKind), component: panelId };
+        const tabJson = { type: "tab", id: panelId, name: panelTitle(panelId, kind), component: panelId };
         m.doAction(Actions.addNode(tabJson, m.getFirstTabSet().getId(), DockLocation.CENTER, -1));
         const side = panelHomeSide(panelId, kind);
         const belowCanvasWeight = { [PANEL_IDS.figureNavigator]: 15, [PANEL_IDS.source]: 35 }[panelId] ?? 20;
@@ -568,7 +586,7 @@ function DocumentDockLayout({ repeatPreviewModel, onSubmitPrompt, onInterruptTur
     };
   }, [handle, model, dispatch]);
 
-  const deckMode = kind === "beamer";
+  const deckMode = kind !== "tikz";
 
   // Auto-show/hide RootNavigator based on figure count
   const figureCount = useEditorStore((s) => snapshotRoots(s.snapshot).length);

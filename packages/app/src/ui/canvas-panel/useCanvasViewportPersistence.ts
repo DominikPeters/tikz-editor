@@ -51,6 +51,8 @@ export type UseCanvasViewportPersistenceArgs = {
   zoomRequestDirection: "in" | "out" | null;
   zoomScaleRequestToken: number;
   zoomScaleRequestValue: number | null;
+  zoomRectRequestToken?: number;
+  zoomRectRequestValue?: { x: number; y: number; width: number; height: number } | null;
   activeCanvasDragKind: CanvasDragKind | null;
   activeSourceScrubSourceId: string | null;
   /** Typing into a node holds the fit still; it refits once the edit closes. */
@@ -86,6 +88,8 @@ export function useCanvasViewportPersistence({
   zoomRequestDirection,
   zoomScaleRequestToken,
   zoomScaleRequestValue,
+  zoomRectRequestToken = 0,
+  zoomRectRequestValue = null,
   activeCanvasDragKind,
   activeSourceScrubSourceId,
   textEditActive = false,
@@ -446,6 +450,33 @@ export function useCanvasViewportPersistence({
     zoomScaleRequestValue,
     snapshotMatchesActive
   ]);
+
+  // Zoom to column: the rectangle (in the page's pt, the SVG's user units)
+  // fills the viewport's width, its top at the top margin.
+  const handledZoomRectRequestRef = useRef(0);
+  useEffect(() => {
+    if (zoomRectRequestToken <= 0 || zoomRectRequestToken === handledZoomRectRequestRef.current) return;
+    const rect = zoomRectRequestValue;
+    const renderViewBox = svgResult?.viewBox;
+    const viewport = viewportRef.current;
+    if (!rect || !renderViewBox || !viewport) return;
+    if (snapshotMatchesActive && !viewportStateReadyRef.current) return;
+    const viewportWidth = viewport.clientWidth;
+    const viewportHeight = viewport.clientHeight;
+    if (viewportWidth <= 0 || viewportHeight <= 0) return;
+    handledZoomRectRequestRef.current = zoomRectRequestToken;
+    const scale = clamp((viewportWidth - marginLeft - marginRight) / rect.width, MIN_SCALE, maxZoomScale);
+    const left = marginLeft + (viewportWidth - marginLeft - marginRight - rect.width * scale) / 2;
+    // A column shorter than the viewport is centred; a taller one starts at its top.
+    const top = rect.height * scale <= viewportHeight - marginTop - marginBottom
+      ? marginTop + (viewportHeight - marginTop - marginBottom - rect.height * scale) / 2 : marginTop;
+    if (fitToContentModeActiveRef.current) setFitToContentModeActive(false);
+    pendingViewportCommitRef.current = null;
+    const next = { translateX: left - (rect.x - renderViewBox.x) * scale, translateY: top - (rect.y - renderViewBox.y) * scale, scale };
+    dispatchCanvasTransform(next);
+    canvasTransformRef.current = next;
+  }, [canvasTransformRef, dispatchCanvasTransform, fitToContentModeActiveRef, marginBottom, marginLeft, marginRight, marginTop, maxZoomScale, MIN_SCALE,
+    setFitToContentModeActive, snapshotMatchesActive, svgResult, viewportRef, zoomRectRequestToken, zoomRectRequestValue]);
 
   useEffect(() => {
     if (!fitToContentModeActive) {

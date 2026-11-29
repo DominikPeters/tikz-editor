@@ -283,6 +283,9 @@ export type WorkspaceEphemeralState = {
   /** Monotonic token used to request an absolute canvas zoom scale. */
   zoomScaleRequestToken: number;
   zoomScaleRequestValue: number | null;
+  /** Monotonic token used to request a canvas zoom onto a page rectangle (pt): zoom to column. */
+  zoomRectRequestToken: number;
+  zoomRectRequestValue: { x: number; y: number; width: number; height: number } | null;
   canvasStatusHint: string | null;
 
   // ── layout slice ─────────────────────────────────────────────────────────────
@@ -387,6 +390,9 @@ export type EditorState = {
   /** Monotonic token used to request an absolute canvas zoom scale. */
   zoomScaleRequestToken: number;
   zoomScaleRequestValue: number | null;
+  /** Monotonic token used to request a canvas zoom onto a page rectangle (pt): zoom to column. */
+  zoomRectRequestToken: number;
+  zoomRectRequestValue: { x: number; y: number; width: number; height: number } | null;
   canvasStatusHint: string | null;
 
   // ── layout slice ─────────────────────────────────────────────────────────────
@@ -561,6 +567,7 @@ export type EditorAction =
   | { type: "SET_CANVAS_FIT_TO_CONTENT_SCALE"; scale: number | null }
   | { type: "REQUEST_ZOOM"; direction: ZoomRequestDirection }
   | { type: "REQUEST_ZOOM_SCALE"; scale: number }
+  | { type: "REQUEST_ZOOM_TO_RECT"; rect: { x: number; y: number; width: number; height: number } }
   | { type: "SET_CANVAS_STATUS_HINT"; hint: string | null }
   // Layout
   | { type: "TOGGLE_PANEL"; panel: "source" | "inspector" }

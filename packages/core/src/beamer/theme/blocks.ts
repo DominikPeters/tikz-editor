@@ -153,10 +153,12 @@ export function planBeamerBlockTemplate(
           bodyFirstBaselineSkipPt:
             context.theme.fonts["block-body"].lineHeightPt,
           // For a colored body the `.75ex` opening color separation and
-          // template's `\vskip-.75ex` cancel before the empty vbox.
-          bodyInitialVSkipEx: defaultColored ? 0 : -0.25,
+          // template's `\vskip-.75ex` cancel before the empty vbox (with or
+          // without a coloured title).
+          bodyInitialVSkipEx: hasBodyBackground ? 0 : -0.25,
           flowBoxHeight: defaultColored ? "natural" : "title-ascent",
-          flowEndingDepth: defaultColored ? "zero" : "body-last-line",
+          // A coloured body closes with its colour separation: depth zero.
+          flowEndingDepth: hasBodyBackground ? "zero" : "body-last-line",
           bodyBottomRaisePt: 0,
           boxBottomSkipPt: bodyColorSepPt,
           cornerRadiusPt: 0,

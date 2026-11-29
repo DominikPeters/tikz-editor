@@ -4,6 +4,7 @@ import {
   evaluatePgfMathExpression,
   type PgfMathQuantity
 } from "../pgfmath/evaluator.js";
+import { mentionsPgfMathRegister } from "../pgfmath/runtime.js";
 
 export type ParsedQuantity = PgfMathQuantity;
 
@@ -21,7 +22,7 @@ export type ParseLengthOptions = {
 export function coordinateSourceUnit(raw: string): string | undefined {
   const normalized = normalizeLengthInput(raw);
   const match = normalized.match(/(?:\d|\.)\s*(cm|mm|pt|bp|pc|in|dd|cc|sp|em|ex)\s*$/u);
-  return match?.[1] ?? (hasExplicitLengthUnit(normalized) ? "pt" : undefined);
+  return match?.[1] ?? (hasExplicitLengthUnit(normalized) || mentionsPgfMathRegister(normalized) ? "pt" : undefined);
 }
 
 export function parseLength(
@@ -51,7 +52,8 @@ export function parseLengthWithInfo(
 
   return {
     value,
-    hasExplicitUnit: hasExplicitLengthUnit(normalizedInput)
+    // A dimension register (`\linewidth`) declares units like a written unit.
+    hasExplicitUnit: hasExplicitLengthUnit(normalizedInput) || mentionsPgfMathRegister(normalizedInput)
   };
 }
 

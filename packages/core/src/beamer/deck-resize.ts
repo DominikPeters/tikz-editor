@@ -6,11 +6,30 @@ import { POINTER_TOLERANCE_PT, shortestDecimal } from "../edit/format.js";
 import { parseTexDimensionExpression } from "../text/tex/dimensions.js";
 import { environmentBoundariesOf, readOptionList } from "./deck-edit-actions.js";
 import { buildBeamerObjectIndex, type BeamerObjectIndex, type BeamerObjectNode } from "./object-index.js";
-import { beamerOptionalArgumentAfter, beamerOverlayArgumentAfter, beamerRequiredArgumentAfter, createBeamerSyntaxContext } from "./syntax.js";
-import { resolveBeamerColumnWidth } from "./column-dimensions.js";
+import { beamerControlSequencesIn, beamerOptionalArgumentAfter, beamerOverlayArgumentAfter, beamerRequiredArgumentAfter, beamerSourceValueTokens, createBeamerSyntaxContext } from "./syntax.js";
+import { preambleCommandScope } from "./preamble-edit-context.js";
+import { scanBeamerDocument } from "./scan.js";
 import type { BeamerFrameLayout, BeamerRect } from "./types.js";
 
 type NumericValue = { span: Span; value: number };
+
+/**
+ * One length a column divider writes: a column's own width, or the `\setlength`
+ * of the register several columns share. `perPt` converts points of the
+ * length into its authored unit (`0.3\paperwidth` stays a factor of
+ * `\paperwidth`); `ratePerPt` is how many points the length changes by for
+ * one point of divider movement.
+ */
+export type BeamerColumnWidthSource = {
+  value: NumericValue;
+  perPt: number;
+  ratePerPt: number;
+  /** The register, without backslash, when the width is a register's. */
+  register: string | null;
+  /** Columns of the row that use the length, weighted by their factor of it. */
+  uses: number;
+};
+
 export type BeamerColumnDivider = {
   id: string;
   parentId: string;
@@ -21,8 +40,14 @@ export type BeamerColumnDivider = {
   height: number;
   leftWidth: number;
   rightWidth: number;
-  left: NumericValue;
-  right: NumericValue;
+  /** Empty when `computed` is set. */
+  sources: readonly BeamerColumnWidthSource[];
+  /** Allowed divider movement in pt, keeping every changed column usable. */
+  range: { min: number; max: number };
+  /** A width the editor cannot invert: the divider offers this source instead of a drag. */
+  computed?: Span;
+  /** A handle inside a gutter (an empty column) whose width other gutters share; `leftId` and `rightId` are the gutter. */
+  gutter?: true;
 };
 export type BeamerImageResizeTarget = {
   objectId: string;
@@ -45,34 +70,173 @@ function numericValue(source: string, span: Span, scalar = false): NumericValue 
   return { span: { from, to: from + requireArrayValue(match, 2).length }, value };
 }
 
+const BUILTIN_WIDTHS = new Set(["textwidth", "linewidth", "columnwidth", "paperwidth", "textheight", "paperheight", "hsize"]);
+/** A length register as a column width: `\colwidth`, `0.5\colwidth`. */
+const REGISTER_WIDTH = /^\s*\{?\s*((?:\d+(?:\.\d*)?|\.\d+)\s*)?\\([A-Za-z@]+)\s*\}?\s*$/u;
+
+type ColumnWidth =
+  | { kind: "length"; key: string; factor: number; value: NumericValue; register: string | null }
+  | { kind: "computed"; span: Span };
+
+type RegisterAssignment = { value: NumericValue } | { computed: Span };
+
+let assignmentCache: { source: string; registers: Map<string, RegisterAssignment | null> } | null = null;
+
+/**
+ * The one literal top-level `\setlength` of a register in the document's
+ * own preamble. Any other assignment (`\addtolength`, one in a group or the
+ * body, an expression over other registers) makes the register computed; a
+ * register the document never assigns lives in a theme or included file.
+ */
+function registerAssignment(source: string, name: string): RegisterAssignment | null {
+  if (assignmentCache?.source !== source) assignmentCache = { source, registers: new Map() };
+  const cache = assignmentCache.registers;
+  if (cache.has(name)) return cache.get(name) ?? null;
+  const document = scanBeamerDocument(source);
+  const context = createBeamerSyntaxContext(source);
+  const range = { from: 0, to: source.length };
+  const assignments: { command: string; span: Span; value: Span | null; scope: string }[] = [];
+  for (const command of beamerControlSequencesIn(context, range)) {
+    if (!["setlength", "addtolength", "settowidth", "settoheight", "settodepth", "deflength"].includes(command.name)) continue;
+    const target = beamerRequiredArgumentAfter(context, command.to, source.length);
+    if (!target || beamerSourceValueTokens(context, target).trim() !== `\\${name}`) continue;
+    const value = beamerRequiredArgumentAfter(context, target.span.to, source.length);
+    assignments.push({ command: command.name, span: { from: command.from, to: value?.span.to ?? target.span.to }, value: value?.contentSpan ?? null,
+      scope: preambleCommandScope(document, { from: command.from, to: command.to }, context) });
+  }
+  const only = assignments.length === 1 ? assignments[0] : undefined;
+  const value = only?.command === "setlength" && only.scope === "top-level" && only.value ? numericValue(source, only.value) : null;
+  const result: RegisterAssignment | null = value ? { value }
+    : assignments.length > 0 ? { computed: (assignments.find(item => item.command !== "setlength" || item.scope !== "top-level") ?? requireArrayValue(assignments, assignments.length - 1)).span }
+    : null;
+  cache.set(name, result);
+  return result;
+}
+
+/** `\newcommand{\separatorcolumn}{\begin{column}{\sepwidth}\end{column}}`: the width inside the macro. */
+function macroColumnWidth(source: string, node: BeamerObjectNode): Span | null {
+  const name = /^\\[A-Za-z@]+/u.exec(source.slice(node.sourceSpan.from, node.sourceSpan.to))?.[0];
+  if (name?.length !== node.sourceSpan.to - node.sourceSpan.from) return null;
+  const definition = scanBeamerDocument(source).preamble.macroDefinitions.find(candidate =>
+    candidate.kind === "MacroCommandDefinition" && candidate.nameRaw === name && candidate.arity === 0 && candidate.bodySpan);
+  const body = definition?.kind === "MacroCommandDefinition" ? definition.bodySpan : undefined;
+  if (!body) return null;
+  // The body is plain text to the syntax index: read the environment's width argument directly.
+  const match = /\\begin\s*\{column\}\s*(?:\[[^\]{}]*\]\s*)?\{([^{}]*)\}/u.exec(source.slice(body.from, body.to));
+  if (!match) return null;
+  const from = body.from + match.index + match[0].length - 1 - (match[1] ?? "").length;
+  return { from, to: from + (match[1] ?? "").length };
+}
+
+function columnWidth(source: string, context: ReturnType<typeof createBeamerSyntaxContext>, node: BeamerObjectNode): ColumnWidth | null {
+  const pair = environmentBoundariesOf(context, node);
+  let span: Span | null;
+  if (pair) {
+    const optional = beamerOptionalArgumentAfter(context, pair.begin.span.to, node.sourceSpan.to);
+    span = beamerRequiredArgumentAfter(context, optional?.span.to ?? pair.begin.span.to, node.sourceSpan.to)?.contentSpan ?? null;
+  } else span = macroColumnWidth(source, node);
+  if (!span) return null;
+  const raw = source.slice(span.from, span.to);
+  const register = REGISTER_WIDTH.exec(raw);
+  if (register && !BUILTIN_WIDTHS.has(register[2] ?? "")) {
+    const name = register[2] ?? "";
+    const factor = register[1] === undefined ? 1 : Number(register[1]);
+    const assignment = registerAssignment(source, name);
+    if (!assignment || "computed" in assignment || !(factor > 0)) return { kind: "computed", span: assignment && "computed" in assignment ? assignment.computed : span };
+    return { kind: "length", key: `register:${name}`, factor, value: assignment.value, register: name };
+  }
+  const literal = numericValue(source, span);
+  if (literal) return { kind: "length", key: `literal:${literal.span.from}`, factor: 1, value: literal, register: null };
+  // A bare \textwidth or an empty argument has no number to write; anything else is an expression.
+  return raw.trim() === "" || /^\s*\{?\s*\\[A-Za-z]+\s*\}?\s*$/u.test(raw) ? null : { kind: "computed", span };
+}
+
+/** An empty column, such as Gemini's `\separatorcolumn`: a gutter between content columns. */
+function isGutter(node: BeamerObjectNode): boolean {
+  return node.childIds.length === 0 && node.bounds.height < 0.5;
+}
+
+/**
+ * Dividers between adjacent columns, and handles inside gutters. Two
+ * columns with widths of their own trade width, so the divider follows the
+ * pointer and their sum is kept. A width shared with other columns (a
+ * register, or a literal inside a separator macro) changes for all of them:
+ * a divider changes the content column's width by the distance dragged, and
+ * a gutter's handle changes the gutters' width.
+ */
 export function beamerColumnDividers(source: string, layout: BeamerFrameLayout, index?: BeamerObjectIndex): BeamerColumnDivider[] {
   const objects = index ?? buildBeamerObjectIndex({ ...layout, source });
   const context = createBeamerSyntaxContext(source);
-  const readWidth = (node: BeamerObjectNode) => {
-    const pair = environmentBoundariesOf(context, node);
-    if (!pair) return null;
-    const optional = beamerOptionalArgumentAfter(context, pair.begin.span.to, node.sourceSpan.to);
-    const width = beamerRequiredArgumentAfter(context, optional?.span.to ?? pair.begin.span.to, node.sourceSpan.to);
-    if (!width || resolveBeamerColumnWidth(width.value, 1, 1) == null) return null;
-    return numericValue(source, width.contentSpan);
-  };
   const dividers: BeamerColumnDivider[] = [];
   for (const parent of objects.nodes.filter((node) => node.kind === "columns")) {
     const columns = objects.nodes.filter((node) => node.kind === "column" && node.parentId === parent.id)
       .sort((a, b) => a.sourceSpan.from - b.sourceSpan.from);
+    const widths = columns.map(column => columnWidth(source, context, column));
+    const row = { columns, widths };
+    const vertical = { y: parent.bounds.y, height: Math.max(12, parent.bounds.height) };
     for (let i = 1; i < columns.length; i += 1) {
       const a = requireArrayValue(columns, i - 1);
       const b = requireArrayValue(columns, i);
-      const left = readWidth(a);
-      const right = readWidth(b);
+      const left = widths[i - 1];
+      const right = widths[i];
       if (!left || !right || a.bounds.width <= 0 || b.bounds.width <= 0) continue;
-      dividers.push({ id: `${a.id}/${b.id}`, parentId: parent.id, leftId: a.id, rightId: b.id,
-        x: (a.bounds.x + a.bounds.width + b.bounds.x) / 2,
-        y: parent.bounds.y, height: Math.max(12, parent.bounds.height),
-        leftWidth: a.bounds.width, rightWidth: b.bounds.width, left, right });
+      const base = { id: `${a.id}/${b.id}`, parentId: parent.id, leftId: a.id, rightId: b.id,
+        x: (a.bounds.x + a.bounds.width + b.bounds.x) / 2, ...vertical,
+        leftWidth: a.bounds.width, rightWidth: b.bounds.width };
+      if (left.kind === "computed" || right.kind === "computed") {
+        const span = left.kind === "computed" ? left.span : right.kind === "computed" ? right.span : null;
+        if (span) dividers.push({ ...base, sources: [], range: { min: 0, max: 0 }, computed: span });
+        continue;
+      }
+      const own = (width: LengthWidth) => width.register === null && uses(row, width.key) === width.factor;
+      if (own(left) && own(right)) {
+        dividers.push({ ...base, ...widthChange(row, [[i - 1, 1, left], [i, -1, right]]) });
+        continue;
+      }
+      // The divider is the content column's edge: its right edge when it is on the left.
+      const primary = isGutter(a) && !isGutter(b) ? i : i - 1;
+      dividers.push({ ...base, ...widthChange(row, [primary === i - 1 ? [primary, 1, left] : [primary, -1, right]]) });
     }
+    // A gutter whose width others share has a handle of its own.
+    columns.forEach((gutter, j) => {
+      const width = widths[j];
+      if (!isGutter(gutter) || width?.kind !== "length" || (width.register === null && uses(row, width.key) === width.factor) || gutter.bounds.width <= 0) return;
+      dividers.push({ id: `${gutter.id}/gutter`, parentId: parent.id, leftId: gutter.id, rightId: gutter.id, gutter: true,
+        x: gutter.bounds.x + gutter.bounds.width / 2, ...vertical, leftWidth: gutter.bounds.width, rightWidth: gutter.bounds.width,
+        ...widthChange(row, [[j, 1, width]]) });
+    });
   }
   return dividers;
+}
+
+type LengthWidth = Extract<ColumnWidth, { kind: "length" }>;
+type Row = { columns: readonly BeamerObjectNode[]; widths: readonly (ColumnWidth | null)[] };
+
+/** The row's columns that use a length, weighted by their factor of it. */
+function uses(row: Row, key: string): number {
+  return row.widths.reduce((sum, width) => sum + (width?.kind === "length" && width.key === key ? width.factor : 0), 0);
+}
+
+/**
+ * Each listed column's width changes by `sign` × the divider's movement; the
+ * lengths behind them change for every column that uses them.
+ */
+function widthChange(row: Row, changes: readonly (readonly [number, 1 | -1, LengthWidth])[]): Pick<BeamerColumnDivider, "sources" | "range"> {
+  const sources = changes.map(([j, sign, width]): BeamerColumnWidthSource => {
+    const lengthPt = requireArrayValue(row.columns, j).bounds.width / width.factor;
+    return { value: width.value, perPt: width.value.value / lengthPt, ratePerPt: sign / width.factor, register: width.register, uses: uses(row, width.key) };
+  });
+  // Every column that changes keeps a usable width; a gutter may close.
+  let min = -Infinity, max = Infinity;
+  row.widths.forEach((width, j) => {
+    const k = width?.kind === "length" ? changes.findIndex(([, , changed]) => changed.key === width.key) : -1;
+    if (k < 0 || width?.kind !== "length") return;
+    const column = requireArrayValue(row.columns, j);
+    const perDelta = width.factor * requireArrayValue(sources, k).ratePerPt;
+    const limit = ((isGutter(column) ? 0 : Math.min(12, column.bounds.width)) - column.bounds.width) / perDelta;
+    if (perDelta > 0) min = Math.max(min, limit); else max = Math.min(max, limit);
+  });
+  return { sources, range: { min: Math.min(0, min), max: Math.max(0, max) } };
 }
 
 export function beamerImageResizeTarget(source: string, layout: BeamerFrameLayout, objectId: string): BeamerImageResizeTarget | null {
@@ -123,27 +287,25 @@ function formatValue(source: string, numeric: NumericValue, value: number): Tikz
 }
 
 /**
- * The divider moved by `deltaPt`. The left width is the shortest decimal that
- * puts the divider within `tolerancePt` of the pointer; the right one takes
- * up the rest, so widths in the same unit keep their exact sum.
+ * The divider moved by `deltaPt`. Each length is the shortest decimal, in its
+ * authored unit, that keeps every column using it within `tolerancePt` of
+ * the width dragged to. Two widths in the same unit that trade the same
+ * points keep their exact sum.
  */
 export function beamerColumnResizePatches(source: string, divider: BeamerColumnDivider, deltaPt: number, tolerancePt = POINTER_TOLERANCE_PT): SourcePatch[] {
-  if (!Number.isFinite(deltaPt)) return [];
-  const minimum = Math.min(12, divider.leftWidth, divider.rightWidth);
-  const delta = Math.max(minimum - divider.leftWidth, Math.min(divider.rightWidth - minimum, deltaPt));
-  const leftPerPt = divider.left.value / divider.leftWidth;
-  const rightPerPt = divider.right.value / divider.rightWidth;
+  if (!Number.isFinite(deltaPt) || divider.computed || divider.sources.length === 0) return [];
+  const delta = Math.max(divider.range.min, Math.min(divider.range.max, deltaPt));
   if (Math.abs(delta) <= tolerancePt) return [];
-  const left = Number(shortestDecimal(divider.left.value + delta * leftPerPt, tolerancePt * leftPerPt));
-  const sameUnit = Math.abs(leftPerPt - rightPerPt) <= 1e-9 * Math.max(leftPerPt, rightPerPt);
-  const digits = (value: number) => (String(value).split(".")[1] ?? "").length;
-  const right = sameUnit
-    ? Number((divider.left.value + divider.right.value - left).toFixed(Math.max(digits(left), digits(divider.left.value), digits(divider.right.value))))
-    : Number(shortestDecimal(divider.right.value - delta * rightPerPt, tolerancePt * rightPerPt));
-  return numericPatches(source, [
-    { span: divider.left.span, replacement: formatValue(source, divider.left, left) },
-    { span: divider.right.span, replacement: formatValue(source, divider.right, right) },
-  ]);
+  // A length may move every column that uses it, each within the tolerance.
+  const next = divider.sources.map((length) =>
+    Number(shortestDecimal(length.value.value + delta * length.ratePerPt * length.perPt, tolerancePt / Math.max(1, length.uses) * length.perPt)));
+  const [first, second] = divider.sources;
+  if (first && second && next.length === 2 && first.uses === 1 && second.uses === 1 && Math.abs(first.ratePerPt + second.ratePerPt) < 1e-9 &&
+    Math.abs(first.perPt - second.perPt) <= 1e-9 * Math.max(first.perPt, second.perPt)) {
+    const digits = (value: number) => (String(value).split(".")[1] ?? "").length;
+    next[1] = Number((first.value.value + second.value.value - requireArrayValue(next, 0)).toFixed(Math.max(digits(requireArrayValue(next, 0)), digits(first.value.value), digits(second.value.value))));
+  }
+  return numericPatches(source, divider.sources.map((length, k) => ({ span: length.value.span, replacement: formatValue(source, length.value, requireArrayValue(next, k)) })));
 }
 
 /**

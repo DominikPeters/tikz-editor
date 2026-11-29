@@ -138,6 +138,11 @@ describe("deck inspector models", () => {
     });
   });
 
+  it("leaves slide-only frame options out of a one-frame poster", async () => {
+    const fx = await fixture();
+    expect(buildDeckFrameInspector(SOURCE, fx.frameId, undefined, { poster: true })?.fields.map((field) => field.id)).toEqual(["alignment", "plain", "fragile"]);
+  });
+
   it("describes frame options without the frame title", async () => {
     const fx = await fixture();
     const model = buildDeckFrameInspector(SOURCE, fx.frameId);

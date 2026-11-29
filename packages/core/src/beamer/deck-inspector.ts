@@ -31,6 +31,8 @@ import { enumerateTemplateText } from "../text/tex/enumerate-template.js";
 export type DeckInspectorWrite =
   | { kind: "setColor"; role: string; side: "fg" | "bg" }
   | { kind: "setClassOption"; key: "aspectratio" | "font-size" }
+  /** beamerposter's page options; `width` and `height` in cm. */
+  | { kind: "setPosterPage"; key: "size" | "orientation" | "scale" | "width" | "height" }
   | { kind: "setNavigationSymbols" }
   | { kind: "setMetadataShort"; field: BeamerChromeMetadataField }
   | { kind: "setThemeOption"; key: string }
@@ -697,7 +699,20 @@ const FRAME_ALIGNMENT_OPTIONS = [
 ] as const;
 
 /** `document` is the scan of `source` when the caller has one already. */
+/** Frame options that only mean something in a deck of slides: a one-frame poster leaves them out. */
+const SLIDE_ONLY_FRAME_FIELDS: ReadonlySet<string> = new Set(["shrink", "allowframebreaks", "noframenumbering", "label"]);
+
 export function buildDeckFrameInspector(
+  source: string,
+  frameId: string,
+  document?: BeamerDocumentModel,
+  options: { readonly poster?: boolean } = {}
+): DeckInspectorModel | null {
+  const model = buildFrameInspector(source, frameId, document);
+  return model && options.poster ? { ...model, fields: model.fields.filter(field => !SLIDE_ONLY_FRAME_FIELDS.has(field.id)) } : model;
+}
+
+function buildFrameInspector(
   source: string,
   frameId: string,
   document?: BeamerDocumentModel

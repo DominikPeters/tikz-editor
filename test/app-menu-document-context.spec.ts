@@ -23,4 +23,17 @@ describe("document and presentation menus", () => {
     const close = menu.find(section => section.id === "file")!.items.find(item => item.kind === "command" && item.commandId === APP_MENU_COMMAND_IDS.CLOSE_DOCUMENT);
     expect(close).toMatchObject({ label: "Close Window" });
   });
+  it("leaves the slide strip, overlays and notes out of a one-frame poster's menus", () => {
+    const commands = (menu: ReturnType<typeof appMenuForDocument>) => menu.flatMap(section => section.items.flatMap(item => item.kind === "command" ? [item] : []));
+    const deck = commands(appMenuForDocument(APP_MENU_DEFINITION, { kind: "beamer", nestedDrawing: false, presenting: false }));
+    const poster = commands(appMenuForDocument(APP_MENU_DEFINITION, { kind: "beamer", nestedDrawing: false, presenting: false, poster: true }));
+    for (const id of [APP_MENU_COMMAND_IDS.TOGGLE_FIGURES_PANEL, APP_MENU_COMMAND_IDS.TOGGLE_BUILDS_PANEL, APP_MENU_COMMAND_IDS.TOGGLE_NOTES_PANEL]) {
+      expect(deck.some(item => item.commandId === id)).toBe(true);
+      expect(poster.some(item => item.commandId === id)).toBe(false);
+    }
+    expect(poster.find(item => item.commandId === APP_MENU_COMMAND_IDS.FIT_TO_CONTENT)).toMatchObject({ label: "Fit Page" });
+    expect(poster.some(item => item.commandId === APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN)).toBe(true);
+    const drawing = commands(appMenuForDocument(APP_MENU_DEFINITION, { kind: "tikz", nestedDrawing: false, presenting: false, poster: true }));
+    expect(drawing.some(item => item.commandId === APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN)).toBe(false);
+  });
 });

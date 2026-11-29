@@ -38,11 +38,20 @@ export const DOCK_PANEL_IDS = {
 
 const P = DOCK_PANEL_IDS;
 
-export function panelTitle(panelId: string, kind: DocumentKind): string {
+/**
+ * The arrangement a document is edited in: a one-frame beamerposter document
+ * has its own, without the slide strip and the overlay and note panels.
+ */
+export type DockLayoutKind = DocumentKind | "poster";
+
+/** Panels a poster's arrangement leaves out. */
+export const POSTER_HIDDEN_PANELS: readonly string[] = [P.figureNavigator, P.builds, P.notes];
+
+export function panelTitle(panelId: string, kind: DockLayoutKind): string {
   const titles: Record<string, string> = {
     [P.source]: "Source",
     [P.canvas]: "Canvas",
-    [P.figureNavigator]: kind === "beamer" ? "Slides" : "Figures",
+    [P.figureNavigator]: kind !== "tikz" ? "Slides" : "Figures",
     [P.inspector]: "Inspector",
     [P.builds]: "Overlays",
     [P.notes]: "Notes",
@@ -53,12 +62,12 @@ export function panelTitle(panelId: string, kind: DocumentKind): string {
   return titles[panelId] ?? panelId;
 }
 
-function panelIcon(panelId: string, kind: DocumentKind): ReactNode {
+function panelIcon(panelId: string, kind: DockLayoutKind): ReactNode {
   const props = { size: 13, "aria-hidden": true, className: "dock-tab-icon" } as const;
   switch (panelId) {
     case P.source: return <RiCodeSSlashLine {...props} />;
     case P.canvas: return <RiImageLine {...props} />;
-    case P.figureNavigator: return kind === "beamer" ? <RiSlideshowLine {...props} /> : <RiLayoutGridLine {...props} />;
+    case P.figureNavigator: return kind !== "tikz" ? <RiSlideshowLine {...props} /> : <RiLayoutGridLine {...props} />;
     case P.inspector: return <RiEqualizerLine {...props} />;
     case P.builds: return <RiStackLine {...props} />;
     case P.notes: return <RiStickyNoteLine {...props} />;
@@ -98,8 +107,8 @@ const PANEL_SIDES: Record<string, DockSide> = {
   [P.assistant]: "right",
 };
 
-export function panelHomeSide(panelId: string, kind: DocumentKind): DockSide | undefined {
-  if (kind === "beamer") {
+export function panelHomeSide(panelId: string, kind: DockLayoutKind): DockSide | undefined {
+  if (kind !== "tikz") {
     if (panelId === P.source) return "below-canvas";
     if (panelId === P.figureNavigator) return "left";
   }
@@ -221,7 +230,7 @@ function tabStripMode(tabset: TabSetNode): "labels" | "selectedLabel" | "icons" 
  * inactive tabs keep only their icon; the label stays in the DOM, visually
  * hidden, for screen readers and for tests that select tabs by name.
  */
-export function renderDockTab(node: TabNode, values: ITabRenderValues, kind: DocumentKind, onLaidOut: (tabset: TabSetNode) => void): void {
+export function renderDockTab(node: TabNode, values: ITabRenderValues, kind: DockLayoutKind, onLaidOut: (tabset: TabSetNode) => void): void {
   const name = node.getName();
   const parent = node.getParent();
   if (!(parent instanceof TabSetNode)) return;
@@ -257,21 +266,22 @@ type DockMenuHost = {
   persist(): void;
 };
 
-function panelAvailable(panelId: string, kind: DocumentKind): boolean {
+function panelAvailable(panelId: string, kind: DockLayoutKind): boolean {
+  if (kind === "poster" && POSTER_HIDDEN_PANELS.includes(panelId)) return false;
   if (panelId === P.builds || panelId === P.notes) return kind === "beamer";
   if (panelId === P.assistant) return typeof getActiveEditorPlatform().assistant?.startTurn === "function";
   return true;
 }
 
 /** The panels a dock's ▾ menu offers: those docked there and those that live there when shown. */
-function dockMenuPanels(model: Model, tabset: TabSetNode, kind: DocumentKind): string[] {
+function dockMenuPanels(model: Model, tabset: TabSetNode, kind: DockLayoutKind): string[] {
   const side = dockSideOf(model, tabset);
   const here = tabset.getChildren().map(child => child.getId()).filter(id => id !== P.canvas);
   const home = Object.keys(PANEL_SIDES).filter(id => side != null && panelHomeSide(id, kind) === side && model.getNodeById(id) == null);
   return [...here, ...home].filter(id => TOGGLE_COMMANDS[id] !== undefined && panelAvailable(id, kind));
 }
 
-export function useDockPanelMenus(host: DockMenuHost, kind: DocumentKind) {
+export function useDockPanelMenus(host: DockMenuHost, kind: DockLayoutKind) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
 
   const show = useCallback((event: MouseEvent<HTMLElement>, items: readonly AppMenuItem[], bindings: CommandBindings) => {

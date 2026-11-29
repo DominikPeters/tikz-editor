@@ -13,6 +13,7 @@ import {
   RiArrowGoBackLine,
   RiArrowGoForwardLine,
   RiAspectRatioLine,
+  RiLayoutColumnLine,
   RiCloseLine,
   RiFullscreenExitLine,
   RiIndentDecrease,
@@ -31,6 +32,7 @@ import { CanvasPanel } from "./canvas-panel/CanvasPanel";
 import type { EditorCommandRuntime } from "./editor-command-runtime";
 import { RootNavigator } from "./RootNavigator";
 import { insertSlideAfterCurrent } from "../presentation/NewSlideButton";
+import { useSinglePagePoster } from "../presentation/poster-mode";
 import { InAppPresentationHost } from "../presentation/InAppPresentation";
 import { hasMultipleRoots, snapshotRoots } from "../root-inventory";
 import { InspectorPanelSwitch } from "./inspector-panel/InspectorPanelSwitch";
@@ -337,14 +339,16 @@ export function IpadEditorShell({
   }, [dispatch]);
 
   const deckMode = documentKind === "beamer";
-  const activeRightTab = coerceRightSidebarTab(rightSidebarTab, deckMode);
-  const rightPanelOpen = showInspectorPanel || showObjectsPanel || showStylesPanel || (deckMode && showBuildsPanel);
-  const rightPanelTabs = deckMode ? RIGHT_PANEL_TABS : RIGHT_PANEL_TABS.filter((tab) => tab !== "builds");
+  // A one-frame poster has no slide strip and no overlays tab.
+  const poster = useSinglePagePoster();
+  const activeRightTab = coerceRightSidebarTab(rightSidebarTab, deckMode && !poster);
+  const rightPanelOpen = showInspectorPanel || showObjectsPanel || showStylesPanel || (deckMode && !poster && showBuildsPanel);
+  const rightPanelTabs = deckMode && !poster ? RIGHT_PANEL_TABS : RIGHT_PANEL_TABS.filter((tab) => tab !== "builds");
   const activeRightPanelLabel = RIGHT_PANEL_LABELS[activeRightTab];
   const hasMultipleFigures = hasMultipleRoots(snapshotRoots(snapshot).length);
   const deckLocked = useEditorStore(s => !!s.documents[s.activeDocumentId]?.assistantLockReason);
   // A deck lists its slides even while it has only one.
-  const navigatorAvailable = deckMode || hasMultipleFigures;
+  const navigatorAvailable = (deckMode && !poster) || hasMultipleFigures;
   const showFigureStrip = navigatorAvailable && showFiguresPanel;
   // In landscape the navigator is a column docked on the left, as in Keynote;
   // in portrait, where the slide leaves room above it, a strip along the top.
@@ -354,7 +358,7 @@ export function IpadEditorShell({
   // Decks open with their slides showing, as on the desktop.
   const deckNavigatorShownForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!deckMode || deckNavigatorShownForRef.current === activeDocumentId) return;
+    if (!deckMode || poster || deckNavigatorShownForRef.current === activeDocumentId) return;
     deckNavigatorShownForRef.current = activeDocumentId;
     // From the store as it is now: the initial-layout pass above may have
     // just closed panels this render's values still show open.
@@ -370,7 +374,7 @@ export function IpadEditorShell({
       assistantVisible: false,
       activeRightTab: coerceRightSidebarTab(current.rightSidebarTab, true)
     });
-  }, [activeDocumentId, deckMode, dispatch]);
+  }, [activeDocumentId, deckMode, poster, dispatch]);
   const statusText = pendingRequestId ? "Rendering…" : canvasStatusHint;
 
   const toggleSourcePanel = useCallback(() => {
@@ -697,7 +701,7 @@ export function IpadEditorShell({
             data-testid="ipad-navigator"
           >
             <RootNavigator vertical={navigatorDocked} />
-            {deckMode ? (
+            {deckMode && !poster ? (
               <button
                 type="button"
                 className={css.navigatorAdd}
@@ -895,12 +899,20 @@ export function IpadEditorShell({
                 onSelect={zoomToActualSize}
               />
               <IpadMenuItem
-                label={slideView ? "Fit Slide" : "Fit to Content"}
+                label={poster ? "Fit Page" : slideView ? "Fit Slide" : "Fit to Content"}
                 icon={<RiAspectRatioLine size={18} />}
                 checked={fitToContentModeActive}
                 disabled={!commandRuntime.bindings[APP_MENU_COMMAND_IDS.FIT_TO_CONTENT].enabled}
                 onSelect={fitToContent}
               />
+              {slideView ? (
+                <IpadMenuItem
+                  label="Zoom to Column"
+                  icon={<RiLayoutColumnLine size={18} />}
+                  disabled={!commandRuntime.bindings[APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN].enabled}
+                  onSelect={() => { runZoomCommand(APP_MENU_COMMAND_IDS.ZOOM_TO_COLUMN); }}
+                />
+              ) : null}
             </IpadMenu>
           </IpadPopover>
           {slideView && !fitToContentModeActive ? (
@@ -908,8 +920,8 @@ export function IpadEditorShell({
               type="button"
               className={css.fitChipButton}
               onClick={fitToContent}
-              aria-label="Fit Slide"
-              title="Fit Slide"
+              aria-label={poster ? "Fit Page" : "Fit Slide"}
+              title={poster ? "Fit Page" : "Fit Slide"}
               data-testid="ipad-fit-button"
             >
               <RiAspectRatioLine size={18} aria-hidden />

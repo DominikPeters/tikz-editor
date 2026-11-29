@@ -5,6 +5,7 @@ import { useDeckResize, type DeckResizeTarget } from "./useDeckResize";
 import { DeckCropOverlay } from "./DeckCropOverlay";
 import { deckCropMatches, stopDeckCrop, useDeckCropStore } from "./deck-crop-store";
 import css from "./CanvasPanel.module.css";
+import { openSourcePanel } from "../open-source-panel";
 
 export function DeckResizeOverlay({ source, layout, index, selected, scale, svgRef, closeText }: {
   source: string; layout: BeamerFrameLayout | null; index: BeamerObjectIndex | null;
@@ -48,6 +49,11 @@ export function DeckResizeOverlay({ source, layout, index, selected, scale, svgR
     if (!dx && !dy) return;
     event.preventDefault(); event.stopPropagation(); nudge(target, dx, dy);
   };
+  const revealWidth = (span: { from: number; to: number }) => {
+    const state = useEditorStore.getState();
+    openSourcePanel();
+    state.dispatch({ type: "REVEAL_SOURCE", documentId: state.activeDocumentId, sourceRevision: state.sourceRevision, span });
+  };
   if (!layout || locked || toolMode !== "select") return null;
   const size = 7 / scale;
   return <g data-testid="deck-resize-overlay" onClick={(event) => { event.stopPropagation(); }}>
@@ -55,12 +61,24 @@ export function DeckResizeOverlay({ source, layout, index, selected, scale, svgR
       const target: DeckResizeTarget = { kind: "columns", divider };
       const active = dragging?.kind === "columns" && dragging.divider.id === divider.id;
       const selectedPair = selected && [divider.parentId, divider.leftId, divider.rightId].includes(selected.id);
+      const computed = divider.computed;
+      if (computed) {
+        return <g key={divider.id} className={css.deckColumnDivider} data-visible={selectedPair ? "true" : undefined} data-computed="true"
+          data-testid="deck-column-divider-source" role="button" aria-label={`Show column width ${i + 1} in Source`} tabIndex={0}
+          onPointerDown={(event) => { if (event.button === 0) { event.preventDefault(); event.stopPropagation(); revealWidth(computed); } }}
+          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); revealWidth(computed); } }}>
+          <title>Show width in Source</title>
+          <line x1={divider.x} x2={divider.x} y1={divider.y} y2={divider.y + divider.height} className={css.deckDividerHit} strokeWidth={12 / scale} />
+          <line x1={divider.x} x2={divider.x} y1={divider.y} y2={divider.y + divider.height} className={css.deckDividerLine} />
+        </g>;
+      }
       return <g key={divider.id} className={css.deckColumnDivider} data-visible={active || selectedPair ? "true" : undefined}
-        data-testid="deck-column-divider" role="separator" aria-label={`Resize columns at divider ${i + 1}`}
+        data-testid={divider.gutter ? "deck-gutter-handle" : "deck-column-divider"} data-gutter={divider.gutter ? "true" : undefined}
+        role="separator" aria-label={divider.gutter ? `Resize gutters at gutter ${i + 1}` : `Resize columns at divider ${i + 1}`}
         aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
         aria-valuenow={Math.round(100 * divider.leftWidth / (divider.leftWidth + divider.rightWidth))}
         tabIndex={0} onPointerDown={(event) => { begin(event, target); }} onKeyDown={(event) => { onKeyDown(event, target); }}>
-        <title>Resize adjacent columns</title>
+        <title>{divider.gutter ? `Resize gutters (\\${divider.sources[0]?.register ?? "width"})` : divider.sources.length === 1 && divider.sources[0]?.register ? `Resize columns (\\${divider.sources[0].register})` : "Resize adjacent columns"}</title>
         <line x1={divider.x} x2={divider.x} y1={divider.y} y2={divider.y + divider.height} className={css.deckDividerHit} strokeWidth={12 / scale} />
         <line x1={divider.x} x2={divider.x} y1={divider.y} y2={divider.y + divider.height} className={css.deckDividerLine} />
         <rect x={divider.x - 1.5 / scale} y={divider.y + divider.height / 2 - 9 / scale} width={3 / scale} height={18 / scale} rx={1.5 / scale} className={css.deckDividerGrip} />

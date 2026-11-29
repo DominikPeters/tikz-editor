@@ -131,6 +131,7 @@ export const APP_MENU_COMMAND_IDS = {
   NODE_POSITION_RELATIVE_TO: "node.position-relative-to",
   NODE_CONVERT_TO_ABSOLUTE: "node.convert-to-absolute",
   FIT_TO_CONTENT: "view.fit-to-content",
+  ZOOM_TO_COLUMN: "view.zoom-to-column",
   ZOOM_IN: "view.zoom-in",
   ZOOM_OUT: "view.zoom-out",
   TOGGLE_GRID: "view.toggle-grid",
