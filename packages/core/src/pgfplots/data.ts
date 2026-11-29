@@ -9,7 +9,7 @@ import { expandForeachList } from "../foreach/list.js";
 import { compilePgfMathExpression, type PgfMathDeclaredFunction, type PgfMathTrigFormat } from "../semantic/pgfmath/evaluator.js";
 import { readPgfFloat, readPgfNumber, stripBraces, type PlotFilter, type PlotModel } from "./model.js";
 import { compileTableExpression, type CompiledTableExpression } from "./table-expr.js";
-import { applyTableKeys, defaultTableSettings, readTableNumber, readTableText, resolveColumn, type ColumnSource, type TableSettings } from "./table.js";
+import { applyTableKeys, defaultTableSettings, isTableColumnKey, readTableNumber, readTableText, resolveColumn, type ColumnSource, type TableSettings } from "./table.js";
 
 export type PlotPoint = {
   x: number;
@@ -216,7 +216,7 @@ function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io
   };
   // A table read by \pgfplotstableread keeps the format it was read with; later format keys only select columns.
   const macroSource = input.source.kind === "macro";
-  note(applyTableKeys(settings, macroSource ? io.tableKeys.filter((entry) => entry.kind !== "unknown" && /^(?:\/pgfplots\/)?table\/(?:x|y|meta)(?: |$)/u.test(entry.key.trim())) : io.tableKeys, false));
+  note(applyTableKeys(settings, macroSource ? io.tableKeys.filter((entry) => entry.kind !== "unknown" && isTableColumnKey(entry.key)) : io.tableKeys, false));
   let text: string;
   let offset: number;
   let inline: boolean;
@@ -266,7 +266,10 @@ function collectTable(input: PlotTableInput, source: string, plot: PlotModel, io
       inline = false;
     }
   }
-  note(applyTableKeys(settings, input.options?.entries ?? [], true));
+  const inputOptions = input.options?.entries ?? [];
+  note(applyTableKeys(settings, macroSource
+    ? inputOptions.filter((entry) => entry.kind !== "unknown" && (isTableColumnKey(entry.key) || /^(?:\/pgfplots\/)?(?:table\/)?each nth point$/u.test(entry.key.trim())))
+    : inputOptions, true));
   for (const n of notes) if (n.code.startsWith("unsupported-pgfplots-key:table/")) {
     // A selector key the reader does not know may change which data is plotted: do not guess.
     if (/table\/(?:x|y|z)(?: |$)/u.test(n.code)) return { kind: "unsupported", reason: `table option \`${n.code.slice("unsupported-pgfplots-key:table/".length)}\``, span: n.span };

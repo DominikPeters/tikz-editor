@@ -4,7 +4,7 @@
  * options into a typed `AxisModel`, and each `\addplot`'s options (with the
  * cycle list) into a `PlotModel`. Pure: no scene, no text engine.
  */
-import type { AddPlotStatement, AxisStatement, Span } from "../ast/types.js";
+import type { AddPlotStatement, AxisBodyItem, AxisStatement, Span } from "../ast/types.js";
 import { parseOptionListRaw } from "../options/parse.js";
 import type { OptionEntry, OptionListAst } from "../options/types.js";
 import { parseLength } from "../semantic/coords/parse-length.js";
@@ -949,6 +949,34 @@ export type AxisModelInput = {
   /** Settings made in the axis body that are in effect at the point of interest, in order (behaviour AB). */
   bodySettings: readonly OptionListAst[];
 };
+
+/** Settings statements of the axis body as option lists (behaviour AB): `\pgfplotsset`, and the `/pgfplots/` keys (and `mark`) of `\tikzset`/`\pgfkeys`. */
+export function bodySettingList(item: AxisBodyItem): OptionListAst | null {
+  if (item.kind === "PgfplotsSet") return item.optionList;
+  if (item.kind !== "TikzSet" && item.kind !== "Pgfkeys") return null;
+  const tikzset = item.kind === "TikzSet";
+  const entries = item.optionList.entries.filter((entry) => entry.kind !== "unknown" && (entry.key.trim().startsWith("/pgfplots/") || (tikzset && /^(?:\/tikz\/)?mark$/u.test(entry.key.trim()))));
+  if (entries.length === 0) return null;
+  return { ...item.optionList, entries, raw: `[${entries.map((entry) => entry.raw).join(",")}]` };
+}
+
+/** A plot's axis model (AB1/AB2): the final state, with the keys read at the `\addplot` taken from the settings in effect there. */
+export type PlotAxisModel = AxisModel & { capturedPlotDefaults: readonly PgfplotsKeyUse[] };
+export function plotAxisModel(final: AxisModel, captured: AxisModel): PlotAxisModel {
+  const styles = new Map(final.styles);
+  // `every axis plot no N` is installed when the plot is read (E24 c-every-axis-plot-no).
+  for (const name of styles.keys()) if (name.startsWith("every axis plot no ")) styles.delete(name);
+  for (const [name, lists] of captured.styles) if (name.startsWith("every axis plot no ")) styles.set(name, lists);
+  return {
+    ...final,
+    styles,
+    plotDefaults: [...captured.plotDefaults.filter((use) => isSurveyPlotKey(use.key)), ...final.plotDefaults.filter((use) => !isSurveyPlotKey(use.key))],
+    cycleList: captured.cycleList,
+    cycleListShift: captured.cycleListShift,
+    tableKeys: captured.tableKeys,
+    capturedPlotDefaults: captured.plotDefaults
+  };
+}
 
 export function resolveAxisModel(input: AxisModelInput): AxisModel {
   const styles = createInitialStyleRegistry();

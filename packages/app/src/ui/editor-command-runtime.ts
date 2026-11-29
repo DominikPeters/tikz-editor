@@ -340,9 +340,11 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     }
     // A slide picture keeps the size it has on its slide (\textwidth of its column…).
     const documentLengths = snapshot.pictureDocumentLengths;
+    const overlayStep = snapshot.pictureFrameSteps?.step;
     void import("./export-commands").then((mod) => mod.exportStandaloneLatexDownload(source, activeRootId, {
       fileName: "tikz-export.tex",
-      ...(documentLengths ? { documentLengths } : {})
+      ...(documentLengths ? { documentLengths } : {}),
+      ...(overlayStep !== undefined ? { overlayStep } : {})
     }));
   };
 

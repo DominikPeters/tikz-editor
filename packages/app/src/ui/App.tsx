@@ -394,6 +394,7 @@ function EditorApp() {
     source: string;
     activeRootId: string | null;
     fileRef: DocumentFileRef | null;
+    overlayStep: number;
   } | null>(null);
   const [compiledSlide, setCompiledSlide] = useState<{
     source: string;
@@ -538,9 +539,10 @@ function EditorApp() {
     setCompiledPictureSource({
       source,
       activeRootId,
-      fileRef: activeDocumentFileRef
+      fileRef: activeDocumentFileRef,
+      overlayStep: activeDeckStep ?? 1
     });
-  }, [activeDocumentFileRef, activeRootId, source]);
+  }, [activeDeckStep, activeDocumentFileRef, activeRootId, source]);
   const handleShowCompiledSlideCommand = useCallback(() => {
     const root = parseDocumentRootId(activeRootId ?? "");
     setCompiledSlide({
@@ -2267,6 +2269,7 @@ function EditorApp() {
             source={compiledPictureSource.source}
             activeRootId={compiledPictureSource.activeRootId}
             documentFileRef={compiledPictureSource.fileRef}
+            overlayStep={compiledPictureSource.overlayStep}
             onClose={() => { setCompiledPictureSource(null); }}
             {...(platform.latex === undefined ? {} : { latex: platform.latex })}
             showOpenInNewTab={!platform.id.startsWith("desktop")}

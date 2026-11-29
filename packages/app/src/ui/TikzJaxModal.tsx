@@ -68,6 +68,7 @@ type TikzJaxModalProps = {
   source: string;
   activeRootId: string | null;
   documentFileRef?: DocumentFileRef | null;
+  overlayStep?: number;
   onClose: () => void;
   latex?: PlatformLatex;
   showOpenInNewTab?: boolean;
@@ -78,6 +79,7 @@ export function TikzJaxModal({
   source,
   activeRootId,
   documentFileRef = null,
+  overlayStep = 1,
   onClose,
   latex,
   showOpenInNewTab = true,
@@ -131,6 +133,7 @@ export function TikzJaxModal({
       const latexDocument = createStandaloneLatexExportArtifact({
         source,
         activeFigureId: activeRootId,
+        overlayStep,
         documentClassOptions: ["dvisvgm", "border=2pt"]
       }).text;
       const readLastCompileLog = latex.readLastCompileLog;
@@ -183,7 +186,7 @@ export function TikzJaxModal({
         window.clearInterval(pollId);
       }
     };
-  }, [activeRootId, documentFileRef, latex, source]);
+  }, [activeRootId, documentFileRef, latex, overlayStep, source]);
 
   // TikZJax fallback path
   useEffect(() => {

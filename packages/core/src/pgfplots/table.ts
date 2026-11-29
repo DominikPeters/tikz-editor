@@ -48,6 +48,11 @@ const SEPARATORS: Record<string, TableColumnSeparator> = {
 
 export type TableKeyProblem = { key: string; value: string; span: Span; reason: "unsupported" | "invalid" };
 
+/** Keys that refer to a column of an already-read table. */
+export function isTableColumnKey(key: string): boolean {
+  return /^(?:\/pgfplots\/)?(?:table\/)?(?:x|y|z|meta)(?:\s|$)/u.test(key.trim());
+}
+
 /** `{(,),\ ,\#}` → the characters. */
 function readCharList(raw: string): string[] {
   return splitTopLevelList(stripBraces(raw)).flatMap((item) => {

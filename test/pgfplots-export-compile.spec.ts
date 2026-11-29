@@ -54,6 +54,21 @@ a b
 \end{tikzpicture}`)
   },
   {
+    name: "table declared inside an axis",
+    comparePageSize: true,
+    source: doc(String.raw`\pgfplotsset{compat=1.18}`, String.raw`\begin{tikzpicture}
+\begin{axis}
+\pgfplotstableset{col sep=comma}
+\pgfplotstableread{
+a,b
+1,20
+2,30
+}\data
+\addplot table[x=a,y=b]{\data};
+\end{axis}
+\end{tikzpicture}`)
+  },
+  {
     name: "bare picture",
     source: String.raw`\begin{tikzpicture}
 \begin{axis}[xlabel=$x$, ylabel=$y$]
@@ -445,12 +460,39 @@ const BEAMER_FIXTURES = new URL("./fixtures/beamer/pgfplots/", import.meta.url);
 const beamerDeck = (name: string): string => readFileSync(new URL(`${name}.tex`, BEAMER_FIXTURES), "utf8");
 
 describe("pgfplots in Beamer decks: standalone export of a slide picture", () => {
-  it("exports the picture a deck root id names, not the deck's first", () => {
+  it("exports the first overlay of the picture named by the deck root", () => {
     const source = beamerDeck("d13-overlay-matrix");
     const artifact = createStandaloneLatexExportArtifact({ source, activeFigureId: "frame:2:tikzpicture:0" });
     expect(artifact.complete).toBe(true);
-    expect(artifact.text).toContain("\\alt<2>");
+    expect(artifact.text).toContain("\\addplot coordinates {(0,1) (1,0)};");
+    expect(artifact.text).not.toContain("\\addplot coordinates {(0,0) (1,1)};");
+    expect(artifact.text).not.toMatch(/\\(?:alt|only)</u);
+  });
+  it.each([1, 2])("projects the plot and its legend on overlay %d", (overlayStep) => {
+    const source = beamerDeck("d13-overlay-matrix");
+    const artifact = createStandaloneLatexExportArtifact({ source, activeFigureId: "frame:0:tikzpicture:0", overlayStep });
+    expect(artifact.complete).toBe(true);
     expect(artifact.text).not.toContain("\\only<2>");
+    expect(artifact.text.includes("\\addplot coordinates {(0,3) (1,3)};")).toBe(overlayStep === 2);
+    expect(artifact.text.includes("\\addlegendentry{X}")).toBe(overlayStep === 2);
+  });
+  it.skipIf(!runTex).each([1, 2])("compiles the projected Beamer picture on overlay %d", async (overlayStep) => {
+    const source = beamerDeck("d13-overlay-matrix");
+    for (const frame of [0, 2, 4]) {
+      const artifact = createStandaloneLatexExportArtifact({ source, activeFigureId: `frame:${String(frame)}:tikzpicture:0`, overlayStep });
+      const compiled = await compile(artifact.text);
+      expect(compiled.status, compiled.log).toBe(0);
+      expect(compiled.pages).toBe(1);
+    }
+  }, 60_000);
+  it("exports a named picture wrapped by a frame-level conditional", () => {
+    const source = beamerDeck("d13-overlay-matrix")
+      .replace("\\begin{tikzpicture}", "\\only<2>{\\begin{tikzpicture}")
+      .replace("\\end{tikzpicture}", "\\end{tikzpicture}}");
+    const artifact = createStandaloneLatexExportArtifact({ source, activeFigureId: "frame:0:tikzpicture:0" });
+    expect(artifact.complete).toBe(true);
+    expect(artifact.text).toContain("\\addplot coordinates {(0,0) (1,1)};");
+    expect(artifact.text).not.toContain("\\begin{frame}");
   });
   it("sets the lengths of the picture's place on the slide that it names", async () => {
     const source = beamerDeck("d2-columns");

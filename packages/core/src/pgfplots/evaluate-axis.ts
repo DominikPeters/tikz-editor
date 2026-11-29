@@ -51,7 +51,7 @@ import type { FeatureUsage, PgfplotsAxisEditInfo, ResolvedStyle, SceneClipPath, 
 import { createEditHandle } from "../semantic/edit-handles.js";
 import { axisDescriptionTextSpan, axisSubSelectionId } from "./edit-ids.js";
 import { applyPgfMathScopeOptions, readPgfMathScope } from "../semantic/pgfmath/scope.js";
-import { collectPlotData, filterPlotPoints, type PlotMathEnvironment, type PlotPoint } from "./data.js";
+import { collectPlotData, filterPlotPoints, normalizeUnbounded, type PlotMathEnvironment, type PlotPoint, type ReadTableMacro } from "./data.js";
 import { cachedPlotData, stableKeyText } from "./eval-cache.js";
 import { axisLegendEntries, emitLegend, type LegendImageSource, type LegendMarks } from "./legend-emit.js";
 import { associateLegend, type LegendAssociation } from "./legend.js";
@@ -60,8 +60,8 @@ import { flattenStyleEntries, keyUsesToOptionList, styleLists, type PgfplotsKeyU
 import { applyUnitVectorRatio, axisLineCoordinate, boxSize as computeAxisLayoutSize, boxSizeWithoutLimits, computeAxisLayout, extendAxisLayout, type AxisLayout, type Box, type LabelGeometry, type LabelRequest, type LabelRole, type Point, type Segment } from "./layout.js";
 import { computeLimits } from "./limits.js";
 import { renderPathWithArrows } from "../svg/arrows/render.js";
-import { COLOR_CYCLE_LIST, isSurveyPlotKey, readLength, readPgfNumber, resolveAxisModel, resolvePlotModel, splitTopLevelList, stripBraces, type AxisModel, type PlotModel } from "./model.js";
-import { readPgfplotsTableFile, readPgfplotsTableMacro } from "./table-io.js";
+import { bodySettingList, COLOR_CYCLE_LIST, isSurveyPlotKey, plotAxisModel, type PlotAxisModel, readLength, readPgfNumber, resolveAxisModel, resolvePlotModel, splitTopLevelList, stripBraces, type AxisModel, type PlotModel } from "./model.js";
+import { readPgfplotsTableFile, readPgfplotsTableMacro, recordPgfplotsTableRead } from "./table-io.js";
 import { formatPgfNumber } from "../semantic/pgfmath/number-format.js";
 import { normalizeColor } from "../semantic/style/colors.js";
 import { barCorners, barGroups, barRects, stackPlots } from "./bars.js";
@@ -370,7 +370,8 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   const { paths: bodyGroups, scopes: bodyScopes } = axisBodyGroupPaths(source, context.source);
   const parent = childFrame(outer, { style: axisEntryStyle(context, outer, source.id, source.beginSpan) });
   const plotBindings = new Map<AddPlotStatement, SemanticContextFrame["macroBindings"]>();
-  const settingBindings = new Map<AxisBodyItem, SemanticContextFrame["macroBindings"]>();
+  const plotTables = new Map<string, ReadTableMacro | null>();
+  const surveySettings: Array<{ index: number; path: readonly number[]; list: OptionListAst; bindings: SemanticContextFrame["macroBindings"] }> = [];
   pushFrame(context, parent);
   const open: number[] = [];
   try {
@@ -379,10 +380,19 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
       while (open.length > path.length || (open.length > 0 && open[open.length - 1] !== path[open.length - 1])) { popFrame(context); open.pop(); }
       while (open.length < path.length) { pushFrame(context, childFrame(currentFrame(context), {})); open.push(path[open.length] ?? -1); }
       const bindings = currentFrame(context).macroBindings;
-      if (isAxisDefinition(item)) host.evaluateStatement(item);
-      else if (item.kind === "AddPlot") plotBindings.set(item, bindings.fork());
-      else {
-        if (bodySettingList(item)) settingBindings.set(item, bindings.fork());
+      if (item.kind === "PgfplotsTableRead") {
+        const localSettings = surveySettings.filter((setting) => setting.path.every((id, i) => path[i] === id)).map((setting) => setting.list);
+        recordPgfplotsTableRead(context, item, [...readPgfplotsSettings(context), ...localSettings]);
+        markFeature("pgfplots_addplot_table", "supported");
+      } else if (isAxisDefinition(item)) host.evaluateStatement(item);
+      else if (item.kind === "AddPlot") {
+        plotBindings.set(item, bindings.fork());
+        if (item.input.kind === "table" && item.input.source.kind === "macro") {
+          plotTables.set(item.id, readPgfplotsTableMacro(context, item.input.source.name));
+        }
+      } else {
+        const list = bodySettingList(item);
+        if (list) surveySettings.push({ index, path, list, bindings: bindings.fork() });
         // AB2: TikZ style definitions in the body hold at `\end{axis}`, where plots and embedded TikZ are drawn.
         const tikz = tikzStyleDefinition(item);
         if (tikz) host.evaluateStatement(tikz);
@@ -445,18 +455,16 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   // and the drawing of the plots use the state at `\end{axis}` (top-level
   // settings only); keys read at an `\addplot` use the settings before it.
   const bodySettingsAll: Array<{ index: number; path: readonly number[]; list: OptionListAst }> = [];
-  source.body.forEach((item, index) => {
-    const raw = bodySettingList(item);
-    if (!raw) return;
-    const list = expandWith(raw, settingBindings.get(item) ?? parent.macroBindings);
+  for (const { index, path, list: raw, bindings } of surveySettings) {
+    const list = expandWith(raw, bindings);
     const limits = list.entries.filter((entry) => entry.kind !== "unknown" && LIMIT_KEYS.has(entry.key.replace(/^\/pgfplots\//u, "").trim()));
     for (const entry of limits) {
       // AB5: TeX stops with "Sorry, you can't change `xmin' in this context".
       diagnostics.push({ severity: "error", code: "pgfplots-limit-in-axis-body", message: `\`${(entry.kind === "unknown" ? entry.raw : entry.key).replace(/^\/pgfplots\//u, "").trim()}\` cannot be set inside the axis body.`, span: entry.span });
     }
     const entries = list.entries.filter((entry) => !limits.includes(entry));
-    bodySettingsAll.push({ index, path: bodyGroups[index] ?? [], list: entries.length === list.entries.length ? list : { ...list, entries, raw: `[${entries.map((entry) => entry.raw).join(",")}]` } });
-  });
+    bodySettingsAll.push({ index, path, list: entries.length === list.entries.length ? list : { ...list, entries, raw: `[${entries.map((entry) => entry.raw).join(",")}]` } });
+  }
   const bodySettings = bodySettingsAll.filter((setting) => setting.path.length === 0).map((setting) => setting.list);
   // AC5: the scopes around a body item, outermost first, and their options split
   // into what reaches the plots inside as plot options and their transformation.
@@ -629,7 +637,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
     const io = {
       tableKeys: [...(plotAxisModelAt(bodyIndex) ?? model).tableKeys, ...plot.tableKeys],
       readFile: (name: string) => readPgfplotsTableFile(context, name),
-      tableMacro: (name: string) => readPgfplotsTableMacro(context, name),
+      tableMacro: () => plotTables.get(statement.id) ?? null,
       symbolic: { ...(model.x.symbolic ? { x: model.x.symbolic } : {}), ...(model.y.symbolic ? { y: model.y.symbolic } : {}) }
     };
     const data = cachedPlotData(plotDataCacheKey(statement, plot, context.source, bindings, mathEnvironment, io),
@@ -661,15 +669,10 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
       warned.add(note.code);
       diagnostics.push({ severity: "warning", code: note.code, message: note.message, span: note.span });
     }
-    // Log directions work in the logarithm (Q1); a point without one is
-    // discarded (`unbounded coords=discard`, initially), its neighbours joined (Q2).
+    // Nonpositive values on a log axis are unbounded (Q2).
     const filtered = filterPlotPoints(data.points, plot);
     const points = logAxis
-      ? filtered.flatMap((point) => {
-        const x = toInternal(model.x, point.x); const y = toInternal(model.y, point.y);
-        if ((Number.isFinite(point.x) && !Number.isFinite(x)) || (Number.isFinite(point.y) && !Number.isFinite(y))) return [];
-        return [{ ...point, x, y }];
-      })
+      ? normalizeUnbounded(filtered.map((point) => ({ ...point, x: toInternal(model.x, point.x), y: toInternal(model.y, point.y) })), plot.unboundedCoords)
       : filtered;
     plots.push({ model: plot, points });
     if (plot.handler !== "sharp" || plot.markRepeat !== 1 || plot.markPhase !== 1 || plot.markIndices || model.cycleListShift !== 0 || model.cycleList.join("\n") !== COLOR_CYCLE_LIST.join("\n")) markFeature("pgfplots_plot_styles", "supported");
@@ -1807,17 +1810,6 @@ function trailingCommands(
   return commands;
 }
 
-/** Body statements that only define macros: applied in body order, before the plots read their data. */
-/** Settings statements of the axis body as option lists (behaviour AB): `\pgfplotsset`, and the `/pgfplots/` keys (and `mark`) of `\tikzset`/`\pgfkeys`. */
-function bodySettingList(item: AxisBodyItem): OptionListAst | null {
-  if (item.kind === "PgfplotsSet") return item.optionList;
-  if (item.kind !== "TikzSet" && item.kind !== "Pgfkeys") return null;
-  const tikzset = item.kind === "TikzSet";
-  const entries = item.optionList.entries.filter((entry) => entry.kind !== "unknown" && (entry.key.trim().startsWith("/pgfplots/") || (tikzset && /^(?:\/tikz\/)?mark$/u.test(entry.key.trim()))));
-  if (entries.length === 0) return null;
-  return { ...item.optionList, entries, raw: `[${entries.map((entry) => entry.raw).join(",")}]` };
-}
-
 /**
  * The style definitions (`name/.style`, `.append style`, …) of a `\tikzset` in
  * the body, or a `\tikzstyle`; null when there are none. Other TikZ keys set
@@ -1876,26 +1868,9 @@ function axisOnOverlayStep(axis: AxisStatement, context: SemanticContext): AxisS
 /** Limit keys pgfplots refuses inside the axis body (behaviour AB5). */
 const LIMIT_KEYS = new Set(["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]);
 
-/** A plot's axis model (AB1/AB2): the final state, with the keys read at the `\addplot` taken from the settings in effect there. */
-type PlotAxisModel = AxisModel & { capturedPlotDefaults: readonly PgfplotsKeyUse[] };
-function plotAxisModel(final: AxisModel, captured: AxisModel): PlotAxisModel {
-  const styles = new Map(final.styles);
-  // `every axis plot no N` is installed when the plot is read (E24 c-every-axis-plot-no).
-  for (const name of styles.keys()) if (name.startsWith("every axis plot no ")) styles.delete(name);
-  for (const [name, lists] of captured.styles) if (name.startsWith("every axis plot no ")) styles.set(name, lists);
-  return {
-    ...final,
-    styles,
-    plotDefaults: [...captured.plotDefaults.filter((use) => isSurveyPlotKey(use.key)), ...final.plotDefaults.filter((use) => !isSurveyPlotKey(use.key))],
-    cycleList: captured.cycleList,
-    cycleListShift: captured.cycleListShift,
-    tableKeys: captured.tableKeys,
-    capturedPlotDefaults: captured.plotDefaults
-  };
-}
-
-function isAxisDefinition(item: AxisBodyItem): item is Statement {
-  return item.kind === "MacroDefinition" || item.kind === "MacroAlias" || item.kind === "MacroCommandDefinition" || item.kind === "PgfMath";
+/** Body definitions are applied in order before the plots read their data. */
+function isAxisDefinition(item: AxisBodyItem) {
+  return item.kind === "MacroDefinition" || item.kind === "MacroAlias" || item.kind === "MacroCommandDefinition" || item.kind === "PgfMath" || item.kind === "PgfplotsTableRead";
 }
 
 /** `\label{…}` after a plot: names it for `\ref` in the text; nothing to draw. */

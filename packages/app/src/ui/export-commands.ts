@@ -46,13 +46,12 @@ function reportExportFailure(message: string, error?: unknown): false {
 export async function exportStandaloneLatexDownload(
   source: string,
   activeRootId: string | null,
-  options: { fileName?: string; documentLengths?: Parameters<typeof createStandaloneLatexExportArtifact>[0]["documentLengths"] } = {}
+  options: Pick<Parameters<typeof createStandaloneLatexExportArtifact>[0], "fileName" | "documentLengths" | "overlayStep"> = {}
 ): Promise<boolean> {
   const artifact = createStandaloneLatexExportArtifact({
+    ...options,
     source,
-    activeFigureId: activeRootId,
-    ...(options.fileName === undefined ? {} : { fileName: options.fileName }),
-    ...(options.documentLengths === undefined ? {} : { documentLengths: options.documentLengths })
+    activeFigureId: activeRootId
   });
   if (!artifact.complete) {
     console.warn("[tikz-editor] Standalone LaTeX export emitted with unresolved diagnostics.", artifact.diagnostics);

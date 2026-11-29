@@ -5,6 +5,7 @@ import { pgfplotsTableReadFormat } from "../pgfplots/table-io.js";
 import { parseTikz } from "../parser/index.js";
 import { parseDocumentRootId } from "../document/root-id.js";
 import { scanBeamerDocument } from "../beamer/scan.js";
+import { projectBeamerTikzSource, scanBeamerFrameOverlays } from "../beamer/overlay.js";
 import { evaluateTikzFigure } from "../semantic/evaluate.js";
 import { nestedStatements } from "../ast/walk.js";
 import { collectPgfplotsPreamble, pgfplotsPackageLines, withRequiredPgfplotsLibraries, type PgfplotsPreamble } from "../pgfplots/preamble.js";
@@ -43,6 +44,8 @@ export type CreateStandaloneLatexExportArtifactOptions = {
   activeFigureId: string | null;
   fileName?: string;
   documentClassOptions?: readonly string[];
+  /** The frame overlay to export, defaulting to the first. */
+  overlayStep?: number;
   /**
    * The lengths where the picture is set (a slide picture in a column): the
    * export sets those the picture names, since the standalone class has
@@ -546,7 +549,21 @@ export function createMinimalTikzSourceArtifact(
 export function createStandaloneLatexExportArtifact(
   options: CreateStandaloneLatexExportArtifactOptions
 ): StandaloneLatexExportArtifact {
-  const analysis = analyzeMinimalFigureDependencies(options);
+  const ref = parseDocumentRootId(options.activeFigureId ?? "");
+  let source = options.source;
+  if (ref?.kind === "beamer-frame-tikz" && !ref.layer) {
+    const frame = scanBeamerDocument(source).frames[ref.frameIndex];
+    const picture = frame?.children[ref.index];
+    if (frame && picture) {
+      const overlays = scanBeamerFrameOverlays(source, frame);
+      const requestedStep = options.overlayStep ?? 1;
+      const step = Number.isFinite(requestedStep) ? Math.max(1, Math.min(overlays.stepCount, Math.trunc(requestedStep))) : 1;
+      // The selected root is exported on its own, even when a frame-level command wraps it.
+      const leave = new Set(overlays.commands.filter((command) => command.commandSpan.from < picture.span.from).map((command) => command.commandSpan.from));
+      source = projectBeamerTikzSource(source, picture.span, overlays, step, leave);
+    }
+  }
+  const analysis = analyzeMinimalFigureDependencies({ ...options, source });
   const definitionChunks = analysis.definitionChunks;
   const classOptions = normalizeDocumentClassOptions(options.documentClassOptions);
   const classOptionsText = classOptions.length > 0 ? `[${classOptions.join(",")}]` : "";

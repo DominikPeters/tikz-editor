@@ -245,6 +245,12 @@ describe("pgfplots function plots (behaviour M)", () => {
     const restricted = plotPoints(String.raw`\begin{axis}\addplot[domain=-2:2, samples=5, restrict y to domain=0:1.5] {x};\end{axis}`).paths[0];
     expect(restricted?.map((p) => [p.kind, p.x])).toEqual([["M", expect.closeTo(0, 6)], ["L", expect.closeTo(1, 6)]]);
   });
+
+  it.each(["0", "-1", "nan"])("interrupts a log plot at the unbounded value %s", (bad) => {
+    const body = `\\begin{semilogyaxis}\\addplot[unbounded coords=jump] coordinates {(1,1) (2,2) (3,${bad}) (4,4) (5,5)};\\end{semilogyaxis}`;
+    expect(plotPoints(body).paths[0]?.map((point) => point.kind).join("")).toBe("MLML");
+    expect(plotPoints(body.replace("unbounded coords=jump", "unbounded coords=discard")).paths[0]?.map((point) => point.kind).join("")).toBe("MLLL");
+  });
 });
 
 describe("math scope across plot inputs", () => {

@@ -27,6 +27,10 @@ import { axisBodyGroupPaths } from "../../ast/walk.js";
 import type { OptionEntry, OptionListAst } from "../../options/types.js";
 import { readInlineTable, type InlineTableColumnSeparator, type InlineTableReading, type InlineTableRow } from "../../pgfplots/inline-table.js";
 import { parseAxisPlotId } from "../../pgfplots/edit-ids.js";
+import { bodySettingList, plotAxisModel, resolveAxisModel, resolvePlotModel } from "../../pgfplots/model.js";
+import { isTableColumnKey } from "../../pgfplots/table.js";
+import { pgfplotsTableReadFormat } from "../../pgfplots/table-io.js";
+import { requireArrayValue } from "../../utils/collections.js";
 import { EMPTY_FRAGMENT, userText } from "../fragment.js";
 import { normalizeOptionKey } from "../option-key.js";
 import { parseTikzForEdit, type EditParseOptions } from "../parse-options.js";
@@ -84,59 +88,89 @@ function kvValue(entries: readonly OptionEntry[] | undefined, key: string): stri
 
 type Located =
   | { kind: "coordinates"; axis: AxisStatement; plot: AddPlotStatement; points: PlotCoordinatePoint[]; body: Span }
-  | { kind: "table"; axis: AxisStatement; plot: AddPlotStatement; dataSpan: Span; options: TableFormat; shared?: { macro: string; users: number } }
+  | { kind: "table"; axis: AxisStatement; plot: AddPlotStatement; dataSpan: Span; options: TableFormat; inheritedSelectors?: boolean; shared?: { macro: string; users: number } }
   | { kind: "readonly"; reason: string; axis: AxisStatement; plot: AddPlotStatement }
   | { kind: "none"; reason: string };
 
 type TableFormat = { columnSeparator: InlineTableColumnSeparator; rowSeparator: "newline" | "\\\\"; header: boolean | "auto" };
 
-function tableFormat(lists: ReadonlyArray<OptionListAst | undefined>): TableFormat | { unsupported: string } {
-  const entries = lists.flatMap((list) => list?.entries ?? []);
-  const separators: Record<string, InlineTableColumnSeparator> = { space: "space", tab: "tab", comma: "comma", colon: "colon", semicolon: "semicolon", "&": "ampersand", ampersand: "ampersand" };
+function tableFormat(entries: readonly OptionEntry[]): TableFormat | { unsupported: string } {
+  const separators: Record<string, InlineTableColumnSeparator> = { space: "space", tab: "tab", comma: "comma", colon: "colon", semicolon: "semicolon", "&": "ampersand", "\\&": "ampersand", ampersand: "ampersand" };
   const col = kvValue(entries, "col sep");
   const row = kvValue(entries, "row sep");
   const header = kvValue(entries, "header");
   const columnSeparator = col === null ? "space" : separators[col];
   if (!columnSeparator) return { unsupported: `\`col sep=${col ?? ""}\`` };
   if (row !== null && row !== "newline" && row !== "\\\\" && row !== "crcr") return { unsupported: `\`row sep=${row}\`` };
-  if (header !== null && header !== "true" && header !== "false") return { unsupported: `\`header=${header}\`` };
+  if (header !== null && header !== "true" && header !== "false" && header !== "has colnames") return { unsupported: `\`header=${header}\`` };
   for (const key of ["skip first n", "comment chars", "ignore chars", "white space chars", "trim cells", "format"]) {
     if (kvValue(entries, key) !== null) return { unsupported: `\`${key}\`` };
   }
-  return { columnSeparator, rowSeparator: row === null || row === "newline" ? "newline" : "\\\\", header: header === null ? "auto" : header === "true" };
+  return { columnSeparator, rowSeparator: row === null || row === "newline" ? "newline" : "\\\\", header: header === "has colnames" ? true : header === "false" ? false : "auto" };
+}
+
+type TableDefinition = { read: PgfplotsTableReadStatement; format: ReturnType<typeof pgfplotsTableReadFormat> };
+type TableScope = { bindings: Map<string, TableDefinition>; settings: OptionListAst[] };
+
+function childTableScope(parent: TableScope): TableScope {
+  return { bindings: new Map(parent.bindings), settings: [...parent.settings] };
 }
 
 /** Resolve each table at its plot, retaining TeX scope and definition order. */
-function plotTableDefinitions(statements: readonly Statement[], source: string): Map<string, PgfplotsTableReadStatement> {
-  const result = new Map<string, PgfplotsTableReadStatement>();
-  type Bindings = Map<string, PgfplotsTableReadStatement>;
-  const visit = (items: readonly AxisBodyItem[], bindings: Bindings): void => {
+function plotTableContext(statements: readonly Statement[], source: string, target: AddPlotStatement) {
+  const definitions = new Map<string, TableDefinition>();
+  let inherited: OptionEntry[] = [];
+  const visit = (items: readonly AxisBodyItem[], scope: TableScope, groupOptions?: OptionListAst): void => {
     for (const item of items) {
-      if (item.kind === "PgfplotsTableRead") bindings.set(item.macroName, item);
+      const { settings, bindings } = scope;
+      if (item.kind === "PgfplotsSet") settings.push(item.optionList);
+      else if (item.kind === "PgfplotsTableRead") bindings.set(item.macroName, { read: item, format: pgfplotsTableReadFormat(item, settings) });
       else if (item.kind === "MacroDefinition" || item.kind === "MacroAlias" || item.kind === "MacroCommandDefinition") bindings.delete(item.nameRaw.trim());
       else if (item.kind === "AddPlot" && item.input.kind === "table" && item.input.source.kind === "macro") {
-        const read = bindings.get(item.input.source.name);
-        if (read) result.set(item.id, read);
-      } else if (item.kind === "Scope") visit(item.body, new Map(bindings));
+        const definition = bindings.get(item.input.source.name);
+        if (definition) definitions.set(item.id, definition);
+      } else if (item.kind === "Scope") visit(item.body, childTableScope(scope));
       else if (item.kind === "GroupPlot") {
-        const groupBindings = new Map(bindings);
-        visit(item.preamble, groupBindings);
-        visit(item.cells, groupBindings);
+        const groupScope = childTableScope(scope);
+        visit(item.preamble, groupScope);
+        visit(item.cells, groupScope, item.options);
       } else if (item.kind === "Axis") {
-        const { paths } = axisBodyGroupPaths(item, source);
+        const { paths, scopes } = axisBodyGroupPaths(item, source);
+        const axis = groupOptions ? { ...item, options: { ...groupOptions, entries: [...groupOptions.entries, ...(item.options?.entries ?? [])] } } : item;
+        const targetIndex = item.body.indexOf(target);
+        const finalModel = targetIndex < 0 ? null : resolveAxisModel({
+          axis, settings, bodySettings: item.body.flatMap((nested, index) => {
+            const list = paths[index]?.length === 0 ? bodySettingList(nested) : null;
+            return list ? [list] : [];
+          })
+        });
         const open: number[] = [];
-        const frames = [new Map(bindings)];
+        const frames = [childTableScope(scope)];
+        let cycleIndex = 0;
         item.body.forEach((nested, index) => {
           const path = paths[index] ?? [];
           while (open.length > path.length || (open.length > 0 && open.at(-1) !== path[open.length - 1])) { open.pop(); frames.pop(); }
-          while (open.length < path.length) { frames.push(new Map(frames.at(-1))); open.push(path[open.length] ?? -1); }
-          visit([nested], frames.at(-1) ?? new Map<string, PgfplotsTableReadStatement>());
+          while (open.length < path.length) {
+            frames.push(childTableScope(requireArrayValue(frames, frames.length - 1)));
+            open.push(path[open.length] ?? -1);
+          }
+          const frame = requireArrayValue(frames, frames.length - 1);
+          if (finalModel && index <= targetIndex && nested.kind === "AddPlot") {
+            const captured = resolveAxisModel({ axis, settings, bodySettings: frame.settings.slice(settings.length) });
+            const scopeLists = path.flatMap((id) => { const list = scopes.get(id)?.options; return list ? [list] : []; });
+            const model = resolvePlotModel(plotAxisModel(finalModel, captured), nested, cycleIndex, scopeLists);
+            if (nested === target) inherited = [...captured.tableKeys, ...model.tableKeys];
+            if (!model.forget) cycleIndex += 1;
+          }
+          const list = nested.kind === "PgfplotsSet" ? null : bodySettingList(nested);
+          if (list) frame.settings.push(list);
+          visit([nested], frame);
         });
       }
     }
   };
-  visit(statements, new Map());
-  return result;
+  visit(statements, { bindings: new Map(), settings: [] });
+  return { definitions, inherited };
 }
 
 function locate(source: string, plotId: string, parseOptions: EditParseOptions): Located {
@@ -154,24 +188,25 @@ function locate(source: string, plotId: string, parseOptions: EditParseOptions):
   }
   if (input.kind === "expression" || input.kind === "parametric") return { kind: "none", reason: "Expression plots have no data table." };
   if (input.kind !== "table") return { kind: "none", reason: "This plot has no data table." };
-  const axisTableLists = (axis.options?.entries ?? []).filter((entry) => entry.kind === "kv" && /^(?:\/pgfplots\/)?table\//u.test(entry.key.trim()));
-  if (axisTableLists.length > 0) return { kind: "readonly", reason: "The axis sets table options. Edit the table in Source.", axis, plot };
   if (input.source.kind === "file") return { kind: "readonly", reason: `The data is in the file \`${input.source.name}\`.`, axis, plot };
+  const { definitions, inherited } = plotTableContext(parsed.figure.body, source, plot);
+  const inputOptions = input.options?.entries ?? [];
   if (input.source.kind === "inline") {
     if (!input.source.terminated) return { kind: "readonly", reason: "The table is not closed.", axis, plot };
-    const format = tableFormat([input.options]);
+    const format = tableFormat([...inherited, ...inputOptions]);
     if ("unsupported" in format) return { kind: "readonly", reason: `Unsupported table option: ${format.unsupported}.`, axis, plot };
-    return { kind: "table", axis, plot, dataSpan: input.source.span, options: format };
+    const inheritedSelectors = inherited.some((entry) => entry.kind !== "unknown" && isTableColumnKey(entry.key));
+    return { kind: "table", axis, plot, dataSpan: input.source.span, options: format, inheritedSelectors };
   }
   // `\pgfplotstableread{…}\macro`: the read statement's data, shared by every plot of that table.
   const macro = input.source.name;
-  const definitions = plotTableDefinitions(parsed.figure.body, source);
-  const read = definitions.get(plotId);
-  if (!read) return { kind: "readonly", reason: `The table \`${macro}\` is not defined at this plot.`, axis, plot };
-  if (!/[\n]|\\\\/u.test(read.dataRaw)) return { kind: "readonly", reason: `The table \`${macro}\` is read from the file \`${read.dataRaw.trim()}\`.`, axis, plot };
-  const format = tableFormat([read.options, input.options]);
+  const definition = definitions.get(plotId);
+  if (!definition) return { kind: "readonly", reason: `The table \`${macro}\` is not defined at this plot.`, axis, plot };
+  const { read, format: readFormat } = definition;
+  if (!readFormat.inline) return { kind: "readonly", reason: `The table \`${macro}\` is read from the file \`${read.dataRaw.trim()}\`.`, axis, plot };
+  const format = tableFormat(readFormat.options);
   if ("unsupported" in format) return { kind: "readonly", reason: `Unsupported table option: ${format.unsupported}.`, axis, plot };
-  const users = [...definitions.values()].filter((other) => other === read).length;
+  const users = [...definitions.values()].filter((other) => other === definition).length;
   return { kind: "table", axis, plot, dataSpan: read.dataSpan, options: format, shared: { macro, users } };
 }
 
@@ -222,7 +257,7 @@ export function readPlotDataGrid(source: string, plotId: string, parseOptions: E
   const columns = Array.from({ length: width }, (_, index): PlotDataColumn => ({ id: `c${String(index)}`, label: reading.header?.cells[index]?.raw ?? String(index), editable: true }));
   const rows = reading.rows.map((row) => Array.from({ length: width }, (_, index) => row.cells[index]?.raw ?? ""));
   const note = located.shared ? `Table \`${located.shared.macro}\` is used by ${String(located.shared.users)} plot${located.shared.users === 1 ? "" : "s"}.` : undefined;
-  return { kind: "table", columns, rows, headerEditable: reading.header !== undefined, ...(note ? { note } : {}) };
+  return { kind: "table", columns, rows, headerEditable: reading.header !== undefined && !located.inheritedSelectors && !located.shared, ...(note ? { note } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -253,10 +288,12 @@ function lineIndent(source: string, at: number): string {
 class Refusal extends Error {}
 
 /** The text between two rows or points, without a comment in it (a copied separator must not copy a comment). */
-function cleanGap(gap: string): string {
+function cleanGap(gap: string, rowSeparator?: TableFormat["rowSeparator"]): string {
   if (!gap.includes("%")) return gap;
+  const separator = rowSeparator === "\\\\" ? /^\s*\\\\/u.exec(gap)?.[0] ?? " \\\\" : "";
   const lastBreak = gap.lastIndexOf("\n");
-  return lastBreak >= 0 ? `\n${gap.slice(lastBreak + 1)}` : " ";
+  const lineEnding = gap[lastBreak - 1] === "\r" ? "\r\n" : "\n";
+  return lastBreak >= 0 ? `${separator}${lineEnding}${gap.slice(lastBreak + 1)}` : `${separator} `;
 }
 
 function coordinateEdits(source: string, located: Extract<Located, { kind: "coordinates" }>, change: PlotDataChange): Edit[] {
@@ -412,19 +449,20 @@ function tableEdits(source: string, located: Extract<Located, { kind: "table" }>
     if (texts.length === 0) return;
     const next = rows[at];
     const previous = rows[at - 1] ?? reading.header;
-    const gapBetween = (a: InlineTableRow | undefined, b: InlineTableRow | undefined) => (a && b ? cleanGap(source.slice(a.span.to, b.span.from)) : null);
+    const gapBetween = (a: InlineTableRow | undefined, b: InlineTableRow | undefined) => (a && b ? cleanGap(source.slice(a.span.to, b.span.from), located.options.rowSeparator) : null);
     const gap = gapBetween(previous, next) ?? gapBetween(rows[rows.length - 2] ?? reading.header, rows[rows.length - 1])
       ?? (located.options.rowSeparator === "\\\\" ? ` \\\\\n${lineIndent(source, (previous ?? next)?.span.from ?? located.dataSpan.from)}` : `\n${lineIndent(source, (previous ?? next)?.span.from ?? located.dataSpan.from)}`);
-    if (next && previous !== undefined && previous !== reading.header) edits.push({ span: { from: next.span.from, to: next.span.from }, text: texts.map((text) => `${text}${gap}`).join("") });
-    else if (next) edits.push({ span: { from: next.span.from, to: next.span.from }, text: texts.map((text) => `${text}${gap}`).join("") });
+    if (next) edits.push({ span: { from: next.span.from, to: next.span.from }, text: texts.map((text) => `${text}${gap}`).join("") });
     else if (previous) {
       // After the last row: its own row separator (`\\`) comes first when the table uses one.
       const after = source.slice(previous.span.to, located.dataSpan.to);
       const trailingSep = located.options.rowSeparator === "\\\\" ? /^\s*\\\\/u.exec(after)?.[0] ?? "" : "";
-      const at = previous.span.to + trailingSep.length;
-      const lineGap = gap.replace(/^\s*\\\\/u, "");
-      const closing = located.options.rowSeparator === "\\\\" && trailingSep ? " \\\\" : "";
-      edits.push({ span: { from: at, to: at }, text: texts.map((text) => `${lineGap}${text}${closing}`).join("") });
+      const comment = /^[ \t]*%[^\r\n]*/u.exec(after.slice(trailingSep.length))?.[0] ?? "";
+      const at = previous.span.to + trailingSep.length + comment.length;
+      const lineGap = trailingSep ? gap.replace(/^\s*\\\\/u, "") : gap;
+      const closing = trailingSep ? " \\\\" : "";
+      const firstGap = comment && !lineGap.includes("\n") ? `\n${lineIndent(source, previous.span.from)}` : lineGap;
+      edits.push({ span: { from: at, to: at }, text: `${firstGap}${texts.join(`${closing}${lineGap}`)}${closing}` });
     } else throw new Refusal("The table has no rows.");
   };
   switch (change.type) {
@@ -474,6 +512,7 @@ function tableEdits(source: string, located: Extract<Located, { kind: "table" }>
       break;
     }
     case "renameColumn": {
+      if (located.inheritedSelectors) throw new Refusal("This plot inherits column selectors. Rename the column and its references in Source.");
       const header = reading.header;
       const cell = header?.cells[change.column];
       if (!header || !cell) throw new Refusal("The table has no header row.");

@@ -126,6 +126,24 @@ describe("inline tables", () => {
     expect(edit(source, { type: "set", row: 1, column: 1, value: "1.75" })).toBe(source.replace("1   1.5 %", "1   1.75 %"));
   });
 
+  it.each([
+    ["preamble", "\\pgfplotstableset{col sep=comma}\n", "", "", ""],
+    ["axis style", "\\pgfplotsset{csv/.style={table/col sep=comma}}\n", "csv", "", ""],
+    ["axis body", "", "", "\\pgfplotstableset{col sep=comma}\n", ""],
+    ["plot options", "", "", "", "[table/col sep=comma]"]
+  ])("uses the column separator from %s", (_scope, preamble, axis, body, options) => {
+    const csv = preamble + picture(axis, `${body}\\addplot${options} table {\na,b\n1,20\n2,30\n};`);
+    expect(readPlotDataGrid(csv, plotId(csv))).toMatchObject({ kind: "table", rows: [["1", "20"], ["2", "30"]] });
+    expect(edit(csv, { type: "set", row: 0, column: 0, value: "9" })).toBe(csv.replace("1,20", "9,20"));
+  });
+
+  it("keeps column names used by inherited selectors", () => {
+    const csv = picture("table/col sep=comma,table/y=value", "\\addplot table {\nx,value\n1,20\n2,30\n};");
+    expect(readPlotDataGrid(csv, plotId(csv))).toMatchObject({ kind: "table", headerEditable: false });
+    expect(run(csv, { type: "renameColumn", column: 1, name: "rate" }).kind).toBe("unsupported");
+    expect(edit(csv, { type: "set", row: 0, column: 1, value: "9" })).toBe(csv.replace("1,20", "1,9"));
+  });
+
   it("renaming a column renames the plot's references", () => {
     expect(edit(source, { type: "renameColumn", column: 1, name: "speed" })).toBe(source.replace("    t   v\n", "    t   speed\n").replace("\\thisrow{v}", "\\thisrow{speed}"));
     expect(edit(source, { type: "renameColumn", column: 0, name: "time" })).toBe(source.replace("x=t,", "x=time,").replace("    t   v\n", "    time   v\n"));
@@ -149,6 +167,37 @@ describe("inline tables", () => {
     const grid = readPlotDataGrid(shared, plotId(shared, 1));
     expect(grid.kind === "table" ? grid.note : "").toMatch(/used by 2 plots/u);
     expect(edit(shared, { type: "set", row: 0, column: 2, value: "5" }, 1)).toBe(shared.replace("0 1 2", "0 1 5"));
+  });
+
+  it("keeps row terminators with comments when inserting or appending", () => {
+    const csv = picture("", String.raw`\addplot table[col sep=comma,row sep=crcr] {
+  a,b \\ % header
+  1,20 \\ % first row
+  2,30 \\ % last row
+};`);
+    const inserted = edit(csv, { type: "insertRow", at: 1, values: ["1.5", "40"] });
+    expect(inserted).toBe(csv.replace("  2,30", "  1.5,40 \\\\\n  2,30"));
+    expect(readPlotDataGrid(inserted, plotId(inserted))).toMatchObject({ rows: [["1", "20"], ["1.5", "40"], ["2", "30"]] });
+    const appended = edit(csv, { type: "paste", row: 2, column: 0, values: [["3", "40"], ["4", "50"]] });
+    expect(appended).toBe(csv.replace("% last row\n", "% last row\n  3,40 \\\\\n  4,50 \\\\\n"));
+    expect(readPlotDataGrid(appended, plotId(appended))).toMatchObject({ rows: [["1", "20"], ["2", "30"], ["3", "40"], ["4", "50"]] });
+  });
+
+  it("edits a shared table using the settings in force where it was read", () => {
+    const csv = String.raw`\pgfplotstableset{col sep=comma}
+\begin{tikzpicture}
+\pgfplotstableread{
+a,b
+1,20
+2,30
+}\data
+\pgfplotstableset{col sep=space}
+\begin{axis}
+\addplot table[col sep=space] {\data};
+\end{axis}
+\end{tikzpicture}`;
+    expect(readPlotDataGrid(csv, plotId(csv))).toMatchObject({ kind: "table", rows: [["1", "20"], ["2", "30"]] });
+    expect(edit(csv, { type: "set", row: 0, column: 0, value: "9" })).toBe(csv.replace("1,20", "9,20"));
   });
 
   it("file tables are read-only with the file name; expression plots have no grid", () => {

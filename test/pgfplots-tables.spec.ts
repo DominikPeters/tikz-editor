@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentGraphicsResolver } from "../packages/core/src/graphics/types.js";
+import { collectBeamerProjectFiles } from "../packages/core/src/beamer/project-files.js";
 import { parseTikz } from "../packages/core/src/parser/index.js";
 import { getAxisEvaluations } from "../packages/core/src/pgfplots/evaluate-axis.js";
 import { pgfplotsTableFileNames } from "../packages/core/src/pgfplots/table-files.js";
@@ -68,6 +69,24 @@ describe("pgfplots tables (behaviour V, measured in E17)", () => {
     expect(lines(plots, LIMITS, before ? `\n${before}` : "")).toEqual([expected]);
   });
 
+  it("resolves a table in the axis body before reading each plot", () => {
+    const body = String.raw`\pgfplotstableset{col sep=comma}
+\pgfplotstableread{
+a,b
+1,2
+3,4
+}\tbl
+\addplot table[x=a,y=b,col sep=space]{\tbl};
+\pgfplotstableset{col sep=space}
+\pgfplotstableread{
+a b
+2 3
+4 5
+}\tbl
+\addplot table[x=a,y=b]{\tbl};`;
+    expect(lines(body)).toEqual(["M1,2 L3,4", "M2,3 L4,5"]);
+  });
+
   it("jumps over unbounded coordinates with unbounded coords=jump", () => {
     expect(lines("\\addplot table {\na b\n1 1\n2 2\n3 nan\n4 4\n5 5\n};", `${LIMITS},unbounded coords=jump`)).toEqual(["M1,1 L2,2 M4,4 L5,5"]);
   });
@@ -116,6 +135,22 @@ describe("pgfplots tables from files (the document's resolver)", () => {
 1 2
 }; % \addplot table {c.dat};
 \end{axis}`).sort()).toEqual(["a.csv", "data/b.dat"]);
+  });
+
+  it("loads spaced table paths through the project file collector", async () => {
+    const path = "data/run one.dat";
+    const plot = String.raw`\addplot+[blue] table[x=t,y=v] {${path}};`;
+    const read = String.raw`\pgfplotstableread{data/run two.dat}\loaded`;
+    const source = `${read}\n\\begin{axis}\n${plot}\n\\node {A table {in a node}};\n\\end{axis}`;
+    const requested: string[] = [];
+    const files = await collectBeamerProjectFiles(source, async (name) => {
+      requested.push(name);
+      return data;
+    });
+    expect(requested).toEqual(["data/run two.dat", path]);
+    const resolver = withFiles(Object.fromEntries(files));
+    expect(lines(plot, LIMITS, "", resolver)).toEqual(["M0,1 L1,3 L2,2"]);
+    expect(lines(String.raw`\addplot table[x=t,y=v]{\loaded};`, LIMITS, `\n${read}`, resolver)).toEqual(["M0,1 L1,3 L2,2"]);
   });
 });
 
