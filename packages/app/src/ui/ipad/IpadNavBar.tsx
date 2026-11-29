@@ -18,6 +18,7 @@ import type { EditorCommandRuntime } from "../editor-command-runtime";
 import { requestSourceAccessoryCommand, type SourceEditorHistoryState } from "../source-sync";
 import { IpadMenu, IpadMenuItem, IpadMenuSeparator, IpadPopover } from "./IpadPopover";
 import css from "./IpadNavBar.module.css";
+import { useSinglePagePoster } from "../../presentation/poster-mode";
 
 type NavPopoverId = "title" | "share" | "more";
 
@@ -65,6 +66,8 @@ export function IpadNavBar({
     deck: s.documentKind === "beamer"
   })));
   const activeDocument = documents[activeDocumentId] ?? null;
+  const poster = useSinglePagePoster();
+  const presentable = deck && !poster;
 
   const closePopover = useCallback(() => { setOpenPopover(null); }, []);
   const togglePopover = useCallback((id: NavPopoverId) => {
@@ -222,7 +225,7 @@ export function IpadNavBar({
         >
           <RiArrowGoForwardLine size={21} aria-hidden />
         </button>
-        {deck ? (
+        {presentable ? (
           <button
             type="button"
             className={css.iconButton}
@@ -319,7 +322,7 @@ export function IpadNavBar({
           }
         >
           <IpadMenu ariaLabel="More">
-            {deck ? (
+            {presentable ? (
               <>
                 <IpadMenuItem
                   label="Play from Beginning"

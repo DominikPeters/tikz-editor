@@ -23,11 +23,15 @@ describe("document and presentation menus", () => {
     const close = menu.find(section => section.id === "file")!.items.find(item => item.kind === "command" && item.commandId === APP_MENU_COMMAND_IDS.CLOSE_DOCUMENT);
     expect(close).toMatchObject({ label: "Close Window" });
   });
-  it("leaves the slide strip, overlays and notes out of a one-frame poster's menus", () => {
+  it("leaves the slide strip, overlays, notes and presenting out of a one-frame poster's menus", () => {
     const commands = (menu: ReturnType<typeof appMenuForDocument>) => menu.flatMap(section => section.items.flatMap(item => item.kind === "command" ? [item] : []));
     const deck = commands(appMenuForDocument(APP_MENU_DEFINITION, { kind: "beamer", nestedDrawing: false, presenting: false }));
     const poster = commands(appMenuForDocument(APP_MENU_DEFINITION, { kind: "beamer", nestedDrawing: false, presenting: false, poster: true }));
     for (const id of [APP_MENU_COMMAND_IDS.TOGGLE_FIGURES_PANEL, APP_MENU_COMMAND_IDS.TOGGLE_BUILDS_PANEL, APP_MENU_COMMAND_IDS.TOGGLE_NOTES_PANEL]) {
+      expect(deck.some(item => item.commandId === id)).toBe(true);
+      expect(poster.some(item => item.commandId === id)).toBe(false);
+    }
+    for (const id of [APP_MENU_COMMAND_IDS.PRESENT_CURRENT, APP_MENU_COMMAND_IDS.PRESENT_BEGINNING, APP_MENU_COMMAND_IDS.PRESENT_WINDOW, APP_MENU_COMMAND_IDS.PRESENT_REHEARSE, APP_MENU_COMMAND_IDS.PRESENT_OPTIONS]) {
       expect(deck.some(item => item.commandId === id)).toBe(true);
       expect(poster.some(item => item.commandId === id)).toBe(false);
     }

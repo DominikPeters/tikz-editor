@@ -210,3 +210,69 @@
   border-left: 0;
   border-radius: 4px;
 }
+
+/* The active tab's caret opens what the tab holds: its kind and file. */
+.infoCaret {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--label-secondary);
+  cursor: default;
+}
+
+.infoCaret:hover,
+.infoCaretOpen {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.info {
+  width: 300px;
+  min-width: 0;
+  box-sizing: border-box;
+  z-index: 1000;
+  font-family: var(--font-ui);
+  font-size: calc(var(--app-ui-scale, 1) * 11px);
+  color: var(--text);
+}
+
+.infoTitle {
+  padding: 4px 6px 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.infoRows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 3px;
+  margin: 0;
+  padding: 4px 6px 6px;
+}
+
+.infoRows dt {
+  color: var(--label-secondary);
+}
+
+.infoRows dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.infoPath {
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}

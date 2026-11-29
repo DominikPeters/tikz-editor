@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { launchPresentation, NEW_BEAMER_SOURCE } from "../presentation/launch";
+import { posterPageMode } from "../presentation/poster-mode";
 import { presentationService } from "../presentation/service";
 import { documentKindForSource } from "../store/workspace-state";
 import type { DocumentKind } from "@tikz-editor/core/document/kind";
@@ -453,12 +454,15 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
     });
   };
 
+  const documentKind = input.documentKind ?? documentKindForSource(source);
+  const presentable = documentKind === "beamer" && !input.presentation?.active
+    && posterPageMode({ documentKind, activeDocumentId, snapshot }) !== "poster";
   const bindings: Record<AppMenuCommandId, CommandBinding> = {
     ...chartBindings,
-    [APP_MENU_COMMAND_IDS.PRESENT_CURRENT]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("current"); } },
-    [APP_MENU_COMMAND_IDS.PRESENT_BEGINNING]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("beginning"); } },
-    [APP_MENU_COMMAND_IDS.PRESENT_WINDOW]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("current", "window"); } },
-    [APP_MENU_COMMAND_IDS.PRESENT_REHEARSE]: { enabled: (input.documentKind ?? documentKindForSource(source)) === "beamer" && !input.presentation?.active, run: () => { launchPresentation("current", "rehearse"); } },
+    [APP_MENU_COMMAND_IDS.PRESENT_CURRENT]: { enabled: presentable, run: () => { launchPresentation("current"); } },
+    [APP_MENU_COMMAND_IDS.PRESENT_BEGINNING]: { enabled: presentable, run: () => { launchPresentation("beginning"); } },
+    [APP_MENU_COMMAND_IDS.PRESENT_WINDOW]: { enabled: presentable, run: () => { launchPresentation("current", "window"); } },
+    [APP_MENU_COMMAND_IDS.PRESENT_REHEARSE]: { enabled: presentable, run: () => { launchPresentation("current", "rehearse"); } },
     [APP_MENU_COMMAND_IDS.PRESENT_OPTIONS]: { enabled: !!input.onPresentationOptions && ((input.documentKind ?? documentKindForSource(source)) === "beamer" || !!input.presentation?.active), run: () => { input.onPresentationOptions?.(); } },
     [APP_MENU_COMMAND_IDS.PRESENT_SHOW_PRESENTER]: { enabled: !!input.presentation?.active, run: () => { presentationService.command({ type: "show-presenter" }); } },
     [APP_MENU_COMMAND_IDS.PRESENT_RESTORE_OUTPUT]: { enabled: !!input.presentation?.active, run: () => { presentationService.command({ type: "recover-output" }); } },

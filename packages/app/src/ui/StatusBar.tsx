@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useEditorStore } from "../store/store";
 import { launchPresentation } from "../presentation/launch";
 import { presentationService } from "../presentation/service";
+import { useSinglePagePoster } from "../presentation/poster-mode";
 import type { CanvasDragKind, ToolMode } from "../store/types";
 import { getModifierKeyLabels, type ModifierKeyLabels } from "./key-labels";
 import { useFrameTimingStats } from "./useFrameTimingStats";
@@ -29,6 +30,7 @@ export function StatusBar() {
   const snapshot = useEditorStore((s) => s.snapshot);
   const documentKind = useEditorStore((s) => s.documentKind);
   const presentation = useSyncExternalStore(presentationService.subscribe, presentationService.getState);
+  const poster = useSinglePagePoster();
   const activeRootId = useEditorStore((s) => s.activeRootId);
   const currentDocument = useEditorStore((s) => s.documents[s.activeDocumentId] ?? null);
   const canvasTransform = useEditorStore((s) => s.canvasTransform);
@@ -310,7 +312,7 @@ export function StatusBar() {
           </button>
         </RenderedTooltip>
 
-        {documentKind === "beamer" ? (
+        {documentKind === "beamer" && (!poster || presentation.snapshot) ? (
           <RenderedTooltip content={presentation.snapshot ? "Show Presenter View" : "Present from Current Slide"}>
             <button
               type="button"

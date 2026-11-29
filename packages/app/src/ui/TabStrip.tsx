@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useEditorStore } from "../store/store";
 import css from "./TabStrip.module.css";
 import { NEW_BEAMER_SOURCE } from "../presentation/launch";
+import { CaretDownIcon } from "./tool-config";
+import { TabInfoPopover } from "./TabInfoPopover";
 
 function reorder(order: string[], fromId: string, toId: string): string[] {
   const from = order.indexOf(fromId);
@@ -25,6 +27,9 @@ export function TabStrip({
 
   const dragId = useRef<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [infoId, setInfoId] = useState<string | null>(null);
+  const infoAnchor = useRef<HTMLButtonElement | null>(null);
+  const closeInfo = useCallback(() => { setInfoId(null); }, []);
 
   const previewOrder =
     dragId.current && dragOverId
@@ -85,6 +90,22 @@ export function TabStrip({
                 </svg>
               ) : null}
             </button>
+            {active ? (
+              <button
+                type="button"
+                ref={infoId === id ? infoAnchor : undefined}
+                className={[css.infoCaret, infoId === id ? css.infoCaretOpen : ""].filter(Boolean).join(" ")}
+                aria-label={`About ${doc.title}`}
+                aria-haspopup="dialog"
+                aria-expanded={infoId === id}
+                data-testid={`tab-info-${id}`}
+                onPointerDown={(event) => { infoAnchor.current = event.currentTarget; }}
+                onClick={(event) => { infoAnchor.current = event.currentTarget; setInfoId(current => current === id ? null : id); }}
+              >
+                <CaretDownIcon size={8} />
+              </button>
+            ) : null}
+            {infoId === id && active ? <TabInfoPopover doc={doc} anchorRef={infoAnchor} onClose={closeInfo} /> : null}
             <button
               type="button"
               className={css.close}

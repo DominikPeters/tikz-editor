@@ -8,10 +8,12 @@ import toolbarCss from "../ui/Toolbar.module.css";
 import menuCss from "../ui/AppMenuBar.module.css";
 import { launchPresentation } from "./launch";
 import { presentationService } from "./service";
+import { useSinglePagePoster } from "./poster-mode";
 import css from "./PresentationControls.module.css";
 
 export function PresentationToolbar({ onOptions }: { onOptions: () => void }) {
   const kind = useEditorStore(state => state.documentKind);
+  const poster = useSinglePagePoster();
   const uiFontSizePx = useSettingsStore(state => state.settings.general.uiFontSizePx);
   const { snapshot } = useSyncExternalStore(presentationService.subscribe, presentationService.getState);
   const [open, setOpen] = useState(false);
@@ -26,7 +28,7 @@ export function PresentationToolbar({ onOptions }: { onOptions: () => void }) {
     window.addEventListener("pointerdown", close); window.addEventListener("keydown", escape);
     return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", escape); };
   }, [open]);
-  if (kind !== "beamer" && !snapshot) return null;
+  if ((kind !== "beamer" || poster) && !snapshot) return null;
   const action = (run: () => void) => () => { setOpen(false); run(); };
   const menuItemClass = [menuCss.item, menuCss.itemNoCheck].join(" ");
   return <div ref={ref} className={css.toolbarControls}>

@@ -160,6 +160,8 @@ export type PlatformWindowApi = {
   confirmUnsavedChanges?: (message: string, documentTitles: string[]) => Promise<"save" | "discard" | "cancel">;
   showMessage?: (options: { title: string; message: string; kind?: "info" | "warning" | "error" }) => Promise<void> | void;
   openExternalUrl?: (url: string) => Promise<boolean> | boolean;
+  /** Shows a file in the system file manager (Finder). */
+  revealPath?: (path: string) => Promise<void>;
   setTheme?: (theme: "light" | "dark" | null) => Promise<void>;
   /** Present when the app draws the title bar itself (Windows). */
   frame?: PlatformWindowFrame;

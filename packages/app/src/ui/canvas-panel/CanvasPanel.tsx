@@ -171,6 +171,7 @@ import { getDockLayoutHandle } from "../DockLayout";
 import { useEditorCommandRuntime,type CommandOrigin } from "../editor-command-runtime";
 import { isMacLikePlatform } from "../key-labels";
 import { useSinglePagePoster } from "../../presentation/poster-mode";
+import { snapshotRoots } from "../../root-inventory";
 import {
 formatEquationText,
 type EquationNodeTarget
@@ -3915,7 +3916,7 @@ export const CanvasPanel = memo(function CanvasPanel({
         onViewportPointerDown={onViewportPointerDown}
         onViewportPointerUp={onViewportPointerUp}
         svgResult={svgResult}
-        noActiveFigure={snapshot.figures.length > 0 && snapshot.activeRootId == null}
+        noActiveFigure={snapshotRoots(snapshot).length > 0 && snapshot.activeRootId == null}
         assistantLockReason={assistantLockReason}
         snapshot={snapshot}
         svgModel={svgModel}

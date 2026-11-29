@@ -241,7 +241,7 @@ describe("editorReducer – compute lifecycle", () => {
     expect(after.snapshot.source).toBe(DEFAULT_SOURCE); // unchanged
   });
 
-  it("auto-selects the first figure on first compute and clears active figure if it disappears", () => {
+  it("auto-selects the first figure on first compute and the only one left when the active figure disappears", () => {
     const figureA = {
       id: "figure:a",
       span: { from: 0, to: 10 },
@@ -282,7 +282,8 @@ describe("editorReducer – compute lifecycle", () => {
       { type: "COMPUTE_REQUESTED", requestId: "req-2" },
       { type: "SNAPSHOT_READY", requestId: "req-2", snapshot: secondSnapshot }
     ], switched);
-    expect(afterRemoval.activeRootId).toBeNull();
+    // One figure has no navigator to pick it from.
+    expect(afterRemoval.activeRootId).toBe("figure:a");
   });
 
   it("reconciles the active root against deck frames for beamer snapshots", () => {
@@ -308,6 +309,31 @@ describe("editorReducer – compute lifecycle", () => {
 
     const switched = editorReducer(afterFirst, { type: "SET_ACTIVE_ROOT", rootId: "frame:1" });
     expect(switched.activeRootId).toBe("frame:1");
+  });
+
+  it("selects the frame of a one-frame deck that replaces a selected picture", () => {
+    // A single-page poster has no slide strip: without this the canvas
+    // waited on "Computing…" for a frame nobody could pick.
+    const figure = { id: "figure:a", span: { from: 0, to: 10 }, beginSpan: { from: 0, to: 5 }, endSpan: { from: 5, to: 10 }, startLine: 1, endLine: 2 };
+    const picture = applyActions([
+      { type: "COMPUTE_REQUESTED", requestId: "req-1" },
+      { type: "SNAPSHOT_READY", requestId: "req-1", snapshot: { ...makeEmptySnapshot("source"), figures: [figure], activeRootId: null } }
+    ]);
+    expect(picture.activeRootId).toBe("figure:a");
+    const poster = {
+      ...makeEmptySnapshot("poster source"),
+      deck: {
+        document: scanBeamerDocument("poster source"),
+        frames: [{ id: "frame:0", frameIndex: 0, span: { from: 0, to: 10 }, title: null, stepCount: 1 }],
+        activeFrame: null,
+        diagnostics: []
+      }
+    };
+    const replaced = applyActions([
+      { type: "COMPUTE_REQUESTED", requestId: "req-2" },
+      { type: "SNAPSHOT_READY", requestId: "req-2", snapshot: poster }
+    ], picture);
+    expect(replaced.activeRootId).toBe("frame:0");
   });
 
   it("SET_DECK_STEP stores the requested step per root", () => {

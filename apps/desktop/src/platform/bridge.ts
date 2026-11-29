@@ -116,6 +116,7 @@ export type DesktopBridge = {
   showMessage?: (options: { title: string; message: string; kind?: "info" | "warning" | "error" }) => Promise<void>;
   showAboutPanel: () => Promise<void>;
   openExternalUrl: (url: string) => Promise<boolean>;
+  revealPath?: (path: string) => Promise<void>;
   performSnapHaptic?: () => Promise<void>;
   prefersNonBlinkingTextInsertionIndicator?: () => Promise<boolean>;
   bindPrefersNonBlinkingTextInsertionIndicatorChange?: (
@@ -315,6 +316,7 @@ export function createDefaultBridge(): DesktopBridge {
       await invoke("desktop_show_about_panel");
     },
     openExternalUrl: async (url) => await invoke<boolean>("desktop_open_external", { url }),
+    revealPath: async (path) => { await invoke("desktop_reveal_path", { path }); },
     performSnapHaptic: async () => {
       await invoke("desktop_perform_snap_haptic");
     },

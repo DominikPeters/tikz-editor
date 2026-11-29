@@ -360,6 +360,9 @@ export function createDesktopPlatformAdapter(env: DesktopPlatformEnvironment = {
       openExternalUrl: async (url) => {
         return await getBridge().openExternalUrl(url);
       },
+      revealPath: async (path) => {
+        await getBridge().revealPath?.(path);
+      },
       setTheme: async (theme) => {
         await getBridge().setTheme(theme);
       }

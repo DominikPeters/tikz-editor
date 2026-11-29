@@ -2792,6 +2792,18 @@ fn desktop_open_external(url: String, app: AppHandle) -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Shows an open document's file in Finder.
+#[tauri::command]
+fn desktop_reveal_path(path: String, app: AppHandle) -> Result<(), String> {
+    let path = std::path::PathBuf::from(path);
+    if !path.is_absolute() || !path.exists() {
+        return Err("no such file".to_string());
+    }
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn desktop_prepare_update_relaunch(app: AppHandle) -> Result<(), String> {
     write_update_relaunch_marker(&app)
@@ -3368,6 +3380,7 @@ pub fn run() {
             desktop_take_pending_open_requests,
             desktop_take_pending_open_failures,
             desktop_open_external,
+            desktop_reveal_path,
             desktop_prepare_update_relaunch,
             desktop_perform_snap_haptic,
             desktop_prefers_non_blinking_text_insertion_indicator,

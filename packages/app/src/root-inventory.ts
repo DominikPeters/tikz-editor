@@ -47,8 +47,10 @@ export function snapshotRoots(snapshot: {
 /**
  * Reconcile the persisted active-root selection with a fresh inventory:
  * drop ids that no longer exist, and auto-select the first root when the
- * selection was never initialized, when roots first appear, or when a
- * document grows into multi-root without a selection.
+ * selection was never initialized, when roots first appear, when a
+ * document grows into multi-root without a selection, or when a single root
+ * is left unselected (one picture or frame has no navigator to pick it
+ * from, so the canvas would wait on nothing).
  */
 export function reconcileActiveRootSelection(params: {
   activeRootId: string | null;
@@ -69,7 +71,8 @@ export function reconcileActiveRootSelection(params: {
     (!activeRootId && params.previousRootCount === 0 && rootCount > 0) ||
     (!activeRootId &&
       rootCount >= 2 &&
-      rootCount > params.previousRootCount);
+      rootCount > params.previousRootCount) ||
+    (!activeRootId && rootCount === 1);
   const firstRoot = params.roots[0];
   if (shouldAutoSelectFirst && firstRoot) {
     activeRootId = firstRoot.id;

@@ -15,13 +15,13 @@ const SLIDE_PANEL_COMMANDS: readonly AppMenuCommandId[] = [IDS.TOGGLE_FIGURES_PA
 /**
  * Document commands follow the tab; drawing tools follow its active editing
  * surface. A one-frame beamerposter document (`poster`) has no slide strip,
- * overlays or notes.
+ * overlays, notes or presentation.
  */
 export function appMenuForDocument(definition: AppMenuDefinition, context: { kind: DocumentKind; nestedDrawing: boolean; presenting: boolean; focus?: "editor" | "audience" | "presenter"; poster?: boolean }): AppMenuDefinition {
   const deck = context.kind === "beamer", drawing = !deck || context.nestedDrawing;
   const poster = deck && context.poster === true;
   return definition.flatMap(section => {
-    if (section.id === "present" && !deck && !context.presenting) return [];
+    if (section.id === "present" && (!deck || poster) && !context.presenting) return [];
     if (section.id === "path" && !drawing) return [];
     const items = section.items.flatMap<AppMenuItem>(item => {
       if (item.kind !== "command") return [item];
@@ -30,7 +30,7 @@ export function appMenuForDocument(definition: AppMenuDefinition, context: { kin
       if (item.commandId === IDS.NEW_DOCUMENT) return [{ ...item, label: deck ? "New Beamer Presentation" : "New TikZ Drawing" }];
       if (section.id === "present") {
         const launch = LAUNCH_COMMANDS.includes(item.commandId);
-        if (launch ? !deck || context.presenting : item.commandId !== IDS.PRESENT_OPTIONS && !context.presenting) return [];
+        if (launch ? !deck || poster || context.presenting : item.commandId !== IDS.PRESENT_OPTIONS && !context.presenting) return [];
       }
       if (!deck && (item.commandId === IDS.TOGGLE_BUILDS_PANEL || item.commandId === IDS.TOGGLE_NOTES_PANEL)) return [];
       if (poster && SLIDE_PANEL_COMMANDS.includes(item.commandId)) return [];
