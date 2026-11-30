@@ -14,6 +14,7 @@ import type {
   TexCaretStop,
   TexGlyphBox,
   TexKern,
+  TexMissingCharacter,
   TexShapedItem,
 } from "../fonts/types.js";
 
@@ -35,12 +36,13 @@ export function shapeOt1Text(
 ): ShapedTexTextRun {
   const sourceStart = options.sourceStart ?? 0;
   const encoded = encodeOt1Text(text, sourceStart, options.sourceEnd);
-  const items = applyLigKernProgram(encoded, font);
+  const missingCharacters: TexMissingCharacter[] = [];
+  const items = applyLigKernProgram(encoded, font, missingCharacters);
   const width = roundTexPt(texLength(items.reduce((sum, item) => sum + item.width, 0)));
   const sourceEnd = options.sourceEnd ?? sourceStart + text.length;
   const caretStops = options.includeCaretStops === false
     ? []
-    : buildCaretStops(sourceStart, sourceEnd, font, items);
+    : buildCaretStops(sourceStart, sourceEnd, font, items, missingCharacters);
 
   return {
     text,
@@ -51,10 +53,15 @@ export function shapeOt1Text(
     items,
     caretStops: caretStops.map((stop) => stop.x),
     sourceCaretStops: caretStops,
+    ...(missingCharacters.length > 0 ? { missingCharacters } : {}),
   };
 }
 
-function applyLigKernProgram(encoded: readonly Ot1EncodedChar[], font: ResolvedTexFont): TexShapedItem[] {
+function applyLigKernProgram(
+  encoded: readonly Ot1EncodedChar[],
+  font: ResolvedTexFont,
+  missing: TexMissingCharacter[]
+): TexShapedItem[] {
   const rules = buildLigKernMap(font.data.ligKerns);
   const items: TexShapedItem[] = [];
   let current: WorkGlyph | null = null;
@@ -68,6 +75,14 @@ function applyLigKernProgram(encoded: readonly Ot1EncodedChar[], font: ResolvedT
   };
 
   for (const char of encoded) {
+    if (!Object.hasOwn(font.data.chars, String(char.code))) {
+      // TeX drops a character its font lacks ("Missing character: There is
+      // no П in font ..."), and the main loop starts afresh after it: no
+      // ligature or kern joins the characters on either side.
+      missing.push({ code: char.code, sourceStart: char.sourceStart, sourceEnd: char.sourceEnd });
+      emitCurrent();
+      continue;
+    }
     if (!current) {
       current = char;
       continue;
@@ -119,7 +134,7 @@ function createGlyphBox(glyph: WorkGlyph, font: ResolvedTexFont): TexGlyphBox {
 function getCharMetric(font: ResolvedTexFont, code: number): GeneratedTexCharMetric {
   const metric = font.data.chars[String(code)];
   if (!metric) {
-    throw new Error(`Font '${font.id}' has no TFM metric for OT1 code ${code}.`);
+    throw new Error(`Font '${font.id}' has no metric for character code ${code}.`);
   }
   return metric;
 }
@@ -186,7 +201,8 @@ function buildCaretStops(
   sourceStart: number,
   sourceEnd: number,
   font: ResolvedTexFont,
-  items: readonly TexShapedItem[]
+  items: readonly TexShapedItem[],
+  missing: readonly TexMissingCharacter[] = []
 ): TexCaretStop[] {
   const stops = Array.from({ length: Math.max(0, sourceEnd - sourceStart) + 1 }, (_, index) => ({
     sourceOffset: sourceStart + index,
@@ -232,6 +248,14 @@ function buildCaretStops(
       }
     }
     x = roundTexPt(texHBoxX(x + item.width));
+  }
+  // A dropped character has no width: its stops sit where it would start.
+  for (const char of missing) {
+    const localStart = char.sourceStart - sourceStart;
+    const at = stops[localStart]?.x ?? texHBoxX(0);
+    for (let local = Math.max(0, localStart + 1); local <= char.sourceEnd - sourceStart && local < stops.length; local++) {
+      updateCaretStop(stops, local, sourceStart + local, at);
+    }
   }
   return stops;
 }

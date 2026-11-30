@@ -64,6 +64,10 @@ export class TexShapedTextCache {
       Object.freeze(item);
     }
     for (const stop of run.sourceCaretStops) Object.freeze(stop);
+    if (run.missingCharacters) {
+      for (const char of run.missingCharacters) Object.freeze(char);
+      Object.freeze(run.missingCharacters);
+    }
     Object.freeze(run.items);
     Object.freeze(run.sourceCaretStops);
     Object.freeze(run.caretStops);
@@ -77,6 +81,7 @@ export class TexShapedTextCache {
       items: run.items,
       caretStops: run.caretStops,
       sourceCaretStops: run.sourceCaretStops,
+      ...(run.missingCharacters ? { missingCharacters: run.missingCharacters } : {}),
     }, key.length * 2 + run.items.length * 160 + run.caretStops.length * 64 + 160);
     return run;
   }
@@ -105,5 +110,12 @@ function rebaseShapedRun(
       ...stop,
       sourceOffset: sourceStart + (stop.sourceOffset - run.sourceStart),
     })),
+    ...(run.missingCharacters ? {
+      missingCharacters: !shifted ? run.missingCharacters : run.missingCharacters.map((char) => ({
+        ...char,
+        sourceStart: sourceStart + (char.sourceStart - run.sourceStart),
+        sourceEnd: sourceStart + (char.sourceEnd - run.sourceStart),
+      })),
+    } : {}),
   };
 }

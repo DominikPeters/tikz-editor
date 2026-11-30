@@ -78,6 +78,7 @@ import {
   type TexListLayoutProfile,
   type TexMetricProvider,
 } from "../text/tex/index.js";
+import type { ShapedTexTextRun } from "../text/tex/fonts/types.js";
 import { evaluateTexLengthExpression, parseTexDimensionExpression } from "../text/tex/dimensions.js";
 import { parseSimpleTexTabularRegisters, parseSimpleTexParagraphIr } from "../text/tex/ir.js";
 import { collectBeamerParagraphSpacing } from "./spacing.js";
@@ -4903,6 +4904,7 @@ function layoutParagraph(params: {
     params.references.layoutFailures?.set(params.sourceSpan.from, result.fallbackReason ?? result.errors.join("; "));
     return null;
   }
+  reportBeamerMissingCharacters(result.shapedRuns, params.sourceSpan, params.references.renderDiagnostics);
   const links = layoutBeamerLinks(referenceProjection, result.report, result.vlistLayout, params.hiddenSourceSpans ?? []);
   const documentResult = {
     ...result,
@@ -5071,6 +5073,36 @@ function layoutParagraph(params: {
 }
 
 const CHROME_METADATA_FIELDS = ["title", "subtitle", "author", "institute", "date"] as const;
+
+/**
+ * Characters the paragraph's font has no glyph for are left out, as TeX
+ * leaves out a character its font lacks ("Missing character" in the log);
+ * the warning names them at the paragraph that lost them. (The preview's
+ * Latin Modern faces are a subset of the real fonts, so TeX may still have
+ * a glyph for some of them, such as Greek capitals.)
+ */
+function reportBeamerMissingCharacters(
+  shapedRuns: ReadonlyMap<number, ShapedTexTextRun>,
+  span: Span,
+  diagnostics: Diagnostic[] | undefined
+): void {
+  if (!diagnostics) return;
+  const missing = new Map<string, Set<string>>();
+  for (const run of shapedRuns.values()) {
+    for (const char of run.missingCharacters ?? []) {
+      let chars = missing.get(run.font.id);
+      if (!chars) missing.set(run.font.id, chars = new Set());
+      chars.add(String.fromCodePoint(char.code));
+    }
+  }
+  for (const [font, chars] of missing) {
+    const list = [...chars];
+    const one = list.length === 1;
+    const cyrillic = list.some(char => /\p{Script=Cyrillic}/u.test(char));
+    diagnostics.push({ severity: "warning", code: "tex-missing-character", span,
+      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and leaves ${one ? "it" : "them"} out.${cyrillic ? " For Cyrillic text, load \\usepackage[T2A]{fontenc}." : ""}` });
+  }
+}
 
 /**
  * The preamble metadata field a chrome paragraph shows, if it shows exactly

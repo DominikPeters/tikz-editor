@@ -89,6 +89,13 @@ export interface TexCaretStop {
   readonly x: TexHBoxX;
 }
 
+/** A character the font has no glyph for, which TeX drops with a "Missing character" warning. */
+export interface TexMissingCharacter {
+  readonly code: number;
+  readonly sourceStart: number;
+  readonly sourceEnd: number;
+}
+
 export interface ShapedTexTextRun {
   readonly text: string;
   readonly font: ResolvedTexFont;
@@ -98,6 +105,8 @@ export interface ShapedTexTextRun {
   readonly items: readonly TexShapedItem[];
   readonly caretStops: readonly TexHBoxX[];
   readonly sourceCaretStops: readonly TexCaretStop[];
+  /** Characters dropped because the font lacks them, in source order. */
+  readonly missingCharacters?: readonly TexMissingCharacter[];
 }
 
 export interface ShapeTexTextOptions {
