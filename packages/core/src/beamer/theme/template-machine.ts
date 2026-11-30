@@ -17,6 +17,7 @@ import {
   splitTemplateOptions,
   type TemplateFrag,
   type TemplateToken,
+  fragGeneratedFor,
 } from "./template-lexer.js";
 import type {
   BeamerTemplateElementFont,
@@ -293,6 +294,12 @@ function sameFace(left: BeamerThemeFont, right: BeamerThemeFont): boolean {
 
 function cloneRegisters(registers: Registers): Registers {
   return { ...registers, lengths: new Map(registers.lengths) };
+}
+
+/** Generated text owned by whatever source command owns `frag` at `index`. */
+function generatedLike(text: string, frag: TemplateFrag, index: number): TemplateFrag {
+  const owner = frag.owners?.[index] ?? null;
+  return owner ? fragGeneratedFor(text, owner) : fragGenerated(text);
 }
 
 function originSpan(frag: TemplateFrag, fallback: Span): Span {
@@ -610,6 +617,18 @@ export class TemplateMachine {
     return null;
   }
 
+  /**
+   * One interword space. In inserted text (a block title, a title from the
+   * preamble) it keeps the offset of the source space it stands for, so the
+   * text maps one to one onto its source and a click lands where it points.
+   */
+  private spaceFrag(token: { from: number; to: number }): TemplateFrag {
+    if (!this.insertedReaders.has(this.requireReader())) return fragGenerated(" ");
+    const frag = this.requireReader().frag;
+    const origin = frag.origin[token.from] ?? -1;
+    return origin < 0 ? generatedLike(" ", frag, token.from) : { text: " ", origin: [origin] };
+  }
+
   private currentSource(token: { from: number; to: number }): TemplateFrag {
     return fragSlice(this.requireReader().frag, token.from, token.to);
   }
@@ -631,7 +650,7 @@ export class TemplateMachine {
           return;
         }
         // In horizontal mode (after \leavevmode, e.g. a beamercolorbox without vmode) a space is glue.
-        if (this.frame().para) this.emit(fragGenerated(" "), true);
+        if (this.frame().para) this.emit(this.spaceFrag(token), true);
         return;
       case "par": this.finishPara(); return;
       case "param": throw new TemplateUnsupported(`#${token.index}`);
@@ -757,12 +776,12 @@ export class TemplateMachine {
       const request = (part: TemplateFrag, line: boolean) => {
         const id = `${this.env.idPrefix}:p${++this.paintCounter}`;
         const measured = this.env.measure({
-          mapped: fragMappedText(part, this.env.owner),
+          mapped: fragMappedText(part, originSpan(part, this.env.owner)),
           width: line ? 1_000_000 : width, alignment: line ? "left" : alignment, justify: line ? false : justify,
           font: para.startFont, baselineSkipPt: registers.normalBaselineSkip, owner: originSpan(part, this.env.owner), id,
         });
         if (!measured) throw new TemplateUnsupported("paragraph layout");
-        return { id, measured, mapped: fragMappedText(part, this.env.owner), sourceSpan: originSpan(part, this.env.owner) };
+        return { id, measured, mapped: fragMappedText(part, originSpan(part, this.env.owner)), sourceSpan: originSpan(part, this.env.owner) };
       };
       if (segments.length > 1) {
         // \hfill spreads the pieces of one line over its width (the engine has no \hfill).
@@ -1127,7 +1146,7 @@ export class TemplateMachine {
       this.emit(fragSlice(reader.frag, token.from, token.to), false);
       return;
     }
-    const word = (): TemplateFrag => /[A-Za-z@]$/u.test(token.name) ? fragConcat([fragSlice(reader.frag, token.from, token.to), fragGenerated(" ")]) : fragSlice(reader.frag, token.from, token.to);
+    const word = (): TemplateFrag => /[A-Za-z@]$/u.test(token.name) ? fragConcat([fragSlice(reader.frag, token.from, token.to), generatedLike(" ", reader.frag, token.from)]) : fragSlice(reader.frag, token.from, token.to);
     const raw = PASS_RAW_ARGS.get(name);
     if (raw) {
       this.startPara();
@@ -1489,7 +1508,10 @@ export class TemplateMachine {
     let last = 0;
     for (let token = reader.next(); token; token = reader.next()) {
       if (token.kind !== "cs" || (token.name !== "inst" && token.name !== "and")) continue;
-      parts.push(fragSlice(frag, last, token.from), fragGenerated(token.name === "inst" ? "\\textsuperscript" : and));
+      const replacement = token.name === "inst" ? "\\textsuperscript" : and;
+      const from = frag.origin[token.from] ?? -1, to = frag.origin[token.to - 1] ?? -1;
+      // The replacement stands for the command: carets and selections place it there.
+      parts.push(fragSlice(frag, last, token.from), from >= 0 && to >= from ? fragGeneratedFor(replacement, { from, to: to + 1 }) : fragGenerated(replacement));
       last = token.to;
       // \beamer@instinst ends with \ignorespaces.
       if (token.name === "inst" && name.includes("institute")) {
@@ -1998,7 +2020,7 @@ export class TemplateMachine {
     pieces = [...Array.from({ length: missing }, () => fragGenerated("{")), ...pieces, ...Array.from({ length: depth }, () => fragGenerated("}"))];
     const part = fragConcat(pieces);
     const id = `${this.env.idPrefix}:p${++this.paintCounter}`;
-    const mapped = fragMappedText(part, this.env.owner);
+    const mapped = fragMappedText(part, originSpan(part, this.env.owner));
     const sourceSpan = originSpan(part, this.env.owner);
     const measured = this.env.measure({
       mapped, width: 1_000_000, alignment: "left", justify: false, font: mark.font,

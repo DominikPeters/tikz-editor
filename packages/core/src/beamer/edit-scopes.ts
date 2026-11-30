@@ -24,15 +24,17 @@ const TITLE_PAGE_METADATA_FIELDS: readonly BeamerMetadataFieldName[] = [
  * canvas editing session's buffer is the full span of the nearest container
  * scope — a column's content, the frame title argument, else the whole
  * frame body. Blocks and theorems are deliberately not scopes. Frames that
- * show the title page additionally expose one scope per preamble metadata
- * field, so clicking rendered title-page text patches the preamble.
+ * show the title page, and a poster's frames (whose headline shows the title,
+ * authors and institutes), additionally expose one scope per preamble
+ * metadata field, so clicking rendered metadata patches the preamble.
  */
 export function collectBeamerEditScopes(
   frame: BeamerFrameModel,
   bodyIr: BeamerFrameBodyIr,
   metadata: Partial<
     Record<BeamerMetadataFieldName, BeamerMetadataFieldModel>
-  > = {}
+  > = {},
+  options: { poster?: boolean } = {}
 ): BeamerEditScope[] {
   const scopes: BeamerEditScope[] = [];
   if (frame.title) {
@@ -42,7 +44,7 @@ export function collectBeamerEditScopes(
       span: frame.title.contentSpan,
     });
   }
-  if (bodyIr.children.some((node) => node.kind === "title-page")) {
+  if (options.poster || bodyIr.children.some((node) => node.kind === "title-page")) {
     for (const field of TITLE_PAGE_METADATA_FIELDS) {
       const value = metadata[field]?.value;
       if (!value || value.contentSpan.to <= value.contentSpan.from) {

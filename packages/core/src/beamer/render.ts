@@ -738,7 +738,10 @@ async function renderBeamerFrameStep(params: {
     },
     ...(references.lengthRegisters !== undefined ? { lengthRegisters: references.lengthRegisters } : {}),
     measureTemplateParagraph: request => {
-      const laid = layoutParagraph({ mapped: request.mapped, sourceSpan: request.owner, paragraphId: request.id, role: "headline",
+      // Text that is exactly one preamble field (\inserttitle, \insertauthor)
+      // is that field, editable where a title page's would be.
+      const field = context.poster ? metadataFieldFor(document.preamble.metadata, request.mapped) : null;
+      const laid = layoutParagraph({ mapped: request.mapped, sourceSpan: field ? withinField(request.owner, field.span) : request.owner, paragraphId: request.id, role: field?.role ?? "headline",
         bounds: { x: 0, y: 0, width: request.width, height: 0 }, font: request.font, colorResolver: beamerAlertColorResolver(theme),
         alignment: request.alignment, justify: request.justify, initialBaselineSkipPt: request.baselineSkipPt, macroBindings,
         references: { ...references, renderDiagnostics: [] },
@@ -905,7 +908,7 @@ async function renderBeamerFrameStep(params: {
   });
   const continuationCount = continuationPages?.length ?? 1;
   if (continuationIndex > continuationCount) throw new RangeError(`Beamer continuation page ${continuationIndex} is outside the frame's ${continuationCount} pages.`);
-  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references,
+  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references, ...(context.poster ? { metadata: document.preamble.metadata } : {}),
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width,
     overlays: bodyIr.overlays, step,
     ...(continuationPages ? { continuationSuffix: beamerContinuationTitleSuffix(document, continuationIndex, continuationCount) } : {}),
@@ -1231,7 +1234,7 @@ async function renderBeamerFrameStep(params: {
     if (child) item.rootId = child.id;
     else delete item.rootId;
   }
-  const editScopes = collectBeamerEditScopes(frame, bodyIr, document.preamble.metadata);
+  const editScopes = collectBeamerEditScopes(frame, bodyIr, document.preamble.metadata, { poster: context.poster != null });
   const inlineScopes = collectBeamerEditScopes(frame, { ...bodyIr, children: (references.inlineFlow ?? []).map(box => box.item.node) });
   for (const scope of inlineScopes) if (scope.kind === "column" && !editScopes.some(existing => existing.span.from === scope.span.from && existing.span.to === scope.span.to)) editScopes.push(scope);
   const recovery = collectBeamerRecovery(source, editScopes);
@@ -1376,6 +1379,8 @@ function renderChrome(params: {
   continuationSuffix?: string;
   overlays: BeamerOverlayModel;
   step: number;
+  /** A poster's preamble metadata, whose fields shown in the chrome are editable there. */
+  metadata?: BeamerDocumentModel["preamble"]["metadata"];
 }): void {
   const { chrome, theme, items, paragraphs, modelBuilder } = params;
   for (const primitive of chrome.primitives) {
@@ -1444,11 +1449,12 @@ function renderChrome(params: {
         createGeneratedMappedText("}\\strut", "Beamer structural heading strut", primitive.sourceSpan)]);
     }
     const font = primitive.font ?? theme.fonts[primitive.fontRole];
+    const field = params.metadata && !isFrameHeading ? metadataFieldFor(params.metadata, mapped) : null;
     const laid = layoutParagraph({
       mapped,
-      sourceSpan: primitive.sourceSpan,
+      sourceSpan: field ? withinField(primitive.sourceSpan, field.span) : primitive.sourceSpan,
       paragraphId: primitive.id,
-      role: paragraphRole(primitive.fontRole),
+      role: field?.role ?? paragraphRole(primitive.fontRole),
       bounds: primitive.bounds,
       font,
       colorResolver: beamerAlertColorResolver(theme),
@@ -2464,7 +2470,13 @@ async function prepareBlockWithTheme(params: {
     registers: params.references.lengthRegisters, title: { value: params.node.title.value, from: params.node.title.contentSpan.from },
     idPrefix: `${params.node.id}:tpl`,
     measure: request => {
-      const laid = layoutParagraph({ mapped: request.mapped, sourceSpan: request.owner, paragraphId: request.id, role: "block-title",
+      // The block title, wherever the theme's template puts it, is the same
+      // editable paragraph as a stock title: its own span and id.
+      const titleSpan = params.node.kind === "block" ? params.node.title.contentSpan : null;
+      const isTitle = titleSpan != null && request.mapped.sourceMap.charOrigins.some(origin =>
+        origin.kind === "direct" && origin.from >= titleSpan.from && origin.to <= titleSpan.to);
+      const laid = layoutParagraph({ mapped: request.mapped, sourceSpan: isTitle ? titleSpan : request.owner,
+        paragraphId: isTitle ? `${params.node.id}:title` : request.id, role: "block-title",
         bounds: { x: 0, y: 0, width: request.width, height: 0 }, font: request.font, colorResolver: beamerAlertColorResolver(params.theme),
         alignment: request.alignment, justify: request.justify, initialBaselineSkipPt: request.baselineSkipPt, macroBindings: params.macroBindings,
         references: params.references,
@@ -5038,6 +5050,38 @@ function layoutParagraph(params: {
         }];
       }),
   };
+}
+
+const CHROME_METADATA_FIELDS = ["title", "subtitle", "author", "institute", "date"] as const;
+
+/**
+ * The preamble metadata field a chrome paragraph shows, if it shows exactly
+ * one. Its other source-mapped text can only be template code written in the
+ * main document (a theme in the preamble: the braces and `\\[0.5ex]` around
+ * `\\inserttitle`), which is not what the paragraph shows.
+ */
+function metadataFieldFor(
+  metadata: BeamerDocumentModel["preamble"]["metadata"],
+  mapped: MappedText
+): { role: (typeof CHROME_METADATA_FIELDS)[number]; span: Span } | null {
+  const fields = CHROME_METADATA_FIELDS.flatMap(role => {
+    const value = metadata[role]?.value;
+    return value && value.contentSpan.to > value.contentSpan.from ? [{ role, span: value.contentSpan }] : [];
+  });
+  let found: (typeof fields)[number] | null = null;
+  for (const origin of mapped.sourceMap.charOrigins) {
+    if (origin.kind !== "direct") continue;
+    const field = fields.find(entry => entry.span.from <= origin.from && origin.to <= entry.span.to);
+    if (!field) continue;
+    if (found && found !== field) return null;
+    found = field;
+  }
+  return found;
+}
+
+/** A paragraph's own span when it lies in its field (a line of the institutes), else the field's. */
+function withinField(span: Span, field: Span): Span {
+  return field.from <= span.from && span.to <= field.to ? span : field;
 }
 
 const EDITABLE_BEAMER_PARAGRAPH_ROLES =

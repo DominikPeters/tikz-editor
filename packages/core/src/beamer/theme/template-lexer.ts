@@ -10,6 +10,12 @@ import type { Span } from "../../ast/types.js";
 export type TemplateFrag = {
   readonly text: string;
   readonly origin: readonly number[];
+  /**
+   * For generated characters that stand for a source command (`\inst` read
+   * as `\textsuperscript`), the command's span; else null (the owner given
+   * to fragMappedText).
+   */
+  readonly owners?: readonly (Span | null)[];
 };
 
 export const EMPTY_FRAG: TemplateFrag = { text: "", origin: [] };
@@ -19,11 +25,20 @@ export function fragFromSource(text: string, sourceOffset: number | null): Templ
 }
 
 export function fragSlice(frag: TemplateFrag, from: number, to: number): TemplateFrag {
-  return { text: frag.text.slice(from, to), origin: frag.origin.slice(from, to) };
+  return { text: frag.text.slice(from, to), origin: frag.origin.slice(from, to),
+    ...(frag.owners ? { owners: frag.owners.slice(from, to) } : {}) };
 }
 
 export function fragConcat(parts: readonly TemplateFrag[]): TemplateFrag {
-  return { text: parts.map(part => part.text).join(""), origin: parts.flatMap(part => part.origin) };
+  const text = parts.map(part => part.text).join("");
+  const origin = parts.flatMap(part => part.origin);
+  if (!parts.some(part => part.owners)) return { text, origin };
+  return { text, origin, owners: parts.flatMap(part => part.owners ?? part.origin.map(() => null)) };
+}
+
+/** Generated text standing for the source command at `owner`. */
+export function fragGeneratedFor(text: string, owner: Span): TemplateFrag {
+  return { text, origin: Array.from({ length: text.length }, () => -1), owners: Array.from({ length: text.length }, () => owner) };
 }
 
 export function fragGenerated(text: string): TemplateFrag {
@@ -37,11 +52,12 @@ export function fragMappedText(frag: TemplateFrag, owner: Span, reason = "Beamer
   while (start < frag.text.length) {
     const first = frag.origin[start] ?? -1;
     let end = start + 1;
+    const runOwner = frag.owners?.[start] ?? null;
     while (end < frag.text.length && (first >= 0
       ? (frag.origin[end] ?? -1) === first + (end - start)
-      : (frag.origin[end] ?? -1) < 0)) end += 1;
+      : (frag.origin[end] ?? -1) < 0 && (frag.owners?.[end] ?? null) === runOwner)) end += 1;
     const text = frag.text.slice(start, end);
-    parts.push(first >= 0 ? createIdentityMappedText(text, first) : createGeneratedMappedText(text, reason, owner));
+    parts.push(first >= 0 ? createIdentityMappedText(text, first) : createGeneratedMappedText(text, reason, runOwner ?? owner));
     start = end;
   }
   return parts.length === 0 ? createGeneratedMappedText("", reason, owner) : concatMappedText(parts);

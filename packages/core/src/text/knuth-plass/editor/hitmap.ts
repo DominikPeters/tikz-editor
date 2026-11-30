@@ -2210,6 +2210,11 @@ function alignSegmentsToSource(
         ) {
           continue;
         }
+        // Glue generated for a command (`\and` set as `\quad`) has no caret
+        // stops of its own and no math construct in the source to align with.
+        if (segment.kind === 'space' && segment.sourceRangePolicy === 'generated') {
+          continue;
+        }
         const mathSpan = explicitRange.sourceKind === 'math'
           ? mathSpanByRange.get(`${explicitRange.rawStart}:${explicitRange.rawEnd}`)
           : undefined;
