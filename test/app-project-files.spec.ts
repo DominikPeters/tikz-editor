@@ -256,6 +256,25 @@ describe("fontspec fonts in the document graphics context", () => {
     expect(runtimeTexFont(changedId)?.chars["120"]?.width).not.toBe(before);
   });
 
+  it.skipIf(!lato)("reads a font once, again only after the watcher reports a change", async () => {
+    // Each read sends the whole font over the desktop bridge; every edit of
+    // the document used to repeat them.
+    const reads: string[] = [];
+    const asked: string[][] = [];
+    setActiveEditorPlatform({ id: "font-reads", persistence: { load: () => null, save() {} }, files: {
+      readLocalAsset: async (path) => { reads.push(path); return path === "/tmp/system/Lato-Light.ttf" ? fileRead(path, lato!) : { status: "missing", path }; },
+      findFont: async (names) => { asked.push([...names]); return names.includes("Lato-Light.ttf") ? "/tmp/system/Lato-Light.ttf" : null; },
+    } });
+    const first = await prepareDocumentGraphicsContext({ source: fontSource, documentFileRef: ref("/tmp/font-reads") });
+    const [readsAfterFirst, askedAfterFirst] = [reads.length, asked.length];
+    const edited = await prepareDocumentGraphicsContext({ source: fontSource + "\n% edited", documentFileRef: ref("/tmp/font-reads") });
+    expect([reads.length, asked.length]).toEqual([readsAfterFirst, askedAfterFirst]);
+    expect(edited.projectFiles?.fontId?.("Lato-Light.ttf")).toBe(first.projectFiles?.fontId?.("Lato-Light.ttf"));
+    invalidateImageAssetPath("/tmp/system/Lato-Light.ttf");
+    await prepareDocumentGraphicsContext({ source: fontSource, documentFileRef: ref("/tmp/font-reads") });
+    expect(reads.filter(path => path === "/tmp/system/Lato-Light.ttf").length).toBe(2);
+  });
+
   it.skipIf(!lato)("prefers a font in the document's folder", async () => {
     const reads: string[] = [];
     setActiveEditorPlatform({ id: "local-fonts", persistence: { load: () => null, save() {} }, files: {

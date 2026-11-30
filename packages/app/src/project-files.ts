@@ -31,6 +31,8 @@ const textCache = new Map<string, string | null>();
 // Built fonts by path, kept while the file's revision is unchanged. Ids name
 // the path and revision (runtimeTexFontFileId), so two documents' files of
 // the same name, or two revisions of one file, never share registered metrics.
+/** Where a font request was found (or that it was not), by the paths tried. */
+const fontLookups = new Map<string, { readonly tried: readonly string[]; readonly found: { readonly path: string } | null }>();
 const fontCache = new Map<string, { readonly revision: string; readonly id: `otf:${string}`; readonly data: RuntimeTexFontData }>();
 const THEME_USE = /\\use(?:color|font|inner|outer)?theme(?![A-Za-z@])/u;
 const INPUT_USE = /\\(?:input|include)\s*\{/u;
@@ -173,33 +175,46 @@ async function loadProjectFonts(
   for (const request of requests) {
     const key = (name: string) => projectFontNameKey(name, request.path);
     if (request.names.some(name => names.has(key(name)))) continue;
-    let found: { name: string; read: Extract<LocalAssetReadResult, { status: "ok" }> } | null = null;
-    for (const name of request.names) {
+    const candidates = request.names.flatMap(name => {
       const path = request.path && /^(?:\/|[A-Za-z]:[\\/])/u.test(request.path)
         ? `${request.path.replace(/[\\/]?$/u, "/")}${name}`
         : params.resolvePath(`${request.path ?? ""}${name}`);
-      if (path === null) continue;
-      // A face added to the folder later takes precedence; watch for it.
-      dependencies.add(path);
-      const result = await readLocalAsset(path);
-      if (result.status === "ok") { found = { name, read: result }; break; }
+      return path === null ? [] : [{ name, path }];
+    });
+    // A face added to the folder later takes precedence; watch for it.
+    for (const candidate of candidates) dependencies.add(candidate.path);
+    const lookupKey = JSON.stringify([candidates, request.names, request.byFileName, params.findFont != null]);
+    let lookup = fontLookups.get(lookupKey);
+    let entry = lookup?.found ? fontCache.get(lookup.found.path) : undefined;
+    if (!lookup || (lookup.found && !entry)) {
+      // Read once: each read sends the whole font over the platform bridge.
+      // A watched change to any path tried drops the lookup (invalidateProjectFilePath).
+      let found: { name: string; read: Extract<LocalAssetReadResult, { status: "ok" }> } | null = null;
+      for (const candidate of candidates) {
+        const result = await readLocalAsset(candidate.path);
+        if (result.status === "ok") { found = { name: candidate.name, read: result }; break; }
+      }
+      if (!found && params.findFont) {
+        const path = await params.findFont(request.names, request.byFileName);
+        const result = path ? await readLocalAsset(path) : null;
+        const name = path?.split(/[\\/]/u).at(-1);
+        if (result?.status === "ok" && name) found = { name, read: result };
+      }
+      lookup = { tried: candidates.map(candidate => candidate.path), found: found ? { path: found.read.path } : null };
+      fontLookups.set(lookupKey, lookup);
+      if (found) {
+        const cached = fontCache.get(found.read.path);
+        entry = cached?.revision === found.read.revision ? cached : undefined;
+        if (!entry) {
+          const hb = await loadRuntimeHarfBuzz();
+          const font = buildRuntimeTexFont(hb, decodeBase64(found.read.bytesBase64), found.name);
+          entry = { revision: found.read.revision, id: runtimeTexFontFileId(found.name, found.read.path, found.read.revision), data: font };
+          fontCache.set(found.read.path, entry);
+        }
+      }
     }
-    if (!found && params.findFont) {
-      const path = await params.findFont(request.names, request.byFileName);
-      const result = path ? await readLocalAsset(path) : null;
-      const name = path?.split(/[\\/]/u).at(-1);
-      if (result?.status === "ok" && name) found = { name, read: result };
-    }
-    if (!found) continue;
-    dependencies.add(found.read.path);
-    const cached = fontCache.get(found.read.path);
-    let entry = cached?.revision === found.read.revision ? cached : undefined;
-    if (!entry) {
-      const hb = await loadRuntimeHarfBuzz();
-      const font = buildRuntimeTexFont(hb, decodeBase64(found.read.bytesBase64), found.name);
-      entry = { revision: found.read.revision, id: runtimeTexFontFileId(found.name, found.read.path, found.read.revision), data: font };
-      fontCache.set(found.read.path, entry);
-    }
+    if (!lookup.found || !entry) continue;
+    dependencies.add(lookup.found.path);
     registerRuntimeTexFont(entry.id, entry.data);
     data.set(entry.id, entry.data);
     revisions.set(entry.id, entry.revision);
@@ -233,6 +248,7 @@ export function beamerProjectFileWatchPaths(source: string, resolvePath: (name: 
 export function invalidateProjectFilePath(path: string): void {
   textCache.delete(path);
   fontCache.delete(path);
+  for (const [key, lookup] of fontLookups) if (lookup.found?.path === path || lookup.tried.includes(path)) fontLookups.delete(key);
 }
 
 function decodeBase64(base64: string): Uint8Array {
