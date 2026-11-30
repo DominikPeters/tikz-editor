@@ -1,3 +1,4 @@
+import { isSlidePictureSnapshot } from "./slide-picture-snapshot";
 import type { SessionSnapshot } from "./compute";
 import {
   createEditAnalysisSession,
@@ -36,15 +37,19 @@ export function getSharedEditAnalysisView(params: {
 
   const session = cachedEntry.session;
   const snapshotParseResult = params.snapshot.parseResult;
+  // A slide's picture is parsed from the document with everything else masked,
+  // where it is the only figure (`figure:0`); it is the picture the slide id names.
+  const slidePicture = isSlidePictureSnapshot(params.snapshot, params.activeRootId);
   if (
     snapshotParseResult != null &&
-    snapshotParseResult.activeFigureId === params.activeRootId &&
+    (snapshotParseResult.activeFigureId === params.activeRootId || slidePicture) &&
     cachedEntry.primedSnapshotRevision !== params.snapshot.revision
   ) {
-    // A layer's AST has absolute spans but was parsed from a masked document.
-    // Inspector queries use the complete source; retain that scoped AST under
-    // the complete source rather than parsing Beamer as an ordinary figure.
-    const parse = params.snapshot.overlayLayer
+    // A layer's or slide picture's AST has absolute spans but was parsed from a
+    // masked document. Inspector queries use the complete source; retain that
+    // scoped AST under the complete source rather than parsing Beamer as an
+    // ordinary figure (whose first picture is not this one).
+    const parse = params.snapshot.overlayLayer || slidePicture
       ? { ...snapshotParseResult, source: params.snapshot.source } : snapshotParseResult;
     session.primeFromParse(parse, params.snapshot.source, {
       activeFigureId: params.activeRootId ?? snapshotParseResult.activeFigureId
@@ -65,3 +70,4 @@ export function resetSharedEditAnalysisManager(): void {
   cachedEntry?.session.reset();
   cachedEntry = null;
 }
+

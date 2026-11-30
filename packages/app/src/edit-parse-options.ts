@@ -5,6 +5,7 @@ import {
   getSharedEditAnalysisSession,
   getSharedEditAnalysisView
 } from "./edit-analysis-manager";
+import { isSlidePictureSnapshot } from "./slide-picture-snapshot";
 import { buildSnapshotEditSourceFingerprint } from "./source-identity";
 import { parseWindowRootId } from "./root-inventory";
 
@@ -49,7 +50,7 @@ export function buildEditParseOptions(input: BuildEditParseOptionsInput): EditPa
   );
   const options: EditParseOptions = {
     ...((activeRootId) === undefined ? {} : { activeFigureId: activeRootId }),
-    ...(input.snapshot.overlayLayer && input.snapshot.parseResult && (input.source === input.snapshot.source || input.source === input.snapshot.parseResult.source)
+    ...((input.snapshot.overlayLayer || isSlidePictureSnapshot(input.snapshot, activeRootId)) && input.snapshot.parseResult && (input.source === input.snapshot.source || input.source === input.snapshot.parseResult.source)
       ? { preparedParse: { source: input.source, ...((activeRootId) === undefined ? {} : { activeFigureId: activeRootId }), result: input.snapshot.parseResult } } : {}),
     ...input.overrides,
   };
