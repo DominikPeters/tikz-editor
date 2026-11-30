@@ -64,6 +64,8 @@ export type UseCanvasSelectionDerivedStateArgs = {
   collapsedDensePathSourceIds: ReadonlySet<string>;
   svgResult: CanvasSnapshot["svg"];
   canvasTransform: CanvasTransform;
+  /** The zoom hit regions are built for (useSettledScale). */
+  settledScale?: number;
   marqueeDraft: Extract<DragState, { kind: "marquee" }> | null;
   toolMode: ToolMode;
   viewportSize: { width: number; height: number };
@@ -90,6 +92,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
     collapsedDensePathSourceIds,
     svgResult,
     canvasTransform,
+    settledScale = canvasTransform.scale,
     marqueeDraft,
     toolMode,
     viewportSize,
@@ -895,7 +898,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
   // Hit tolerances are in screen pixels, so regions depend on the zoom. A
   // quarter-octave step (tolerance within 9%) keeps them, and every element
   // drawn from them, unchanged across most zoom ticks.
-  const hitRegionScale = 2 ** (Math.round(Math.log2(Math.max(canvasTransform.scale, 1e-3)) * 4) / 4);
+  const hitRegionScale = hitRegionScaleFor(settledScale);
   const hitRegions = useMemo(() => {
     if (!snapshot.scene || !svgResult) return [];
     const matrixEdgeRegions = buildMatrixEdgeHitRegions(snapshot.scene.elements, sourceBoundsSvg, hitRegionScale);
@@ -1478,4 +1481,13 @@ function buildMatrixEdgeHitRegions(
   }
 
   return regions;
+}
+
+/**
+ * The zoom that hit regions are built for: a quarter-octave step (tolerance
+ * within 9%), so regions, and everything derived from them, stay unchanged
+ * across most zoom ticks.
+ */
+export function hitRegionScaleFor(scale: number): number {
+  return 2 ** (Math.round(Math.log2(Math.max(scale, 1e-3)) * 4) / 4);
 }

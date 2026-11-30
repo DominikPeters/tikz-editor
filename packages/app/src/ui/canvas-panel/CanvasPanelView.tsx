@@ -97,6 +97,8 @@ type CanvasPanelViewProps = {
   onViewportPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   svgResult: CanvasSnapshot["svg"];
   noActiveFigure: boolean;
+  /** The zoom the stage is laid out at (useSettledScale). */
+  layoutScale: number;
   assistantLockReason: string | null;
   snapshot: CanvasSnapshot;
   svgModel: SvgRenderModel | null;
@@ -248,6 +250,7 @@ export function CanvasPanelView(props: CanvasPanelViewProps) {
     svgModel,
     svgLayerHostRef,
     canvasTransform,
+    layoutScale,
     showTransparencyGrid,
     showDocumentBounds,
     svgDiffHints,
@@ -333,6 +336,7 @@ export function CanvasPanelView(props: CanvasPanelViewProps) {
     RULER_SIZE,
     magnifierState
   } = props;
+  const pendingScale = canvasTransform.scale / layoutScale;
 
   const viewportCursorClass = toolMode === "magnify" ? css.viewportMagnify : toolMode === "select" ? "" : css.viewportTool;
   const interactionCursorClass = toolMode === "magnify" ? css.interactionLayerMagnify : toolMode === "select" ? "" : css.interactionLayerTool;
@@ -520,9 +524,10 @@ export function CanvasPanelView(props: CanvasPanelViewProps) {
               data-canvas-translate-y={canvasTransform.translateY}
               data-canvas-scale={canvasTransform.scale}
               style={{
-                width: svgResult.viewBox.width * canvasTransform.scale,
-                height: svgResult.viewBox.height * canvasTransform.scale,
-                transform: `translate(${canvasTransform.translateX}px, ${canvasTransform.translateY}px)`
+                width: svgResult.viewBox.width * layoutScale,
+                height: svgResult.viewBox.height * layoutScale,
+                transform: `translate(${canvasTransform.translateX}px, ${canvasTransform.translateY}px)${pendingScale === 1 ? "" : ` scale(${pendingScale})`}`,
+                ...(pendingScale === 1 ? {} : { willChange: "transform" })
               }}
             >
               {layerBackdropSvg != null ? (

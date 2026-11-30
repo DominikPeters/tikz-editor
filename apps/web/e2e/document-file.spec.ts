@@ -100,7 +100,7 @@ test("open example defaults to opening a new tab", async ({ page }) => {
   await expect(tabSwitchButtons(page)).toHaveCount(before + 1);
 });
 
-test("multi-figure mode supports figure strip activation and clears active figure after deletion", async ({ page }) => {
+test("multi-figure mode supports figure strip activation and selects the figure left after a deletion", async ({ page }) => {
   await gotoApp(page);
   await setSource(page, String.raw`\documentclass{article}
 \begin{document}
@@ -129,7 +129,8 @@ test("multi-figure mode supports figure strip activation and clears active figur
 \end{document}`);
 
   await expect.poll(async () => readFigureCount(page)).toBe(1);
-  await expect.poll(async () => readActiveFigureId(page)).toBeNull();
+  // One figure has no strip to pick it from.
+  await expect.poll(async () => readActiveFigureId(page)).toBe(firstActive);
 });
 
 test("fallback save path triggers browser download", async ({ page }) => {

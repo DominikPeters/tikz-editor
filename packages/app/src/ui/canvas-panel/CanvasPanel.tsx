@@ -156,7 +156,8 @@ import { useCanvasGuideEffects } from "./useCanvasGuideEffects";
 import { useCanvasGuidesAndRulers } from "./useCanvasGuidesAndRulers";
 import { useCanvasHandleInteractions } from "./useCanvasHandleInteractions";
 import { useCanvasKeyboardClipboard } from "./useCanvasKeyboardClipboard";
-import { useCanvasSelectionDerivedState } from "./useCanvasSelectionDerivedState";
+import { hitRegionScaleFor, useCanvasSelectionDerivedState } from "./useCanvasSelectionDerivedState";
+import { useSettledScale } from "./useSettledScale";
 import { useCanvasSelectionInteractions } from "./useCanvasSelectionInteractions";
 import { useCanvasSvgPatchInvalidation } from "./useCanvasSvgPatchInvalidation";
 import { useCanvasTextEditSession } from "./useCanvasTextEditSession";
@@ -1404,6 +1405,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     };
   }, [dispatch]);
 
+  const settledScale = useSettledScale(canvasTransform.scale);
   const {
     nodeAnchorTargets,
     matrixCellAnchorHints,
@@ -1432,6 +1434,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     collapsedDensePathSourceIds,
     svgResult,
     canvasTransform,
+    settledScale,
     marqueeDraft,
     toolMode,
     viewportSize,
@@ -1678,6 +1681,7 @@ export const CanvasPanel = memo(function CanvasPanel({
   // sits UNDER the text regions — clicking text always yields a caret —
   // while non-text renders (graphics, embedded tikz, list markers) sit on
   // top and select their object.
+  const deckRegionScale = hitRegionScaleFor(settledScale);
   const deckObjectRegions = useMemo(() => {
     const under: HitRegion[] = [];
     const over: HitRegion[] = [];
@@ -1725,7 +1729,7 @@ export const CanvasPanel = memo(function CanvasPanel({
       if (snapshot.overlayLayer?.pageCoordinates && layer.rootId === snapshot.overlayLayer.rootId) continue;
       const viewBox = { x: layer.pageCoordinates ? 0 : -layer.origin.x,
         y: layer.pageCoordinates ? 0 : layer.origin.y - page.height, width: page.width, height: page.height };
-      for (const region of buildHitRegions([...layer.elements], viewBox, canvasTransform.scale)) {
+      for (const region of buildHitRegions([...layer.elements], viewBox, deckRegionScale)) {
         // Enter the layer before editing a node's text in it.
         const layerRegion = { ...region };
         if (layerRegion.shape === "rect") {
@@ -1752,7 +1756,7 @@ export const CanvasPanel = memo(function CanvasPanel({
       over.push(regionFor(node, `deck-object-marker:${item.id}`, item.bounds));
     }
     return { under, over };
-  }, [canvasTransform.scale, deckActiveFrame, deckObjectIndex, snapshot.overlayLayer]);
+  }, [deckRegionScale, deckActiveFrame, deckObjectIndex, snapshot.overlayLayer]);
 
   const hitRegions = useMemo<HitRegion[]>(() => {
     if (!deckActiveFrame) {
@@ -3917,6 +3921,7 @@ export const CanvasPanel = memo(function CanvasPanel({
         onViewportPointerUp={onViewportPointerUp}
         svgResult={svgResult}
         noActiveFigure={snapshotRoots(snapshot).length > 0 && snapshot.activeRootId == null}
+        layoutScale={settledScale}
         assistantLockReason={assistantLockReason}
         snapshot={snapshot}
         svgModel={svgModel}

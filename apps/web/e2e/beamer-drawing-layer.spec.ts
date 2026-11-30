@@ -126,8 +126,14 @@ test("a drawing tool on a slide without a layer draws into a new one, inserted w
   await expect.poll(() => readStoreSource(page)).toContain("Some text here.\n\n\\begin{tikzlayer}\n");
   const drawn = await readStoreSource(page);
   expect(drawn).toContain("\\usepackage{tikz}\n" + TIKZ_LAYER_DEFINITION + "\n");
-  // The slide's text stays where it was.
-  await expect.poll(async () => JSON.stringify(await text.boundingBox())).toBe(JSON.stringify(textBefore));
+  // The slide's text stays where it was (within 0.01px: while a zoom settles
+  // the stage is scaled on the compositor, which moves boxes by float noise).
+  const drift = async () => {
+    const box = await text.boundingBox();
+    return box && textBefore ? Math.max(Math.abs(box.x - textBefore.x), Math.abs(box.y - textBefore.y),
+      Math.abs(box.width - textBefore.width), Math.abs(box.height - textBefore.height)) : Infinity;
+  };
+  await expect.poll(drift).toBeLessThan(0.01);
   // Page coordinates in cm from the lower-left corner: on the page (12.8 x 9.6 cm).
   const match = /\\draw \(([\d.]+),([\d.]+)\) rectangle \(([\d.]+),([\d.]+)\);/u.exec(drawn);
   expect(match).not.toBeNull();
