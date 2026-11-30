@@ -132,9 +132,10 @@ ${extra}\begin{document}\begin{frame}x\end{frame}\end{document}`;
     const { diagnostics, texts } = await render(source);
     expect(diagnostics).toEqual([]);
     expect(texts.map(item => item.text)).toContain("Ann Author\\inst{1}, Bob Builder\\inst{2}");
-    // \and is a line break in institutes; \inst becomes generated \textsuperscript, its argument stays mapped.
-    expect(texts.map(item => item.text)).toContain("{1} First Place");
-    expect(texts.map(item => item.text)).toContain("{2} Second Place");
+    // \and is a line break in institutes; \inst becomes generated \textsuperscript standing for
+    // the command, so each line spans the \inst it draws.
+    expect(texts.map(item => item.text)).toContain("\\inst{1} First Place");
+    expect(texts.map(item => item.text)).toContain("\\inst{2} Second Place");
     expect(texts.map(item => item.text)).toContain("A title");
   });
 

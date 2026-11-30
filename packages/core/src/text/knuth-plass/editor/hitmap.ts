@@ -2199,8 +2199,17 @@ function alignSegmentsToSource(
     const line = requireArrayValue(sortedLines, lineCursor);
     for (let segmentIndex = 0; segmentIndex < line.segments.length; segmentIndex++) {
       const segment = requireArrayValue(line.segments, segmentIndex);
+      // Glue generated for a command (`\and` set as `\quad`) has no caret
+      // stops of its own, and its range may name the command's definition.
+      if (segment.kind === 'space' && segment.sourceRangePolicy === 'generated') {
+        continue;
+      }
       const explicitRange = explicitSegmentSourceRange(segment, sourceText, sourceTextStartOffset);
       if (explicitRange.kind === 'invalid') {
+        // A macro's glue (`\samelineand` defined as `\qquad`) can span its definition.
+        if (segment.kind === 'space' && segment.sourceRangePolicy !== 'caret') {
+          continue;
+        }
         return { aligned: [], error: explicitRange.error };
       }
       if (explicitRange.kind === 'valid') {
@@ -2210,11 +2219,7 @@ function alignSegmentsToSource(
         ) {
           continue;
         }
-        // Glue generated for a command (`\and` set as `\quad`) has no caret
-        // stops of its own and no math construct in the source to align with.
-        if (segment.kind === 'space' && segment.sourceRangePolicy === 'generated') {
-          continue;
-        }
+
         const mathSpan = explicitRange.sourceKind === 'math'
           ? mathSpanByRange.get(`${explicitRange.rawStart}:${explicitRange.rawEnd}`)
           : undefined;

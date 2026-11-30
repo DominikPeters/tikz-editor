@@ -305,6 +305,8 @@ function generatedLike(text: string, frag: TemplateFrag, index: number): Templat
 function originSpan(frag: TemplateFrag, fallback: Span): Span {
   let from = Number.POSITIVE_INFINITY; let to = -1;
   for (const origin of frag.origin) if (origin >= 0) { from = Math.min(from, origin); to = Math.max(to, origin + 1); }
+  // Generated text standing for a command (\inst read as \textsuperscript) spans that command.
+  for (const owner of frag.owners ?? []) if (owner) { from = Math.min(from, owner.from); to = Math.max(to, owner.to); }
   return to < 0 ? fallback : { from, to };
 }
 

@@ -281,7 +281,9 @@ export type BeamerParagraphLayout = {
     | "block-body"
     | "headline"
     | "footnote"
-    | "footline";
+    | "footline"
+    /** Chrome text written as a preamble command's argument (a poster's `\footercontent`). */
+    | "preamble-text";
   sourceSpan: Span;
   bounds: BeamerRect;
   report: ParagraphLayoutReport<"document">;

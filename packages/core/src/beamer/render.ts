@@ -115,6 +115,7 @@ import type {
 } from "./content-types.js";
 import { resolveBeamerPageGeometry } from "./geometry.js";
 import { beamerPosterMacroBindings, scanBeamerPoster, type BeamerPosterSettings } from "./poster.js";
+import { preambleTextArgument } from "./preamble-text.js";
 import { withBeamerProjectFiles } from "./project-files.js";
 import { beamerVirtualRoot, beamerColumnMacros, beamerMainSyntaxForReparse, buildBeamerEffectivePreamble, beamerVirtualPictureRoots, buildBeamerVirtualSource, projectBeamerInputUses, rehomeBeamerVirtualSpans, registerBeamerVirtualSource, type BeamerVirtualSource } from "./input-files.js";
 import { projectBeamerLengthRegisters, scanBeamerLengthRegisters, type BeamerLengthRegisters } from "./lengths.js";
@@ -908,7 +909,8 @@ async function renderBeamerFrameStep(params: {
   });
   const continuationCount = continuationPages?.length ?? 1;
   if (continuationIndex > continuationCount) throw new RangeError(`Beamer continuation page ${continuationIndex} is outside the frame's ${continuationCount} pages.`);
-  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references, ...(context.poster ? { metadata: document.preamble.metadata } : {}),
+  const preambleTextScopes: Span[] = [];
+  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references, ...(context.poster ? { metadata: document.preamble.metadata, preambleText: { syntax: context.syntax, preamble: document.preamble.span, scopes: preambleTextScopes } } : {}),
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width,
     overlays: bodyIr.overlays, step,
     ...(continuationPages ? { continuationSuffix: beamerContinuationTitleSuffix(document, continuationIndex, continuationCount) } : {}),
@@ -1235,6 +1237,12 @@ async function renderBeamerFrameStep(params: {
     else delete item.rootId;
   }
   const editScopes = collectBeamerEditScopes(frame, bodyIr, document.preamble.metadata, { poster: context.poster != null });
+  // Chrome text written in the preamble (a poster's footer) edits its argument there.
+  for (const span of preambleTextScopes) {
+    if (!editScopes.some(scope => scope.span.from === span.from && scope.span.to === span.to)) {
+      editScopes.push({ kind: "preamble-field", id: `${frame.id}:scope:preamble:text:${span.from}`, span });
+    }
+  }
   const inlineScopes = collectBeamerEditScopes(frame, { ...bodyIr, children: (references.inlineFlow ?? []).map(box => box.item.node) });
   for (const scope of inlineScopes) if (scope.kind === "column" && !editScopes.some(existing => existing.span.from === scope.span.from && existing.span.to === scope.span.to)) editScopes.push(scope);
   const recovery = collectBeamerRecovery(source, editScopes);
@@ -1381,6 +1389,11 @@ function renderChrome(params: {
   step: number;
   /** A poster's preamble metadata, whose fields shown in the chrome are editable there. */
   metadata?: BeamerDocumentModel["preamble"]["metadata"];
+  /**
+   * A poster's preamble, where chrome text written as a command's argument
+   * (`\footercontent{…}`) is editable; each such argument is added to `scopes`.
+   */
+  preambleText?: { syntax: TexSyntaxIndex; preamble: Span; scopes: Span[] };
 }): void {
   const { chrome, theme, items, paragraphs, modelBuilder } = params;
   for (const primitive of chrome.primitives) {
@@ -1450,11 +1463,16 @@ function renderChrome(params: {
     }
     const font = primitive.font ?? theme.fonts[primitive.fontRole];
     const field = params.metadata && !isFrameHeading ? metadataFieldFor(params.metadata, mapped) : null;
+    const textArgument = !field && !isFrameHeading && params.preambleText ? preambleTextArgument(params.preambleText.syntax, params.preambleText.preamble,
+      mapped.sourceMap.charOrigins.flatMap((origin, index) => origin.kind === "direct" && /[\p{L}\p{N}]/u.test(mapped.text.charAt(index)) ? [origin.from] : [])) : null;
+    if (textArgument && params.preambleText && !params.preambleText.scopes.some(span => span.from === textArgument.from && span.to === textArgument.to)) {
+      params.preambleText.scopes.push(textArgument);
+    }
     const laid = layoutParagraph({
       mapped,
-      sourceSpan: field ? withinField(primitive.sourceSpan, field.span) : primitive.sourceSpan,
+      sourceSpan: field ? withinField(primitive.sourceSpan, field.span) : textArgument ? withinField(primitive.sourceSpan, textArgument) : primitive.sourceSpan,
       paragraphId: primitive.id,
-      role: field?.role ?? paragraphRole(primitive.fontRole),
+      role: field?.role ?? (textArgument ? "preamble-text" : paragraphRole(primitive.fontRole)),
       bounds: primitive.bounds,
       font,
       colorResolver: beamerAlertColorResolver(theme),
@@ -5086,6 +5104,7 @@ function withinField(span: Span, field: Span): Span {
 
 const EDITABLE_BEAMER_PARAGRAPH_ROLES =
   new Set<BeamerParagraphLayout["role"]>([
+    "preamble-text",
     "frame-title",
     "body",
     "block-title",
