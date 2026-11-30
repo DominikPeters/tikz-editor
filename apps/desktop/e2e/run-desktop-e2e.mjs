@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { remote } from "webdriverio";
 import { installDeterministicBridgeInPage } from "../src/platform/e2e-mock-bridge.ts";
 import { scenarioDesktopImages } from "./desktop-image-scenario.mjs";
+import { scenarioLinuxNativeClose } from "./linux-native-close-scenario.mjs";
 
 if (shouldRerunUnderXvfb()) {
   const result = spawnSync("xvfb-run", ["-a", process.execPath, ...process.argv.slice(1)], {
@@ -27,6 +28,10 @@ const appPath = resolveAppBinary();
 const provider = process.env.TIKZ_DESKTOP_E2E_DRIVER ?? (process.platform === "darwin" ? "embedded" : "external");
 if (provider !== "embedded" && provider !== "external") {
   throw new Error("TIKZ_DESKTOP_E2E_DRIVER must be embedded or external.");
+}
+const testNativeClose = process.env.TIKZ_DESKTOP_E2E_NATIVE_CLOSE === "1";
+if (testNativeClose && (process.platform !== "linux" || provider !== "external")) {
+  throw new Error("The native close scenario requires Linux and the external desktop driver.");
 }
 const buildCommand = provider === "embedded" ? "npm run tauri:build:e2e" : "npm run tauri:build -- --no-bundle";
 const backgroundMac = provider === "embedded" && process.platform === "darwin" && process.env.TIKZ_DESKTOP_E2E_SHOW_WINDOW !== "1";
@@ -110,6 +115,15 @@ try {
       restoreBridge: () => installDeterministicBridge(browserInstance)
     })]
   ];
+  if (testNativeClose) {
+    scenarios.push(["native Linux tab close and quit", async (previousBrowser) => {
+      // Start a fresh app with no mocked bridge. This scenario exits the app.
+      await previousBrowser.deleteSession();
+      browser = undefined;
+      browser = await createSession(appPath);
+      await scenarioLinuxNativeClose(browser, appPath);
+    }]);
+  }
 
   const runStartedAt = Date.now();
   let passed = 0;

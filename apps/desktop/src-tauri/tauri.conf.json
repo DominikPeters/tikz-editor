@@ -65,7 +65,12 @@
         "mimeType": "text/x-tex"
       }
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "linux": {
+      "deb": {
+        "depends": ["zenity"]
+      }
+    }
   },
   "plugins": {
     "updater": {
