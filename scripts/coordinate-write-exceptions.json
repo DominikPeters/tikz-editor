@@ -266,6 +266,14 @@
   {
     "rule": "F2",
     "symbol": "userText",
+    "file": "packages/core/src/beamer/document-poster-edits.ts",
+    "declaration": "optionEdits.text",
+    "count": 2,
+    "expression": "userText(key, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
     "file": "packages/core/src/beamer/document-theme-edits.ts",
     "declaration": "planDeckDocumentThemeEdit.command",
     "count": 1,
