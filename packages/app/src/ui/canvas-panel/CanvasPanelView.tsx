@@ -99,6 +99,8 @@ type CanvasPanelViewProps = {
   noActiveFigure: boolean;
   /** The zoom the stage is laid out at (useSettledScale). */
   layoutScale: number;
+  /** The world stage, which gestures transform directly (useLiveCanvasTransform). */
+  stageRef: RefObject<HTMLDivElement | null>;
   assistantLockReason: string | null;
   snapshot: CanvasSnapshot;
   svgModel: SvgRenderModel | null;
@@ -251,6 +253,7 @@ export function CanvasPanelView(props: CanvasPanelViewProps) {
     svgLayerHostRef,
     canvasTransform,
     layoutScale,
+    stageRef,
     showTransparencyGrid,
     showDocumentBounds,
     svgDiffHints,
@@ -523,11 +526,13 @@ export function CanvasPanelView(props: CanvasPanelViewProps) {
               data-canvas-translate-x={canvasTransform.translateX}
               data-canvas-translate-y={canvasTransform.translateY}
               data-canvas-scale={canvasTransform.scale}
+              data-canvas-layout-scale={layoutScale}
+              ref={stageRef}
               style={{
                 width: svgResult.viewBox.width * layoutScale,
                 height: svgResult.viewBox.height * layoutScale,
-                transform: `translate(${canvasTransform.translateX}px, ${canvasTransform.translateY}px)${pendingScale === 1 ? "" : ` scale(${pendingScale})`}`,
-                ...(pendingScale === 1 ? {} : { willChange: "transform" })
+                // will-change follows the scale (useLiveCanvasTransform).
+                transform: `translate(${canvasTransform.translateX}px, ${canvasTransform.translateY}px)${pendingScale === 1 ? "" : ` scale(${pendingScale})`}`
               }}
             >
               {layerBackdropSvg != null ? (

@@ -158,6 +158,7 @@ import { useCanvasHandleInteractions } from "./useCanvasHandleInteractions";
 import { useCanvasKeyboardClipboard } from "./useCanvasKeyboardClipboard";
 import { hitRegionScaleFor, useCanvasSelectionDerivedState } from "./useCanvasSelectionDerivedState";
 import { useSettledScale } from "./useSettledScale";
+import { useLiveCanvasTransform } from "./useLiveCanvasTransform";
 import { useCanvasSelectionInteractions } from "./useCanvasSelectionInteractions";
 import { useCanvasSvgPatchInvalidation } from "./useCanvasSvgPatchInvalidation";
 import { useCanvasTextEditSession } from "./useCanvasTextEditSession";
@@ -844,7 +845,14 @@ export const CanvasPanel = memo(function CanvasPanel({
       editParseOptions
     };
   });
-  const dispatchCanvasTransform = useStableCallback(
+  // Any view change other than a wheel or pinch step replaces a gesture's
+  // pending transform (useLiveCanvasTransform).
+  const cancelLiveTransformRef = useRef<(() => void) | null>(null);
+  const dispatchCanvasTransform = useStableCallback((transform: CanvasTransform) => {
+    cancelLiveTransformRef.current?.();
+    storeCanvasTransform(transform);
+  });
+  const storeCanvasTransform = useStableCallback(
     (transform: CanvasTransform) => {
       if (
         Math.abs(transform.translateX - canvasTransform.translateX) < 1e-9 &&
@@ -858,6 +866,7 @@ export const CanvasPanel = memo(function CanvasPanel({
   );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const topRulerRef = useRef<SVGSVGElement | null>(null);
   const leftRulerRef = useRef<SVGSVGElement | null>(null);
   const interactionSvgRef = useRef<SVGSVGElement | null>(null);
@@ -1810,6 +1819,9 @@ export const CanvasPanel = memo(function CanvasPanel({
     sourceBoundsSvgRef.current = sourceBoundsSvg;
     liveResizeFramesRef.current = resizeFramesBySource;
   });
+  // After the refs above, so a render mid-gesture keeps the live transform.
+  const liveTransform = useLiveCanvasTransform({ stageRef, canvasTransformRef, stored: canvasTransform, commit: storeCanvasTransform });
+  cancelLiveTransformRef.current = liveTransform.cancel;
 
   const {
     snapGuideInput,
@@ -3465,7 +3477,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     svgResultRef,
     fitToContentModeActiveRef,
     previousViewBoxRef,
-    dispatchCanvasTransform,
+    dispatchCanvasTransform: liveTransform.set,
     zoomSpeed,
     MIN_SCALE,
     MAX_SCALE: maxZoomScale,
@@ -3922,6 +3934,7 @@ export const CanvasPanel = memo(function CanvasPanel({
         svgResult={svgResult}
         noActiveFigure={snapshotRoots(snapshot).length > 0 && snapshot.activeRootId == null}
         layoutScale={settledScale}
+        stageRef={stageRef}
         assistantLockReason={assistantLockReason}
         snapshot={snapshot}
         svgModel={svgModel}
