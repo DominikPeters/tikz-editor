@@ -10,6 +10,8 @@ rust-version = "1.90"
 
 [features]
 webdriver = ["dep:tauri-plugin-wdio-webdriver"]
+# Safari's Web Inspector on release builds (npm run dev:desktop); off in shipped builds.
+devtools = ["tauri/devtools"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
