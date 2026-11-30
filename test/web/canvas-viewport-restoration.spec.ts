@@ -347,3 +347,27 @@ it.each(["zoom", "zoomScale"] as const)("waits for both viewport dimensions befo
   await act(async () => { api.setInput(input => ({ ...input, width: 900, height: 700 })); });
   expect(api.transform).toEqual(applied);
 });
+
+// A trackpad pinch follows the fingers: its ctrl-wheel deltaY is 100·ln of the
+// scale change, and Safari's gesture events give the scale itself.
+it("zooms a trackpad pinch by the fingers' own scale", async () => {
+  await manual(firstManual);
+  await act(async () => { viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, ctrlKey: true, clientX: 400, clientY: 300, cancelable: true })); });
+  expect(api.transform.scale).toBeCloseTo(firstManual.scale * Math.exp(0.1), 9);
+});
+
+it("follows Safari's gesture scale and ignores its ctrl-wheel echo meanwhile", async () => {
+  await manual(firstManual);
+  const gesture = (type: string, scale: number) => {
+    const event = new Event(type, { cancelable: true }); Object.assign(event, { scale, clientX: 400, clientY: 300 });
+    viewport.dispatchEvent(event);
+  };
+  await act(async () => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, ctrlKey: true, clientX: 400, clientY: 300, cancelable: true }));
+    gesture("gesturechange", 2);
+    gesture("gestureend", 2);
+  });
+  expect(api.transform.scale).toBeCloseTo(firstManual.scale * 2, 9);
+});

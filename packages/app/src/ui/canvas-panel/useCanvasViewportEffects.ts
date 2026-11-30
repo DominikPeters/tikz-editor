@@ -7,6 +7,9 @@ import type { CanvasTransform } from "../../store/types";
 import type { CanvasSnapshot, DragState, PendingTouchViewport, StateSetter, ValueSetter } from "./types";
 import type { SvgViewBox } from "@tikz-editor/core/svg/types";
 
+/** Ctrl-wheel steps below this many pixels are a trackpad pinch, not a mouse wheel notch. */
+const PINCH_WHEEL_DELTA_LIMIT = 50;
+
 export type UseCanvasViewportEffectsArgs = {
   canvasContextKey?: string;
   viewportStateReadyRef?: MutableRefObject<boolean>;
@@ -328,6 +331,8 @@ export function useCanvasViewportEffects(args: UseCanvasViewportEffectsArgs) {
       const viewportPoint = makeViewportPoint(px(event.clientX - rect.left), px(event.clientY - rect.top));
 
       if (event.ctrlKey || event.metaKey) {
+        // Safari's gesture events give the fingers' scale itself (below).
+        if (safariGestureActive) return;
         if (fitToContentModeActiveRef.current) {
           setFitToContentModeActive(false);
         }
@@ -337,7 +342,14 @@ export function useCanvasViewportEffects(args: UseCanvasViewportEffectsArgs) {
             : event.deltaMode === 2
               ? Math.max(1, viewport.clientHeight)
               : 1;
-        const zoomFactor = Math.exp(-event.deltaY * deltaModeFactor * zoomSpeed);
+        // A trackpad pinch arrives as ctrl-wheel steps of a few pixels whose
+        // deltaY is 100·ln of the fingers' scale change: undone exactly, the
+        // canvas follows the fingers. A mouse wheel's notches (tens of pixels
+        // and more, or lines) zoom at the chosen zoom speed.
+        const trackpadPinch = event.ctrlKey && event.deltaMode === 0 && Math.abs(event.deltaY) < PINCH_WHEEL_DELTA_LIMIT;
+        const zoomFactor = trackpadPinch
+          ? Math.exp(-event.deltaY / 100)
+          : Math.exp(-event.deltaY * deltaModeFactor * zoomSpeed);
         const nextScale = clamp(currentTransform.scale * zoomFactor, MIN_SCALE, MAX_SCALE);
         const svgPoint = viewportToSvgPoint(viewportPoint, currentTransform, currentSvg.viewBox);
         const translateX = viewportPoint.x - (svgPoint.x - currentSvg.viewBox.x) * nextScale;
@@ -567,7 +579,50 @@ export function useCanvasViewportEffects(args: UseCanvasViewportEffectsArgs) {
       if (activeTouchPointers.has(event.pointerId)) clearTouchGesture();
     };
 
+    // Safari (and the macOS app's web view) reports a trackpad pinch as
+    // gesture events whose `scale` is the fingers' spread since the gesture
+    // began: zoom by exactly that, about the point between the fingers. On
+    // iPad the touch events above already follow the fingers.
+    let safariGesture: { baseScale: number; baseSvgPoint: SvgPoint } | null = null;
+    let safariGestureActive = false;
+    const gesturePoint = (event: Event) => {
+      const gesture = event as Event & { clientX?: number; clientY?: number };
+      const rect = viewport.getBoundingClientRect();
+      return makeViewportPoint(px((gesture.clientX ?? rect.left + rect.width / 2) - rect.left), px((gesture.clientY ?? rect.top + rect.height / 2) - rect.top));
+    };
+    const onGestureStart = (event: Event) => {
+      const currentSvg = svgResultRef.current;
+      if (!currentSvg || touchEventPinchActive || activeTouchPointers.size > 0) return;
+      event.preventDefault();
+      safariGestureActive = true;
+      const transform = canvasTransformRef.current;
+      safariGesture = { baseScale: transform.scale, baseSvgPoint: viewportToSvgPoint(gesturePoint(event), transform, currentSvg.viewBox) };
+    };
+    const onGestureChange = (event: Event) => {
+      const currentSvg = svgResultRef.current;
+      const scale = (event as Event & { scale?: number }).scale;
+      if (!safariGesture || !currentSvg || typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return;
+      event.preventDefault();
+      if (fitToContentModeActiveRef.current) setFitToContentModeActive(false);
+      const point = gesturePoint(event);
+      const nextScale = clamp(safariGesture.baseScale * scale, MIN_SCALE, MAX_SCALE);
+      dispatchTransformRef.current({
+        translateX: point.x - (safariGesture.baseSvgPoint.x - currentSvg.viewBox.x) * nextScale,
+        translateY: point.y - (safariGesture.baseSvgPoint.y - currentSvg.viewBox.y) * nextScale,
+        scale: nextScale
+      });
+    };
+    const onGestureEnd = (event: Event) => {
+      if (!safariGestureActive) return;
+      event.preventDefault();
+      safariGesture = null;
+      safariGestureActive = false;
+    };
+
     viewport.addEventListener("wheel", onWheel, { passive: false });
+    viewport.addEventListener("gesturestart", onGestureStart, { passive: false });
+    viewport.addEventListener("gesturechange", onGestureChange, { passive: false });
+    viewport.addEventListener("gestureend", onGestureEnd, { passive: false });
     viewport.addEventListener("pointerdown", onPointerDown, { capture: true, passive: false });
     window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });
     window.addEventListener("pointerup", onPointerUp, { capture: true, passive: false });
@@ -580,6 +635,9 @@ export function useCanvasViewportEffects(args: UseCanvasViewportEffectsArgs) {
 
     return () => {
       viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("gesturestart", onGestureStart);
+      viewport.removeEventListener("gesturechange", onGestureChange);
+      viewport.removeEventListener("gestureend", onGestureEnd);
       viewport.removeEventListener("pointerdown", onPointerDown, { capture: true });
       window.removeEventListener("pointermove", onPointerMove, { capture: true });
       window.removeEventListener("pointerup", onPointerUp, { capture: true });
