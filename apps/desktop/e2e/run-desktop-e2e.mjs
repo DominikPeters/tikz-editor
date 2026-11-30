@@ -45,6 +45,7 @@ if (provider === "external" && await isPortOpen(driverPort)) {
   throw new Error(`WebDriver port ${driverPort} is already in use.`);
 }
 let driver;
+let linuxTestProfile;
 if (provider === "embedded") {
   driver = spawn(appPath, [], {
     env: { ...process.env, TAURI_WEBDRIVER_PORT: String(driverPort) },
@@ -65,7 +66,17 @@ if (provider === "embedded") {
 
   const nativeDriver = resolveNativeDriver();
   const driverArgs = nativeDriver ? ["--native-driver", nativeDriver] : [];
+  if (testNativeClose) {
+    linuxTestProfile = fs.mkdtempSync(path.join(os.tmpdir(), "tikz-editor-linux-e2e-"));
+  }
   driver = spawn("tauri-driver", driverArgs, {
+    env: linuxTestProfile ? {
+      ...process.env,
+      XDG_CACHE_HOME: path.join(linuxTestProfile, "cache"),
+      XDG_CONFIG_HOME: path.join(linuxTestProfile, "config"),
+      XDG_DATA_HOME: path.join(linuxTestProfile, "data"),
+      XDG_STATE_HOME: path.join(linuxTestProfile, "state")
+    } : process.env,
     stdio: "pipe"
   });
 }
@@ -86,11 +97,8 @@ try {
     const identifier = await browser.execute(() => window.__TAURI_INTERNALS__.invoke("plugin:app|identifier"));
     assert.equal(identifier, "com.tikz.editor.e2e", `Use ${buildCommand} to build an isolated test app.`);
     if (backgroundMac) await expectBackgroundWindow(browser);
-    // WKWebView reuses the app's profile between runs, unlike the external
-    // drivers' temporary profiles. Reset only the isolated E2E app's storage.
-    await browser.execute(() => { localStorage.clear(); sessionStorage.clear(); });
-    await browser.refresh();
-    await waitForEditor(browser);
+    // WKWebView reuses the app's profile between runs.
+    await resetTestProfileStorage(browser);
   }
   if (process.env.TIKZ_DESKTOP_E2E_PORTABLE === "1") {
     await scenarioPortableStorage(browser);
@@ -117,10 +125,13 @@ try {
   ];
   if (testNativeClose) {
     scenarios.push(["native Linux tab close and quit", async (previousBrowser) => {
-      // Start a fresh app with no mocked bridge. This scenario exits the app.
+      // Relaunch without the mock. WebKitGTK restores the previous workspace
+      // from the run's temporary XDG profile, so reset it before editing.
       await previousBrowser.deleteSession();
       browser = undefined;
       browser = await createSession(appPath);
+      await waitForEditor(browser);
+      await resetTestProfileStorage(browser);
       await scenarioLinuxNativeClose(browser, appPath);
     }]);
   }
@@ -169,6 +180,7 @@ try {
   } else {
     driver.kill("SIGTERM");
   }
+  if (linuxTestProfile) fs.rmSync(linuxTestProfile, { recursive: true, force: true });
 }
 
 function resolveAppBinary() {
@@ -291,6 +303,12 @@ async function waitForEditor(browserInstance) {
   await browserInstance.waitUntil(async () => await browserInstance.execute(() => Boolean(
     window.__TIKZ_EDITOR_APP_TEST_API__ && window.__TIKZ_EDITOR_DESKTOP_TEST_API__
   )), { timeout: 30_000, timeoutMsg: "Desktop editor did not finish starting." });
+}
+
+async function resetTestProfileStorage(browserInstance) {
+  await browserInstance.execute(() => { localStorage.clear(); sessionStorage.clear(); });
+  await browserInstance.refresh();
+  await waitForEditor(browserInstance);
 }
 
 async function expectBackgroundWindow(browserInstance) {

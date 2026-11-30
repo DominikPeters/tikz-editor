@@ -13,6 +13,7 @@ const activeTab = "[role='tab'][aria-selected='true']";
 export async function scenarioLinuxNativeClose(browser, appPath) {
   const newTab = await browser.$("[data-testid='tab-new']");
   await newTab.waitForDisplayed();
+  await expectTabCount(browser, 1);
   const { stdout } = await runNativeUi("pid", appPath);
   const pid = Number(stdout.trim());
   assert.ok(Number.isSafeInteger(pid) && pid > 0, `Invalid editor PID: ${stdout}`);
@@ -38,9 +39,15 @@ async function editSource(browser) {
 }
 
 async function expectTabCount(browser, expected) {
-  await browser.waitUntil(async () => (await browser.$$(tabs)).length === expected, {
+  let observed;
+  await browser.waitUntil(async () => {
+    observed = (await browser.$$(tabs)).length;
+    return observed === expected;
+  }, {
     timeout: 10_000,
     timeoutMsg: `Expected ${expected} open document tabs`
+  }).catch(error => {
+    throw new Error(`Expected ${expected} open document tabs, found ${observed}`, { cause: error });
   });
 }
 
