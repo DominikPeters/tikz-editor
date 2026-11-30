@@ -1,0 +1,246 @@
+import {
+  ENCODED_TEX_FONT_FACES,
+  ENCODED_TEX_FONT_FAMILY_LOADERS,
+  ENCODED_TEX_FONT_OUTLINE_LOADERS,
+  ENCODED_TEX_FONT_SHAPES,
+  type EncodedTexFontEncoding,
+} from "./data/encoded/index.generated.js";
+import { unpackEncodedTexFont, type EncodedTexFontFamily } from "./encoded-data.js";
+import { registerTexFontDataProvider, trackTexFontDataLoad, type TexGlyphOutlineSource } from "./glyph-outlines.js";
+import type { GeneratedTexFont, TexGlyphOutlines } from "./types.js";
+
+export type { EncodedTexFontEncoding };
+
+/**
+ * The T1 and T2A text fonts (EC and LH, as cm-super draws them) that LaTeX
+ * selects under \usepackage[T1]{fontenc} or [T2A]. Their metrics and
+ * outlines are modules of their own, loaded the first time a document asks
+ * for a face; until then the face's Latin Modern counterpart stands in, and
+ * `withTexGlyphOutlines` renders again once the face has loaded.
+ */
+const families = new Map<string, EncodedTexFontFamily>();
+const fonts = new Map<string, GeneratedTexFont>();
+/** Families a render asked for before they had loaded: it used a stand-in. */
+const missed = new Set<string>();
+const outlineModules = new Map<string, Promise<TexGlyphOutlines>>();
+
+/** An EC (T1) or LH (T2A) face name, such as `ecss1095` or `lass1095`. */
+export type EncodedTexFontId = `ec${string}` | `la${string}`;
+
+export function isEncodedTexFontId(id: string): id is EncodedTexFontId {
+  return Object.hasOwn(ENCODED_TEX_FONT_FACES, id);
+}
+
+/** The face's metrics, once its family has loaded. */
+export function encodedTexFont(id: string): GeneratedTexFont | undefined {
+  const known = fonts.get(id);
+  if (known) return known;
+  const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
+  const family = face ? families.get(face[1]) : undefined;
+  if (!family) return undefined;
+  const font = unpackEncodedTexFont(family, id);
+  if (!font) return undefined;
+  fonts.set(id, font);
+  return font;
+}
+
+function loadFamily(module: string): Promise<void> {
+  if (families.has(module)) return Promise.resolve();
+  const loader = Object.hasOwn(ENCODED_TEX_FONT_FAMILY_LOADERS, module) ? ENCODED_TEX_FONT_FAMILY_LOADERS[module] : undefined;
+  if (!loader) return Promise.resolve();
+  return trackTexFontDataLoad(`encoded:${module}`, loader().then(loaded => { families.set(module, loaded.default); }), () => missed.has(module));
+}
+
+/**
+ * A render needs the face now and lays its text out in the stand-in
+ * (`encodedTexFontStandIn`) meanwhile; once the face has loaded, renders
+ * are stale and `withTexGlyphOutlines` renders again.
+ */
+export function requestEncodedTexFont(id: string): void {
+  const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
+  if (!face || families.has(face[1])) return;
+  missed.add(face[1]);
+  void loadFamily(face[1]);
+}
+
+/** The metrics of an encoding's faces of one NFSS family (all shapes and sizes). */
+export function loadEncodedTexFontFamily(encoding: EncodedTexFontEncoding, family: "cmr" | "cmss" | "cmtt"): Promise<void> {
+  return loadFamily(`${encoding.toLowerCase()}-${family}`);
+}
+
+/** Every family, for Node (scripts and tests), where modules are local files. */
+export function loadAllEncodedTexFonts(): Promise<void> {
+  return Promise.all(Object.keys(ENCODED_TEX_FONT_FAMILY_LOADERS).map(loadFamily)).then(() => {});
+}
+
+/**
+ * The Latin Modern face that stands in while an encoded face loads (or if
+ * it fails to): its glyphs are Latin only, so Cyrillic is left out of that
+ * first render.
+ */
+export function encodedTexFontStandIn(id: string): string {
+  const shape = id.slice(2, 4);
+  if (["ss", "si", "sx", "so"].includes(shape)) {
+    const bold = shape === "sx" || shape === "so";
+    const oblique = shape === "si" || shape === "so";
+    return `lmsans10-${bold ? oblique ? "boldoblique" : "bold" : oblique ? "oblique" : "regular"}`;
+  }
+  if (["tt", "st", "it", "tc"].includes(shape)) return shape === "it" ? "lmmono10-italic" : "lmmono10-regular";
+  if (shape === "bx" || shape === "xc") return "lmroman10-bold";
+  if (shape === "bi") return "lmroman10-bolditalic";
+  if (shape === "bl") return "lmromanslant10-bold";
+  if (shape === "ti") return "lmroman10-italic";
+  if (shape === "sl") return "lmromanslant10-regular";
+  if (shape === "cc") return "lmromancaps10-regular";
+  return "lmroman10-regular";
+}
+
+export type EncodedTexFontSeries = "m" | "bx";
+export type EncodedTexFontShape = "n" | "it" | "sl" | "sc";
+
+/**
+ * The face pdfLaTeX loads for an NFSS font: its table of sizes, and for a
+ * size the table lacks the nearest size it has (as NFSS substitutes, with a
+ * "Size substitution" warning).
+ */
+export function encodedTexFontFace(
+  encoding: EncodedTexFontEncoding,
+  family: "cmr" | "cmss" | "cmtt",
+  series: EncodedTexFontSeries,
+  shape: EncodedTexFontShape,
+  atPt: number
+): EncodedTexFontId | undefined {
+  const key = `${encoding}/${family}/${series}/${shape}`;
+  const sizes = Object.hasOwn(ENCODED_TEX_FONT_SHAPES, key) ? ENCODED_TEX_FONT_SHAPES[key] : undefined;
+  let best: readonly [number, string] | undefined;
+  for (const entry of sizes ?? []) {
+    if (!best || Math.abs(entry[0] - atPt) < Math.abs(best[0] - atPt)) best = entry;
+  }
+  const face = best?.[1];
+  return face !== undefined && isEncodedTexFontId(face) ? face : undefined;
+}
+
+function outlineModule(master: string): Promise<TexGlyphOutlines> | undefined {
+  let module = outlineModules.get(master);
+  if (!module) {
+    const loader = Object.hasOwn(ENCODED_TEX_FONT_OUTLINE_LOADERS, master) ? ENCODED_TEX_FONT_OUTLINE_LOADERS[master] : undefined;
+    if (!loader) return undefined;
+    module = loader().then(loaded => loaded.default);
+    // A failed load is retried by a later render.
+    module.catch(() => { outlineModules.delete(master); });
+    outlineModules.set(master, module);
+  }
+  return module;
+}
+
+/**
+ * A face's outlines: its master's 10pt glyphs, each scaled horizontally to
+ * the face's advance width, vertically by the face's x-height, and slanted
+ * by the slant the face has beyond its master's.
+ */
+function outlineLoader(id: string): (() => Promise<TexGlyphOutlineSource>) | undefined {
+  const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
+  if (!face) return undefined;
+  const [encoding, module, master, masterFace] = face;
+  const masterFamily = ENCODED_TEX_FONT_FACES[masterFace]?.[1] ?? module;
+  return async () => {
+    const outlines = outlineModule(master);
+    if (!outlines) return {};
+    const [glyphs] = await Promise.all([outlines, loadFamily(module), loadFamily(masterFamily)]);
+    const font = encodedTexFont(id);
+    const reference = encodedTexFont(masterFace);
+    if (!font || !reference) return {};
+    const scaleY = reference.fontdimen.xheight > 0 ? font.fontdimen.xheight / reference.fontdimen.xheight : 1;
+    const skew = font.fontdimen.slant - reference.fontdimen.slant;
+    const drawn = new Map<number, string>();
+    return (code: number): string => {
+      const known = drawn.get(code);
+      if (known !== undefined) return known;
+      const source = glyphs[`${encoding}:${code}`] ?? glyphs[String(code)] ?? "";
+      const width = font.chars[String(code)]?.width ?? 0;
+      const referenceWidth = reference.chars[String(code)]?.width ?? 0;
+      const scaleX = width > 0 && referenceWidth > 0 ? width / referenceWidth : scaleY;
+      const path = source && (scaleX !== 1 || scaleY !== 1 || skew !== 0)
+        ? transformTexGlyphPath(source, scaleX, scaleY, skew)
+        : source;
+      drawn.set(code, path);
+      return path;
+    };
+  };
+}
+
+registerTexFontDataProvider({
+  fontIds: () => Object.keys(ENCODED_TEX_FONT_FACES),
+  outlineLoader,
+  preloadAll: loadAllEncodedTexFonts,
+});
+
+const PATH_TOKEN = /[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:e[-+]?\d+)?/gu;
+const PARAMETERS: Readonly<Record<string, number>> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 };
+
+function formatCoordinate(value: number): string {
+  const rounded = Math.round(value * 1000) / 1000;
+  return Object.is(rounded, -0) ? "0" : String(rounded);
+}
+
+/**
+ * Applies the linear map (x, y) -> (scaleX x - skew scaleY y, scaleY y) to an
+ * SVG path at the glyph origin. Having no translation, the map applies to
+ * absolute and relative coordinates alike; horizontal and vertical lines
+ * become general ones where the slant makes them so.
+ */
+export function transformTexGlyphPath(path: string, scaleX: number, scaleY: number, skew: number): string {
+  const tokens = path.match(PATH_TOKEN) ?? [];
+  const out: string[] = [];
+  let index = 0;
+  let command = "";
+  // The current point in the source's coordinates, for absolute H and V.
+  let x = 0;
+  let y = 0;
+  let startX = 0;
+  let startY = 0;
+  const map = (px: number, py: number): string => `${formatCoordinate(scaleX * px - skew * scaleY * py)} ${formatCoordinate(scaleY * py)}`;
+  const isCommand = (token: string | undefined) => token !== undefined && /^[a-zA-Z]$/u.test(token);
+  while (index < tokens.length) {
+    if (isCommand(tokens[index])) command = tokens[index++] ?? "";
+    const upper = command.toUpperCase();
+    const relative = command !== upper;
+    const count = PARAMETERS[upper];
+    if (count === undefined) return path;
+    if (count === 0) {
+      out.push(command);
+      x = startX;
+      y = startY;
+      continue;
+    }
+    const values: number[] = [];
+    for (let parameter = 0; parameter < count; parameter++) values.push(Number(tokens[index++]));
+    if (values.some(Number.isNaN)) return path;
+    if (upper === "H" || upper === "V") {
+      // The end point of the line, as (dx, dy) or as an absolute point.
+      const value = values[0] ?? 0;
+      const [dx, dy] = upper === "H"
+        ? relative ? [value, 0] : [value - x, 0]
+        : relative ? [0, value] : [0, value - y];
+      x += dx;
+      y += dy;
+      if (skew === 0) out.push(upper === "H" ? `h${formatCoordinate(scaleX * dx)}` : `v${formatCoordinate(scaleY * dy)}`);
+      else out.push(`l${map(dx, dy)}`);
+      continue;
+    }
+    const pairs: string[] = [];
+    for (let parameter = 0; parameter < count; parameter += 2) pairs.push(map(values[parameter] ?? 0, values[parameter + 1] ?? 0));
+    out.push(`${command}${pairs.join(" ")}`);
+    const endX = values[count - 2] ?? 0;
+    const endY = values[count - 1] ?? 0;
+    x = relative ? x + endX : endX;
+    y = relative ? y + endY : endY;
+    if (upper === "M") {
+      startX = x;
+      startY = y;
+      // Further pairs after a moveto are linetos.
+      command = relative ? "l" : "L";
+    }
+  }
+  return out.join("");
+}

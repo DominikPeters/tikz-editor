@@ -3,6 +3,7 @@ import type { TexTabularLayoutProfile } from "./tabular/types.js";
 import { englishDefaults } from "../knuth-plass/languages/en.js";
 import { breakWithDp, type DpOptions } from "../knuth-plass/paragraph/dp.js";
 import { createEnglishHyphenator, type Hyphenator } from "../knuth-plass/paragraph/hyphenate.js";
+import { texLanguageHyphenator } from "../knuth-plass/languages/registry.js";
 import { runsToItems } from "../knuth-plass/paragraph/items.js";
 import type { MeasurementService } from "../knuth-plass/paragraph/measure.js";
 import type { GreedyLine, ParagraphRun } from "../knuth-plass/paragraph/types.js";
@@ -113,7 +114,9 @@ export function breakTexParagraphRuns(params: {
   };
   if (selectedPass === null) {
     const pass2Model = runsToItems(params.runs, params.measurement, {
-      hyphenator: params.options.hyphenator ?? createEnglishHyphenator(),
+      hyphenator: params.options.hyphenator ?? (params.options.textFontProfile?.hyphenationLanguage
+        ? texLanguageHyphenator(params.options.textFontProfile.hyphenationLanguage)
+        : createEnglishHyphenator()),
       enableAutomaticHyphenation: true,
       hyphenpenalty: params.scopePolicy.automaticHyphenPenalty ??
         englishDefaults.hyphenpenalty,

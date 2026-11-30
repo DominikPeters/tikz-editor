@@ -6,6 +6,19 @@ import { TexWeightedLruCache } from '../../tex/cache.js';
 
 export interface Hyphenator {
   hyphenate(word: string): number[];
+  /**
+   * What a word is for this hyphenator: TeX hyphenates runs of letters (a
+   * nonzero \lccode). Default: ASCII letters, English's.
+   */
+  readonly wordPattern?: RegExp | undefined;
+}
+
+/** A language's patterns and exceptions (space-separated, TeX's notation) and its \lefthyphenmin and \righthyphenmin. */
+export interface HyphenationPatternData {
+  readonly patterns: string;
+  readonly exceptions: string;
+  readonly leftMin: number;
+  readonly rightMin: number;
 }
 
 interface HyphenatorOptions {
@@ -138,22 +151,27 @@ export function preloadEnglishHyphenator(): Promise<void> {
   return Promise.resolve();
 }
 
-export class EnglishHyphenator implements Hyphenator {
+/** Liang's algorithm over a language's patterns and exceptions, as TeX hyphenates. */
+class PatternHyphenator implements Hyphenator {
   private readonly trie: TrieNode;
   private readonly exceptions: Map<string, number[]>;
   private readonly leftMin: number;
   private readonly rightMin: number;
+  private readonly wordTest: RegExp;
+  public readonly wordPattern: RegExp | undefined;
   private readonly cache = new TexWeightedLruCache<string, number[]>(16384, 2 * 1024 * 1024);
 
-  constructor(trie: TrieNode, exceptions: Map<string, number[]>, options: HyphenatorOptions = {}) {
+  constructor(trie: TrieNode, exceptions: Map<string, number[]>, options: HyphenatorOptions & { readonly letters?: string } = {}) {
     this.leftMin = options.leftMin ?? englishDefaults.lefthyphenmin;
     this.rightMin = options.rightMin ?? englishDefaults.righthyphenmin;
     this.trie = trie;
     this.exceptions = exceptions;
+    this.wordTest = options.letters ? new RegExp(`^[${options.letters}]+$`, "u") : ASCII_WORD;
+    this.wordPattern = options.letters ? new RegExp(`[${options.letters}]+`, "gu") : undefined;
   }
 
   hyphenate(word: string): number[] {
-    if (!ASCII_WORD.test(word)) {
+    if (!this.wordTest.test(word)) {
       return [];
     }
 
@@ -213,6 +231,20 @@ export class EnglishHyphenator implements Hyphenator {
     this.cache.set(lowerWord, filtered, lowerWord.length * 2 + filtered.length * 8 + 96);
     return filtered;
   }
+}
+
+export class EnglishHyphenator extends PatternHyphenator {}
+
+/** The letters of Cyrillic languages, and Latin ones, which T2A also gives \lccodes (their words find no Cyrillic patterns). */
+const CYRILLIC_LETTERS = String.raw`\p{Script=Cyrillic}A-Za-z`;
+
+/** A hyphenator for a language's generated patterns (languages/data/hyph-*.generated.ts). */
+export function createPatternHyphenator(data: HyphenationPatternData): Hyphenator {
+  return new PatternHyphenator(
+    buildPatternTrie(data.patterns.split(" ")),
+    buildExceptionMap(data.exceptions.split(" ")),
+    { leftMin: data.leftMin, rightMin: data.rightMin, letters: CYRILLIC_LETTERS }
+  );
 }
 
 export function createEnglishHyphenator(

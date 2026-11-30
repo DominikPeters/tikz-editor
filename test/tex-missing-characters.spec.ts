@@ -6,7 +6,14 @@ import { computerModernTexMetricProvider, texLength } from "../packages/core/src
 // There is no П (U+041F) in font [lmsans10-regular]" in the log, and keeps
 // typesetting (issue #47: a Cyrillic word took the whole frame down).
 describe("characters the font lacks", () => {
-  const font = computerModernTexMetricProvider.resolveFont({ fontId: "lmsans10-regular", atPt: texLength(10) });
+  // Beamer's text fonts drop them (theme/font.ts); elsewhere shaping throws,
+  // so a TikZ node falls back to plain text the browser can draw.
+  const font = { ...computerModernTexMetricProvider.resolveFont({ fontId: "lmsans10-regular", atPt: texLength(10) }), dropMissingCharacters: true };
+
+  it("fail shaping unless the font drops them", () => {
+    const plain = computerModernTexMetricProvider.resolveFont({ fontId: "lmsans10-regular", atPt: texLength(10) });
+    expect(() => computerModernTexMetricProvider.shapeText("aПb", plain)).toThrow(/no TFM metric/u);
+  });
 
   it("are dropped with no width, keeping the source map", () => {
     const ab = computerModernTexMetricProvider.shapeText("ab", font);
@@ -47,7 +54,7 @@ describe("characters the font lacks", () => {
     expect(result.svg.svg).not.toContain("could not be laid out");
     const missing = result.diagnostics.filter(diagnostic => diagnostic.code === "tex-missing-character");
     expect(missing).toHaveLength(1);
-    expect(missing[0]?.message).toBe(String.raw`The preview has no glyph for the characters Привет in the font lmsans10-regular and leaves them out. For Cyrillic text, load \usepackage[T2A]{fontenc}.`);
+    expect(missing[0]?.message).toBe(String.raw`The preview has no glyph for the characters Привет in the font lmsans10-regular and leaves them out. For Cyrillic text, load \usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec.`);
     expect(source.slice(missing[0]?.span.from, missing[0]?.span.to)).toContain("Привет");
   });
 });

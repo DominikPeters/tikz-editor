@@ -8,15 +8,27 @@ import type {
   TexMetricProvider,
 } from "./types.js";
 import { texLength, type TexLength } from "../coordinates.js";
+import type { EncodedTexFontId } from "./encoded-fonts.js";
+import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
 
-/** A generated text font, or a runtime OpenType font (runtime-registry.ts). */
-export type TexTextFontId = DefaultComputerModernTextFont | `otf:${string}`;
+/**
+ * A generated text font, a runtime OpenType font (runtime-registry.ts), or a
+ * T1/T2A face (encoded-fonts.ts: EC `ec…` and LH `la…` names).
+ */
+export type TexTextFontId = DefaultComputerModernTextFont | `otf:${string}` | EncodedTexFontId;
 
 export interface TexTextFontProfile {
   readonly id: string;
   readonly label: string;
   readonly engine: "tex" | "lualatex";
   readonly encoding: "OT1" | "TU";
+  /**
+   * babel's \frenchspacing, which languages such as Russian select: no
+   * extra space after sentence punctuation (layout-inline-items.ts).
+   */
+  readonly babelFrenchSpacing?: boolean;
+  /** The patterns babel's language selects (paragraph-break.ts); English's when unset. */
+  readonly hyphenationLanguage?: TexHyphenationLanguage;
   readonly metricProvider: TexMetricProvider;
   readonly defaultFontState: SimpleTexFontState;
   readonly resolveTextFontId: (state: SimpleTexFontState, atPt?: TexLength) => TexTextFontId;

@@ -75,7 +75,7 @@ function applyLigKernProgram(
   };
 
   for (const char of encoded) {
-    if (!Object.hasOwn(font.data.chars, String(char.code))) {
+    if (font.dropMissingCharacters === true && !Object.hasOwn(font.data.chars, String(char.code))) {
       // TeX drops a character its font lacks ("Missing character: There is
       // no П in font ..."), and the main loop starts afresh after it: no
       // ligature or kern joins the characters on either side.
@@ -134,7 +134,7 @@ function createGlyphBox(glyph: WorkGlyph, font: ResolvedTexFont): TexGlyphBox {
 function getCharMetric(font: ResolvedTexFont, code: number): GeneratedTexCharMetric {
   const metric = font.data.chars[String(code)];
   if (!metric) {
-    throw new Error(`Font '${font.id}' has no metric for character code ${code}.`);
+    throw new Error(`Font '${font.id}' has no TFM metric for OT1 code ${code}.`);
   }
   return metric;
 }

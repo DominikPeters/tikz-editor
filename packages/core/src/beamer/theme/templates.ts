@@ -275,12 +275,16 @@ function planDefaultFrameTitle(
     const outerSkip = titleFont.lineHeightPt - paintHeight;
     leadingLineSkip = background ? 0 : outerSkip >= 0 ? outerSkip : 1;
   }
+  // `\beamer@frametitlebox` has ended when beamerbaseframe.sty emits
+  // `\vskip0.25em`, so TeX evaluates this em in the font outside the frame
+  // body, `\normalsize`; `normal text` applies only inside the body. An em
+  // is the font's quad: the size for Latin Modern, a little less for the EC
+  // and LH fonts of T1 and T2A.
+  const normalSize = beamerNamedFontSize(beamerFontSizeProfile(context.theme), "normalsize").sizePt;
+  const normalProfile = createBeamerTexTextFontProfile({ ...context.theme.fonts["normal-text"], sizePt: normalSize });
+  const normalQuad = normalProfile.resolveTextFont(normalProfile.defaultFontState, texLength(normalSize), normalProfile.metricProvider).data.fontdimen.quad;
   const inset = leadingLineSkip + paintHeight +
-    DEFAULT_FRAME_TITLE_TRAILING_SKIP_EM *
-      // `\beamer@frametitlebox` has ended when beamerbaseframe.sty emits
-      // `\vskip0.25em`, so TeX evaluates this em in the font outside the
-      // frame body, `\normalsize`; `normal text` applies only inside the body.
-      beamerNamedFontSize(beamerFontSizeProfile(context.theme), "normalsize").sizePt;
+    DEFAULT_FRAME_TITLE_TRAILING_SKIP_EM * normalQuad * normalSize;
   return {
     inset,
     primitives: [

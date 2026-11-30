@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({ render: vi.fn() }));
 vi.mock("@tikz-editor/core/render/index", () => ({ renderTikzToSvgAsync: mocks.render }));
 vi.mock("@tikz-editor/core/text/tex/fonts/glyph-outlines", () => ({
   withTexGlyphOutlines: (render: () => Promise<unknown>) => render(),
-  settleTexGlyphOutlineLoads: () => Promise.resolve()
+  settleTexGlyphOutlineLoads: () => Promise.resolve(),
+  // Modules that load fonts and hyphenation patterns on demand register with these.
+  registerTexFontDataProvider: () => {},
+  trackTexFontDataLoad: (_key: string, load: Promise<unknown>) => load.then(() => {})
 }));
 vi.mock("@tikz-editor/core/beamer/index", () => ({ prepareBeamerDocument: vi.fn(), setRuntimeHarfBuzzLoader: vi.fn() }));
 

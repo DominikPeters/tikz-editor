@@ -60,6 +60,13 @@ export interface ResolvedTexFont {
   readonly atPt: TexLength;
   readonly data: GeneratedTexFont;
   readonly color?: string;
+  /**
+   * Leave out characters the font has no glyph for, as TeX does ("Missing
+   * character"), and list them on the shaped run. Without it, shaping such
+   * a character throws, so a TikZ node falls back to plain text, which the
+   * browser draws in a font that has the character.
+   */
+  readonly dropMissingCharacters?: boolean;
 }
 
 export interface TexGlyphBox {

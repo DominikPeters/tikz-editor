@@ -144,6 +144,7 @@ import {
 import {
   createBeamerTexMathFontProfile,
   createBeamerTexTextFontProfile,
+  loadBeamerThemeEncodedFonts,
   createBeamerFrameNavigationSnapshot,
   createBeamerNavigationModel,
   planBeamerBlockTemplate,
@@ -577,6 +578,7 @@ export function prepareBeamerDocument(
       const step = options.step ?? 1;
       requireStep(bodyIr, step);
       const work = options.cooperative ? new BeamerRenderWork(options.cooperative) : undefined;
+      await loadBeamerThemeEncodedFonts(context.theme.fonts);
       const counters = await frameCounterContext(options.graphicsResolver, work);
       return rehomeBeamerVirtualSpans(await renderBeamerFrameStep({
         context,
@@ -599,6 +601,7 @@ export function prepareBeamerDocument(
       const stepCount = bodyIr.overlays.stepCount;
       const pages: RenderBeamerFrameResult[] = [];
       const work = options.cooperative ? new BeamerRenderWork(options.cooperative) : undefined;
+      await loadBeamerThemeEncodedFonts(context.theme.fonts);
       const counters = await frameCounterContext(options.graphicsResolver, work);
       const frameCounter = { beforeFrame: requireArrayValue(counters.beforeFrames, frameIndex), totalFrames: counters.totalFrames };
       for (let step = 1; step <= stepCount; step += 1) {
@@ -5100,7 +5103,7 @@ function reportBeamerMissingCharacters(
     const one = list.length === 1;
     const cyrillic = list.some(char => /\p{Script=Cyrillic}/u.test(char));
     diagnostics.push({ severity: "warning", code: "tex-missing-character", span,
-      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and leaves ${one ? "it" : "them"} out.${cyrillic ? " For Cyrillic text, load \\usepackage[T2A]{fontenc}." : ""}` });
+      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and leaves ${one ? "it" : "them"} out.${cyrillic ? " For Cyrillic text, load \\usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec." : ""}` });
   }
 }
 

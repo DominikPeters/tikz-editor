@@ -13,6 +13,7 @@ import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerN
 import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
+import { scanBeamerLanguageSetup } from "./fontenc.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
 import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "../project-files.js";
@@ -119,6 +120,12 @@ export function resolveBeamerTheme(
   }
   if (beamerLoadsType1cm(document)) {
     for (const font of Object.values(state.fonts)) font.computerModernSizes = "type1cm";
+  }
+  const { textEncoding, frenchSpacing, hyphenation } = scanBeamerLanguageSetup(preamble);
+  for (const font of Object.values(state.fonts)) {
+    if (textEncoding) font.textEncoding = { encoding: textEncoding.encoding, romanOnly: textEncoding.romanOnly };
+    if (frenchSpacing) font.frenchSpacing = true;
+    if (hyphenation) font.hyphenation = hyphenation;
   }
   const lineSpread = Number(state.options["line-spread"] ?? 1);
   for (const role of ["normal-text", "block-body", "frame-title"] as const) {

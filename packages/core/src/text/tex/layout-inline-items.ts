@@ -658,7 +658,7 @@ export function simpleTexSegmentToLayoutItems(
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, textFontProfile.babelFrenchSpacing);
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2073,7 +2073,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(params.tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, params.textFontProfile.babelFrenchSpacing);
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2775,15 +2775,18 @@ function texTokenTextForFont(
   token: { readonly text: string; readonly texLigatureSource?: string },
   font: ResolvedTexFont
 ): string {
-  return token.texLigatureSource !== undefined && font.id.startsWith("lmmono")
+  return token.texLigatureSource !== undefined && (font.id.startsWith("lmmono") || ENCODED_TYPEWRITER_FACE.test(font.id))
     ? token.texLigatureSource
     : token.text;
 }
 
-function updateSpaceFactorForText(current: number, text: string): number {
+/** The T1/T2A typewriter faces (EC/LH tt, st, it, tc), whose TFMs have no TeX ligatures either. */
+const ENCODED_TYPEWRITER_FACE = /^(?:ec|la)(?:tt|st|it|tc)\d{4}$/u;
+
+function updateSpaceFactorForText(current: number, text: string, babelFrenchSpacing = false): number {
   let spaceFactor = current;
   for (const char of text) {
-    const sfcode = defaultTexSfcode(char);
+    const sfcode = babelFrenchSpacing ? babelFrenchSfcode(char) : defaultTexSfcode(char);
     if (sfcode === 0) {
       continue;
     }
@@ -2792,8 +2795,20 @@ function updateSpaceFactorForText(current: number, text: string): number {
   return spaceFactor;
 }
 
+/**
+ * babel's \frenchspacing (languages such as Russian select it): sentence
+ * punctuation gets codes just above 1000, so a space after it has its
+ * natural width, and \nonfrenchspacing can tell the marks apart again.
+ */
+function babelFrenchSfcode(char: string): number {
+  const code = ".?!:;,".indexOf(char);
+  return code >= 0 ? 1006 - code : defaultTexSfcode(char);
+}
+
 function defaultTexSfcode(char: string): number {
-  if (char >= "A" && char <= "Z") {
+  // LaTeX gives every uppercase letter 999 (A-Z, and the capitals of T1,
+  // T2A and Unicode text alike), so a period after one ends no sentence.
+  if (char >= "A" && char <= "Z" || /^\p{Lu}$/u.test(char)) {
     return 999;
   }
   if (char === "." || char === "?" || char === "!") {

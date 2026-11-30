@@ -132,7 +132,7 @@ function addAutomaticHyphenPenaltiesForTextRun(
   hyphenpenalty: number
 ): void {
   const hyphenWidth = measurement.measureText('-', run.wrapper);
-  const wordPattern = /[A-Za-z]+/g;
+  const wordPattern = hyphenator.wordPattern ? new RegExp(hyphenator.wordPattern.source, hyphenator.wordPattern.flags) : /[A-Za-z]+/g;
   let match = wordPattern.exec(run.text);
 
   while (match) {

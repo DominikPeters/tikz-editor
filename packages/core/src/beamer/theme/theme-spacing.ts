@@ -89,7 +89,11 @@ function fontUnits(font: BeamerThemeFont): { em: number; ex: number } {
   if (known) return known;
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  const units = { em: font.sizePt, ex: Math.round(Number(resolved.atPt) * resolved.data.fontdimen.xheight * 65_536) / 65_536 };
+  // An em is the font's quad (the size, except for the EC and LH fonts of T1 and T2A).
+  const units = {
+    em: font.sizePt * resolved.data.fontdimen.quad,
+    ex: Math.round(Number(resolved.atPt) * resolved.data.fontdimen.xheight * 65_536) / 65_536,
+  };
   unitCache.set(font, units);
   return units;
 }

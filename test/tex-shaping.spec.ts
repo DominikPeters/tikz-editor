@@ -775,11 +775,6 @@ function buildTexHitMapFuzzCase(index: number): TexHitMapFuzzCase {
     if (!calibration.supported || !calibration.report || calibration.report.lines.length < 2) {
       continue;
     }
-    // A character the font lacks (Ω in Latin Modern's generated subset) is
-    // dropped with no width, so the offsets on either side share one point.
-    if ([...calibration.shapedRuns.values()].some((run) => run.missingCharacters)) {
-      continue;
-    }
     // This hard round-trip test has a registered scalar-line domain. Cases
     // producing non-scalar/nested line geometry remain in the broader shared
     // generator and diagnostic fuzz runners, but require the vlist hit path.
@@ -1726,14 +1721,14 @@ describe("native Unicode prose", () => {
 });
 
 describe("simple TeX paragraph layout", () => {
-  it("drops a character the font lacks from a list label without throwing", () => {
+  it("reports unsupported Unicode in a list label without throwing", () => {
     const source = String.raw`\begin{itemize}\item[Ωmega] Body\end{itemize}`;
     const result = layoutSimpleTexParagraph(source, {
       width: 160,
       hyphenator: { hyphenate: () => [] },
     });
-    expect(result.supported).toBe(true);
-    expect(result.report?.lines.length).toBeGreaterThan(0);
+    expect(result.supported).toBe(false);
+    expect(result.fallbackReason).toContain("no TFM metric");
   });
 
   it("keeps overfull inline math geometry finite in a narrow minipage", () => {

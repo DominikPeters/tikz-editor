@@ -711,9 +711,11 @@ function renderTexGlyphRun(
   metricProvider: TexMetricProvider,
   sourceSpan?: { readonly start: number; readonly end: number }
 ): string {
+  // Only laid-out text is painted: a character its font lacks was dropped
+  // in layout (or layout failed), so painting drops it as well.
   const shaped = metricProvider.shapeText(
     text,
-    font,
+    font.dropMissingCharacters === true ? font : { ...font, dropMissingCharacters: true },
     {
       ...(sourceSpan ? { sourceStart: sourceSpan.start } : {}),
       includeCaretStops: false,

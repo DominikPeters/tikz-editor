@@ -1,0 +1,99 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  encodedTexFont,
+  encodedTexFontFace,
+  loadAllEncodedTexFonts,
+  transformTexGlyphPath,
+  type EncodedTexFontEncoding,
+  type EncodedTexFontSeries,
+  type EncodedTexFontShape,
+} from "../packages/core/src/text/tex/fonts/encoded-fonts.js";
+import { loadTexGlyphOutlines, texGlyphOutline } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
+import { computerModernTexMetricProvider, texLength } from "../packages/core/src/text/tex/index.js";
+
+// pdfLaTeX with \usepackage[T1,T2A]{fontenc}\usepackage[utf8]{inputenc}:
+// \fontsize{size}{size}\usefont{enc}{family}{series}{shape}\setbox0\hbox{text}
+// then \fontname\font and \the\wd0 (TeX Live 2023, cm-super 0.3.4, LH 3.5).
+const TEX_WIDTHS: readonly {
+  readonly font: readonly [EncodedTexFontEncoding, "cmr" | "cmss" | "cmtt", EncodedTexFontSeries, EncodedTexFontShape, number];
+  readonly face: string;
+  readonly text: string;
+  readonly widthPt: number;
+}[] = [
+  { font: ["T2A", "cmss", "m", "n", 10.95], face: "lass1095", text: "Привет", widthPt: 33.97252 },
+  { font: ["T2A", "cmss", "m", "n", 10.95], face: "lass1095", text: "Съешь же ещё этих мягких французских булок", widthPt: 225.75868 },
+  { font: ["T2A", "cmss", "bx", "n", 14.4], face: "lasx1440", text: "Заголовок слайда", widthPt: 130.28575 },
+  { font: ["T2A", "cmss", "m", "it", 8], face: "lasi0800", text: "Тест курсив", widthPt: 44.26697 },
+  { font: ["T2A", "cmr", "m", "n", 12], face: "larm1200", text: "Война и мир, AV Wa office", widthPt: 142.74567 },
+  { font: ["T2A", "cmr", "m", "it", 10], face: "lati1000", text: "Курсив ffi", widthPt: 45.21893 },
+  { font: ["T1", "cmss", "m", "n", 10.95], face: "ecss1095", text: "AVATAR Wolf office", widthPt: 91.84561 },
+  { font: ["T1", "cmr", "m", "n", 10], face: "ecrm1000", text: "Ça été très « bien »", widthPt: 87.28424 },
+  { font: ["T1", "cmr", "bx", "n", 17.28], face: "ecbx1728", text: "Huge Title", widthPt: 87.9391 },
+  { font: ["T1", "cmtt", "m", "n", 9], face: "ectt0900", text: "verbatim code", widthPt: 61.41 },
+];
+
+describe("T1 and T2A text fonts", () => {
+  beforeAll(() => loadAllEncodedTexFonts());
+
+  it.each(TEX_WIDTHS)("sets $text in $face as pdfLaTeX does", ({ font: [encoding, family, series, shape, size], face, text, widthPt }) => {
+    expect(encodedTexFontFace(encoding, family, series, shape, size)).toBe(face);
+    const font = computerModernTexMetricProvider.resolveFont({ fontId: face, atPt: texLength(size) });
+    expect(font.id).toBe(face);
+    const words = text.split(" ");
+    let width = (words.length - 1) * font.data.fontdimen.space * size;
+    for (const word of words) {
+      const run = computerModernTexMetricProvider.shapeText(word, font);
+      expect(run.missingCharacters, word).toBeUndefined();
+      width += run.width;
+    }
+    // TeX rounds each character's width to a scaled point (2^-16 pt).
+    expect(Math.abs(width - widthPt)).toBeLessThan(text.length * 2 ** -16);
+  });
+
+  it("covers the characters each encoding has, as pdfLaTeX's utf8 input maps them", () => {
+    const missing = (face: string, text: string) => [...text].filter(char => !encodedTexFont(face)?.chars[String(char.codePointAt(0))]).join("");
+    const ascii = Array.from({ length: 0x7e - 0x21 + 1 }, (_, index) => String.fromCodePoint(0x21 + index)).join("");
+    const punctuation = "–—‘’“”„«»";
+    const russian = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    for (const face of ["lass1095", "larm1000", "latt1000", "lasx1440"]) {
+      expect(missing(face, ascii + punctuation + russian + "ЄІЇЎєіїў№"), face).toBe("");
+    }
+    for (const face of ["ecss1095", "ecrm1000", "ectt1000"]) {
+      expect(missing(face, ascii + punctuation + "ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸàâäçéèêëîïôöùûüÿßŒœ‚‹›"), face).toBe("");
+    }
+  });
+
+  it("applies TFM ligatures and kerns under Unicode codes", () => {
+    const font = computerModernTexMetricProvider.resolveFont({ fontId: "ecrm1000", atPt: texLength(10) });
+    const glyphs = (text: string) => computerModernTexMetricProvider.shapeText(text, font).items
+      .map(item => item.kind === "glyph" ? item.code : "kern");
+    expect(glyphs("ffi")).toEqual([0xfb03]);
+    expect(glyphs("AV")).toEqual([0x41, "kern", 0x56]);
+    // T1's << ligature is the guillemet, as in TeX.
+    expect(glyphs("<<")).toEqual([0xab]);
+  });
+
+  it("picks the nearest size NFSS has for sizes between its steps", () => {
+    expect(encodedTexFontFace("T2A", "cmss", "m", "n", 11)).toBe("lass1095");
+    expect(encodedTexFontFace("T2A", "cmss", "m", "n", 40)).toBe("lass3583");
+    expect(encodedTexFontFace("T1", "cmss", "m", "n", 6)).toBe("ecss0800");
+  });
+
+  it("draws each face from its master's outlines, fitted to the face", async () => {
+    await loadTexGlyphOutlines(["lass1000", "lass1440", "lasi1000"]);
+    const master = texGlyphOutline("lass1000", 0x41f);
+    expect(master).toMatch(/^[Mm]/u);
+    // A display size narrows the 10pt design to its own advance width.
+    expect(texGlyphOutline("lass1440", 0x41f)).not.toBe(master);
+    // The oblique face is the upright slanted by its slant (1/12 for cmss).
+    const slant = encodedTexFont("lasi1000")?.fontdimen.slant ?? 0;
+    expect(slant).toBeGreaterThan(0);
+    expect(texGlyphOutline("lasi1000", 0x41f)).toBe(transformTexGlyphPath(master, 1, 1, slant));
+  });
+
+  it("maps paths linearly, turning vertical lines into slanted ones", () => {
+    // Absolute H and V become relative from the current point.
+    expect(transformTexGlyphPath("M1 -2h3v-4H1V0z", 2, 1, 0)).toBe("M2 -2h6v-4h-6v6z");
+    expect(transformTexGlyphPath("m1 -2v-4", 1, 1, 0.5)).toBe("m2 -2l2 -4");
+  });
+});

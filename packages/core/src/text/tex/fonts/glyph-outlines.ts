@@ -18,6 +18,43 @@ const pending = new Map<string, Promise<void>>();
 let generation = 0;
 
 /**
+ * A source of data outside the generated table that loads on demand (the
+ * T1/T2A faces, hyphenation patterns): font outlines, and loading
+ * everything up front in Node.
+ */
+export interface TexFontDataProvider {
+  readonly fontIds?: () => Iterable<string>;
+  readonly outlineLoader?: (fontId: string) => (() => Promise<TexGlyphOutlineSource>) | undefined;
+  readonly preloadAll: () => Promise<void>;
+}
+
+const providers: TexFontDataProvider[] = [];
+
+export function registerTexFontDataProvider(provider: TexFontDataProvider): void {
+  if (!providers.includes(provider)) providers.push(provider);
+}
+
+/**
+ * Counts a font's metrics (or a language's patterns) loading like outlines:
+ * `withTexGlyphOutlines` waits for it. A render that ran without the data
+ * (in a stand-in face, unhyphenated) reports so through `missed`; only then
+ * does the finished load make every cache keyed on the generation stale, so
+ * that a preload finishing before any render invalidates nothing.
+ */
+export function trackTexFontDataLoad(key: string, load: Promise<unknown>, missed: () => boolean): Promise<void> {
+  const known = pending.get(key);
+  if (known) return known;
+  const thisLoad = load.then(
+    () => { if (missed()) generation += 1; },
+    () => {
+      // Offline or a stale deployment: the stand-in face stays, and a later render retries.
+    }
+  ).finally(() => { if (pending.get(key) === thisLoad) pending.delete(key); });
+  pending.set(key, thisLoad);
+  return thisLoad;
+}
+
+/**
  * Counts installed outlines. Caches that keep rendered glyphs drop their
  * entries when it changes, since those may have been rendered blank.
  */
@@ -71,7 +108,8 @@ export function loadTexGlyphOutlines(fontIds: Iterable<string>): Promise<void> {
     if (!load) {
       const runtimeLoader = runtimeLoaders.get(fontId);
       const generated = Object.hasOwn(TEX_GLYPH_OUTLINE_LOADERS, fontId) ? TEX_GLYPH_OUTLINE_LOADERS[fontId] : undefined;
-      const start = runtimeLoader ?? (generated ? () => generated().then((module): TexGlyphOutlineSource => module.default) : undefined);
+      const start = runtimeLoader ?? (generated ? () => generated().then((module): TexGlyphOutlineSource => module.default) : undefined)
+        ?? providers.map(provider => provider.outlineLoader?.(fontId)).find(loader => loader !== undefined);
       if (!start) continue;
       const loading = start();
       const thisLoad = loading.then(
@@ -94,7 +132,7 @@ export function loadTexGlyphOutlines(fontIds: Iterable<string>): Promise<void> {
 }
 
 export function loadAllTexGlyphOutlines(): Promise<void> {
-  return loadTexGlyphOutlines(Object.keys(TEX_GLYPH_OUTLINE_LOADERS));
+  return loadTexGlyphOutlines([...Object.keys(TEX_GLYPH_OUTLINE_LOADERS), ...providers.flatMap(provider => [...provider.fontIds?.() ?? []])]);
 }
 
 // Default text and math fonts of an ordinary picture.
@@ -110,7 +148,7 @@ export async function preloadTexGlyphOutlines(): Promise<void> {
   const versions: unknown = runtimeProcess !== null && typeof runtimeProcess === "object"
     ? Reflect.get(runtimeProcess, "versions") : undefined;
   if (versions !== null && typeof versions === "object" && Reflect.get(versions, "node")) {
-    await loadAllTexGlyphOutlines();
+    await Promise.all([loadAllTexGlyphOutlines(), ...providers.map(provider => provider.preloadAll())]);
   } else {
     void loadTexGlyphOutlines(COMMON_FONTS);
   }
