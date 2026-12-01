@@ -101,7 +101,7 @@ export const FEATURE_IDS = [
   "text_math_fonts", // Literal mathcodes, genuine math alphabets, scoped bold math and class font substitutions.
   "text_math_symbol_fonts", // bbm, dsfont, bbold and pifont: \mathbbm, \mathds, bbold's \mathbb, \ding and \Pisymbol.
   "text_dirac_notation", // Fixed braket delimiters and scalable Bra/Ket with source-owned math.
-  "text_font_packages", // TikZ documents' preamble text fonts: font packages read from a TeX installation, T1/T2A, \familydefault.
+  "text_font_packages", // TikZ documents' preamble text fonts: font packages read from a TeX installation and their options, families named by hand, T1/T2A, \familydefault.
   "beamer_scientific_notation", // Default decimal/scientific quantities and named units.
   "beamer_preformatted", // Bounded listings and alltt blocks.
   "text_transform_boxes", // Source-backed graphicx transforms of text/math and paragraph boxes.
