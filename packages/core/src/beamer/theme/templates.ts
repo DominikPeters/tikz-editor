@@ -279,12 +279,13 @@ function planDefaultFrameTitle(
   // `\vskip0.25em`, so TeX evaluates this em in the font outside the frame
   // body, `\normalsize`; `normal text` applies only inside the body. An em
   // is the font's quad: the size for Latin Modern, a little less for the EC
-  // and LH fonts of T1 and T2A.
+  // and LH fonts of T1 and T2A, at the size the font is loaded at (helvet's
+  // `scaled` makes that less than \normalsize).
   const normalSize = beamerNamedFontSize(beamerFontSizeProfile(context.theme), "normalsize").sizePt;
   const normalProfile = createBeamerTexTextFontProfile({ ...context.theme.fonts["normal-text"], sizePt: normalSize });
-  const normalQuad = normalProfile.resolveTextFont(normalProfile.defaultFontState, texLength(normalSize), normalProfile.metricProvider).data.fontdimen.quad;
+  const normalFont = normalProfile.resolveTextFont(normalProfile.defaultFontState, texLength(normalSize), normalProfile.metricProvider);
   const inset = leadingLineSkip + paintHeight +
-    DEFAULT_FRAME_TITLE_TRAILING_SKIP_EM * normalQuad * normalSize;
+    DEFAULT_FRAME_TITLE_TRAILING_SKIP_EM * normalFont.data.fontdimen.quad * Number(normalFont.atPt);
   return {
     inset,
     primitives: [
@@ -365,11 +366,11 @@ function planModernFrameTitle(
   const font = context.theme.fonts["frame-title"];
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  const xHeight = Math.round(resolved.data.fontdimen.xheight * font.sizePt * 65536) / 65536;
+  const xHeight = Math.round(resolved.data.fontdimen.xheight * Number(resolved.atPt) * 65536) / 65536;
   const body = context.theme.fonts["normal-text"];
   const bodyProfile = createBeamerTexTextFontProfile(body);
   const bodyResolved = bodyProfile.resolveTextFont(bodyProfile.defaultFontState, texLength(body.sizePt), bodyProfile.metricProvider);
-  const padding = typeof ref.options.paddingPt === "number" ? ref.options.paddingPt : Math.round(2.2 * bodyResolved.data.fontdimen.xheight * body.sizePt * 65536) / 65536;
+  const padding = typeof ref.options.paddingPt === "number" ? ref.options.paddingPt : Math.round(2.2 * bodyResolved.data.fontdimen.xheight * Number(bodyResolved.atPt) * 65536) / 65536;
   const horizontalPadding = ref.id.endsWith("/moloch") ? Math.round(1.6 * xHeight * 65536) / 65536 : padding;
   const capHeight = Math.max(0, ...profile.metricProvider.shapeText("X", resolved).items.map(item => item.kind === "glyph" ? Number(item.height) + Number(item.depth) : 0));
   const width = context.page.page.width - 2 * horizontalPadding;
@@ -467,7 +468,7 @@ function planInfolinesFootline(
   const font = context.theme.fonts.footline;
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  const ex = Math.round(resolved.data.fontdimen.xheight * font.sizePt * 65536) / 65536;
+  const ex = Math.round(resolved.data.fontdimen.xheight * Number(resolved.atPt) * 65536) / 65536;
   const paintHeight = Math.round(2.25 * ex * 65536) / 65536 + ex;
   const inset = paintHeight + BEAMER_FOOTLINE_RESERVE_PT;
   const y = context.page.page.height - paintHeight;
@@ -563,7 +564,7 @@ function planInfolinesHeadline(
   const font = context.theme.fonts["section-in-head-foot"];
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  const ex = Math.round(resolved.data.fontdimen.xheight * font.sizePt * 65536) / 65536;
+  const ex = Math.round(resolved.data.fontdimen.xheight * Number(resolved.atPt) * 65536) / 65536;
   // TeX first scans the decimal multiplier into a 16-bit fraction, then
   // truncates the product with the already-scaled ex register.
   const baselineY = Math.floor(Math.round(2.65 * 65536) * ex) / 65536;

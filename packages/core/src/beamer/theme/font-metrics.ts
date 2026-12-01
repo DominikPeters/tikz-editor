@@ -14,7 +14,7 @@ const SP_PER_PT = 65_536;
 export function beamerFontExPt(font: BeamerThemeFont): number {
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  return Math.round(resolved.data.fontdimen.xheight * font.sizePt * SP_PER_PT) / SP_PER_PT;
+  return Math.round(resolved.data.fontdimen.xheight * Number(resolved.atPt) * SP_PER_PT) / SP_PER_PT;
 }
 
 /**
@@ -34,5 +34,5 @@ export function beamerExMultiple(decimal: number, exPt: number): number {
 export function beamerFontSpacePt(font: BeamerThemeFont): number {
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  return Math.round(resolved.data.fontdimen.space * font.sizePt * SP_PER_PT) / SP_PER_PT;
+  return Math.round(resolved.data.fontdimen.space * Number(resolved.atPt) * SP_PER_PT) / SP_PER_PT;
 }

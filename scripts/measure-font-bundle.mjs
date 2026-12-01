@@ -40,7 +40,8 @@ function measure(paths) {
 }
 
 const all = files(fontData);
-const eager = all.filter((path) => dirname(path) === fontData);
+const texFileFaces = join(fontData, "tex-file-faces.generated.ts");
+const eager = all.filter((path) => dirname(path) === fontData && path !== texFileFaces);
 const outlines = all.filter((path) => path.startsWith(join(fontData, "outlines") + "/"));
 const encoded = all.filter((path) => path.startsWith(join(fontData, "encoded") + "/"));
 const dist = files(distDir);
@@ -49,6 +50,7 @@ const report = {
     eagerMetrics: measure(eager),
     outlines: measure(outlines),
     encodedFonts: measure(encoded),
+    texFileFaces: measure(all.filter((path) => path === texFileFaces)),
   },
   dist: existsSync(distDir) ? {
     dir: relative(root, distDir),
@@ -67,6 +69,7 @@ const rows = [
   ["source: eager metric table", report.source.eagerMetrics, baseline?.source?.eagerMetrics],
   ["source: lazy outlines", report.source.outlines, baseline?.source?.outlines],
   ["source: encoded fonts (T1/T2A/TS1)", report.source.encodedFonts, baseline?.source?.encodedFonts],
+  ["source: font package faces (times…)", report.source.texFileFaces, baseline?.source?.texFileFaces],
   ...(report.dist ? [
     [`dist: ${report.dist.dir} total`, report.dist.total, baseline?.dist?.total],
     [`dist: ${report.dist.dir} js`, report.dist.javascript, baseline?.dist?.javascript],

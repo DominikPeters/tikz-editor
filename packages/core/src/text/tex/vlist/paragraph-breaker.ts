@@ -3,6 +3,7 @@ import type {
   ResolvedTexFont,
   TexMetricProvider,
 } from "../fonts/types.js";
+import { texFontSizePt } from "../fonts/units.js";
 import type { GreedyLine, ParagraphRun } from "../../knuth-plass/paragraph/types.js";
 import {
   breakTexParagraphRuns,
@@ -77,7 +78,7 @@ export function breakSimpleTexLayoutDocumentParagraphs(params: {
       : undefined;
     const { runs, shapedRuns: blockShapedRuns } = runAdapter.layoutItemsToRuns(
       texLayoutItemsForParagraphPlan(plan, {
-        atPt: params.font.atPt,
+        atPt: texFontSizePt(params.font),
         metricProvider: params.metricProvider,
         ...(params.options.mathBoxProvider !== undefined ? { mathBoxProvider: params.options.mathBoxProvider } : {}),
         ...(params.options.graphicsResolver !== undefined ? { graphicsResolver: params.options.graphicsResolver } : {}),

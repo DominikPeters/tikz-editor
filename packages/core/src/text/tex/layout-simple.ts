@@ -1,4 +1,5 @@
 import type { TexTabularLayoutProfile } from "./tabular/types.js";
+import { texFontSizePt } from "./fonts/units.js";
 import type { Hyphenator } from "../knuth-plass/paragraph/hyphenate.js";
 import type { ParagraphLayoutReport } from "../knuth-plass/paragraph/report.js";
 import type { TextSourceMap } from "../source-map.js";
@@ -142,7 +143,7 @@ export function layoutSimpleTexParagraph(
       ...(options.listProfile?.groupItemBodies ? { groupListItemBodies: true } : {}),
       ...(options.inheritedItemLabels ? { inheritedItemLabels: options.inheritedItemLabels } : {}),
       ...(options.boxesClearingPendingItemLabels ? { boxesClearingPendingItemLabels: options.boxesClearingPendingItemLabels } : {}),
-      fontSizePt: font.atPt,
+      fontSizePt: texFontSizePt(font),
       ...(options.baselineSkip !== undefined ? { baselineSkipPt: options.baselineSkip } : {}),
       ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
     }

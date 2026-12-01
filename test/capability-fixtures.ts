@@ -410,6 +410,8 @@ Alpha.\newpage Beta.\par\framebreak Gamma.
 \begin{document}\begin{frame}Poster text {\veryHuge large}.\end{frame}\end{document}`,
   beamer_text_encodings: String.raw`\documentclass{beamer}\usepackage[T2A]{fontenc}\usepackage[utf8]{inputenc}\usepackage[russian]{babel}
 \begin{document}\begin{frame}{Заголовок}Привет, мир! \textbf{Жирный} и \emph{курсив}.\end{frame}\end{document}`,
+  beamer_font_packages: String.raw`\documentclass{beamer}\usepackage{times}\usepackage[scaled=0.92]{helvet}
+\begin{document}\begin{frame}{Title}Helvetica text, \textrm{Times}, \texttt{Courier} and Caf\'e.\end{frame}\end{document}`,
   beamer_float_captions: String.raw`\documentclass{beamer}
 \begin{document}\begin{frame}Before.\begin{figure}\rule{20pt}{10pt}\caption{Alpha}\end{figure}After.\end{frame}\end{document}`,
   beamer_references: String.raw`\documentclass{beamer}

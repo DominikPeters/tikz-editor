@@ -58,6 +58,12 @@ export type TexGlyphOutlines = Readonly<Record<string, string>>;
 export interface ResolvedTexFont {
   readonly id: string;
   readonly atPt: TexLength;
+  /**
+   * The size the font was asked for, when NFSS loads it at another: a
+   * scaled family (helvet's `scaled`) is set at `atPt` but is the font of
+   * this size for \fontsize, \baselineskip and further font changes.
+   */
+  readonly sizePt?: TexLength;
   readonly data: GeneratedTexFont;
   readonly color?: string;
   /**

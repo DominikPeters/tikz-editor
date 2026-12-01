@@ -3,6 +3,7 @@ import type { BeamerDocumentModel } from "../types.js";
 import { createBeamerSyntaxContext } from "../syntax.js";
 import { beamerTexEngine } from "../compile.js";
 import type { TexHyphenationLanguage } from "../../text/knuth-plass/languages/registry.js";
+import { isTexFileFontPackage, texFileFontSetup, type TexFileFontPackageUse, type TexFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
 
 /**
  * The text encoding a deck's preamble selects, when it is one whose fonts
@@ -91,4 +92,55 @@ function textEncoding(document: BeamerDocumentModel, t2a: { span: Span } | null,
   if (beamerTexEngine(document.source) !== "pdflatex") return null;
   if (t2a) return { encoding: "T2A", romanOnly: lmodern, span: t2a.span };
   return encoding ? { encoding: "T1", romanOnly: false, span: encoding.span } : null;
+}
+
+/** A font package a preamble loads (times, helvet, newtxtext), at its \usepackage. */
+export type BeamerFontPackageUse = TexFileFontPackageUse & { readonly span: Span };
+
+export type BeamerFontPackages = {
+  /** The families the packages set, under the deck's encoding (OT1 or T1). */
+  readonly setup: TexFileFontSetup;
+  readonly uses: readonly BeamerFontPackageUse[];
+};
+
+/**
+ * The pdfLaTeX font packages whose faces the preview reads from a TeX
+ * installation, as literal \usepackage lines load them, in order: each sets
+ * the families it names (times \rmdefault, \sfdefault and \ttdefault,
+ * helvet \sfdefault, newtxtext all three and \familydefault), and lmodern,
+ * which sets all three, undoes those before it. Only pdfLaTeX decks in OT1
+ * (no fontenc) or T1 use these fonts: under LuaLaTeX and XeLaTeX the
+ * packages name families TU has no faces of, and NFSS substitutes Latin
+ * Modern; T2A has no Times or Helvetica either.
+ */
+export function scanBeamerFontPackages(document: BeamerDocumentModel): BeamerFontPackages | null {
+  const preamble = document.preamble.span;
+  if (!/times|helvet|newtxtext/u.test(document.source.slice(preamble.from, preamble.to))) return null;
+  const context = createBeamerSyntaxContext(document.source);
+  let uses: BeamerFontPackageUse[] = [];
+  let encoding = "OT1";
+  for (const control of context.syntax.controlsIn(preamble)) {
+    if (control.name !== "usepackage" && control.name !== "RequirePackage") continue;
+    const optional = context.syntax.argumentAfter(control.span.to, "optional", preamble.to);
+    const names = context.syntax.argumentAfter(optional?.span.to ?? control.span.to, "required", preamble.to);
+    if (names?.complete !== true) continue;
+    const span = { from: control.span.from, to: names.span.to };
+    const options = optional?.complete === true
+      ? document.source.slice(optional.contentSpan.from, optional.contentSpan.to).split(",").map(option => option.trim()).filter(Boolean)
+      : [];
+    for (const name of document.source.slice(names.contentSpan.from, names.contentSpan.to).split(",").map(part => part.trim())) {
+      if (name === "fontenc") encoding = options.at(-1) ?? encoding;
+      if (name === "lmodern") uses = [];
+      if (!isTexFileFontPackage(name)) continue;
+      // helvet's `scaled` key; `scaled` alone is .95.
+      const scaled = name === "helvet"
+        ? options.map(option => /^scaled\s*(?:=\s*(?<factor>\d*\.?\d+))?$/u.exec(option)).filter(match => match !== null).at(-1)
+        : undefined;
+      uses.push({ name, span, ...(scaled ? { scaled: scaled.groups?.factor ?? ".95" } : {}) });
+    }
+  }
+  if (uses.length === 0 || (encoding !== "OT1" && encoding !== "T1")) return null;
+  if (beamerTexEngine(document.source) !== "pdflatex") return null;
+  const setup = texFileFontSetup(uses, encoding);
+  return setup ? { setup, uses } : null;
 }

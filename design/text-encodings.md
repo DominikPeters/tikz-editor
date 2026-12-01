@@ -80,3 +80,76 @@ encodings (T2B/T2C, LGR, T5, …), patterns for Cyrillic languages other than
 Russian, `\accent` composites (é under T2A), ruhyphen's compound-word hyphen
 patterns, display-size outline designs, and encodings in TikZ documents
 (which have no preamble-driven text fonts yet).
+
+# Font packages: times, helvet, newtxtext
+
+Status: implemented 2026-12-01 for pdfLaTeX Beamer decks in OT1 or T1. The
+faces are not vendored: they are read from the TeX installation the platform
+offers (`tex-files/source.ts`; the desktop app's).
+
+## What TeX does
+
+Probed with pdfLaTeX (`scripts/generate-tex-file-font-data.mjs`, TeX Live 2023):
+
+- times sets `\rmdefault` ptm, `\sfdefault` phv and `\ttdefault` pcr; helvet
+  only `\sfdefault` phv; newtxtext ntxtlf, qhv and ntxtt, and also
+  `\familydefault` to `\rmdefault` (unconditionally, so in Beamer too). Beamer's
+  `\familydefault` is `\sfdefault`, so Beamer text is Helvetica with times as
+  with helvet (`phvr7t`, `phvr8t`), and Times-like (`ntx-Regular-tlf-ot1`) with
+  newtxtext, frame titles included. `\bfdefault` is b (Beamer's) in every case.
+- NFSS's choices are the .fd files' substitutions: phv/pcr have no italic,
+  so `\textit` is the oblique (`phvro7t`); bx is b; small caps are the VF's
+  `phvrc7t`; newtxtext's `sl` is `ntxth-Italic-tlf-*`, and qhv/bx/sl is
+  `ec-qhvb`. One face serves every size (all these .fd files are scalable).
+- helvet's `scaled=f` (`scaled` alone: .95) and newtxtext's qhv (0.94) load
+  the face at `f * size`, TeX's `<factor><dimen>`: the factor's decimals
+  rounded to 2^-16, then xn_over_d (10.95pt at 0.92 is 10.07397pt). The font
+  is still the size's: `\baselineskip`, further size changes and Beamer's
+  list markers use the size, while em and ex are the scaled font's quad and
+  x-height (title page `\vskip1em`, frame title `\vskip0.25em`).
+- Courier (pcr) and newtxtext's typewriter have `\hyphenchar` -1; every
+  loaded face's `\fontdimen`s are its TFM's.
+- None of the packages changes math fonts (cmr/cmmi/cmsy/cmex in article).
+  In Beamer, math letters, digits and `\mathbf` follow `\sfdefault` (phv/m/sl,
+  phv/m/n; qhv/m/it with newtxtext, even though its text is serif),
+  `\mathrm` follows `\rmdefault`, and operators stay cmss.
+- OT1 has no accented letters: `é` is `\accent19 e`, placed by make_accent
+  (kern (w−a)/2 + (h−x)·slant, the accent raised h−x, net width w), not kerned
+  with either neighbour; `\'i` uses ı; `\c` is `\accent24` only for a letter
+  of height 1ex, else centred; `\r A` raises the ring by .67(ht(!)−1ex).
+- TFM ligatures make the quotes: `e''` kerns e with `'` before `''` becomes
+  `”` (newtx kerns them, −0.03em).
+- Under LuaLaTeX/XeLaTeX these families have no TU faces (NFSS substitutes
+  Latin Modern), and T2A has none either.
+
+## Implementation
+
+- `data/tex-file-faces.generated.ts` (1.3 KB gzipped, eager): per package its
+  families, familyDefault, typewriter families; scales; the face of every
+  encoding/family/series/shape. `fonts/tex-file-faces.ts` composes the
+  packages a preamble loads and picks faces, scaling with TeX's arithmetic.
+- `fonts/tex-file-fonts.ts`: fonts by TFM name (`tex:phvr8t`), keyed by
+  Unicode through the encoding's slot table, loaded on demand from the
+  source (each file read and parsed once per source), Latin Modern stand-in
+  while loading or without a source, outlines through the provider hook; a
+  new source drops everything and bumps the outline generation. OT1 fonts get
+  the `\accent` composites (`tex-files/accents.ts`).
+- Beamer: `scanBeamerFontPackages` (fontenc.ts), `applyBeamerFontPackages`
+  (resolve.ts: the roles' `textPackages`; newtxtext turns sans roles serif
+  with sans math letters; without a source a `beamer-font-unavailable`
+  warning at each `\usepackage`), `packageFace` in font.ts (first, before
+  T1/T2A EC faces), preload in `loadBeamerThemeEncodedFonts`.
+- Layout: a resolved font carries `sizePt` when scaled (`texFontSizePt`);
+  runs kern across items only in the same font *and* size (one id serves
+  every size of a scalable face); a font read from TeX gets `--`, quotes as
+  typed so its TFM program makes them.
+
+Checked with latex + dvitype on whole frames (title pages, lists, blocks,
+math, sizes): every glyph's font matches and positions agree within 0.001pt,
+OT1 accent and letter counting as one composite glyph.
+
+Not implemented: package options other than helvet's `scaled` (newtxtext's
+osf, scaled, helvratio, …), other font packages, the space factor 1000 after
+an `\accent` (999 for an uppercase letter here), `\b`, `\d`, `\L`/`\l` and
+`\k` in OT1, a diagnostic when the installation lacks a package's files (the
+stand-in stays), and TikZ pictures' text.

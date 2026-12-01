@@ -81,6 +81,21 @@ interface RawFont {
 
 const decoder = new TextDecoder("latin1");
 
+// A source that returns the same bytes for a file again (a caching one, as
+// tex-file-fonts.ts wraps the platform's in) has each parsed once: pdftex.map
+// is long, and the 8t and 7t fonts of a family share one Type 1 font.
+const parsed = new WeakMap<Uint8Array, unknown>();
+function parsedOnce<T>(bytes: Uint8Array, parse: (bytes: Uint8Array) => T): T {
+  if (parsed.has(bytes)) {
+    // Each byte array is parsed by one parser only (a file name has one kind).
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+    return parsed.get(bytes) as T;
+  }
+  const value = parse(bytes);
+  parsed.set(bytes, value);
+  return value;
+}
+
 /**
  * Reads the font `name` (a TFM name such as `ptmr8t`). `codes` gives the
  * code points of each slot when the font's encoding has a Unicode table
@@ -95,7 +110,7 @@ export async function loadTexFontFromFiles(
   if (!tfmBytes) throw new TexFontFileError(`${name}.tfm not found`);
   const tfm = readTfm(tfmBytes);
   const mapBytes = await files.read("pdftex.map");
-  const map = mapBytes ? parsePdftexMap(decoder.decode(mapBytes)) : new Map<string, TexPdfMapEntry>();
+  const map = mapBytes ? parsedOnce(mapBytes, bytes => parsePdftexMap(decoder.decode(bytes))) : new Map<string, TexPdfMapEntry>();
   const vfBytes = await files.read(`${name}.vf`);
   const vf = vfBytes ? readVirtualFont(vfBytes) : null;
 
@@ -137,11 +152,11 @@ async function loadRawFont(name: string, files: TexFontFileSource, map: Readonly
   if (!tfm) throw new TexFontFileError(`${name}.tfm not found`);
   const entry = map.get(name);
   const fontBytes = await files.read(entry?.fontFile ?? `${name}.pfb`);
-  const type1 = fontBytes ? readType1(fontBytes) : null;
+  const type1 = fontBytes ? parsedOnce(fontBytes, readType1) : null;
   let names: (string | undefined)[] = [];
   if (entry?.encodingFile) {
     const encoding = await files.read(entry.encodingFile);
-    if (encoding) names = parseEncodingVector(decoder.decode(encoding));
+    if (encoding) names = parsedOnce(encoding, bytes => parseEncodingVector(decoder.decode(bytes)));
   } else if (type1 && type1.encoding !== "standard") {
     const builtin = type1.encoding;
     names = Array.from({ length: 256 }, (_, slot) => builtin.get(slot));
