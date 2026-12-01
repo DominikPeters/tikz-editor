@@ -14,7 +14,7 @@ import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerN
 import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
-import { scanBeamerFontPackages, scanBeamerLanguageSetup } from "./fontenc.js";
+import { scanBeamerFontPackages, scanBeamerLanguageSetup, type BeamerFontPackages } from "./fontenc.js";
 import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
 import { isEncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { texPreambleFontWarnings } from "../../text/tex/fonts/preamble-fonts.js";
@@ -117,6 +117,9 @@ export function resolveBeamerTheme(
   const colorEvents = applyBeamerPreambleThemeEvents(state, preamble, uses, beamerProjectFiles(document), 0, null, null);
   applyBodyTemplateDeclarations(state, document);
   finalizeInterpretedTemplates(state, document);
+  // The fonts as the theme files see them, before the preamble's \sfdefault,
+  // fontenc and font packages (which count where they come: deferFontLengths).
+  const themeFonts = { "normal-text": { ...state.fonts["normal-text"] }, "frame-title": { ...state.fonts["frame-title"] } };
   const sansOverride = document.preamble.macroDefinitions.filter(definition => definition.nameRaw === "\\sfdefault" &&
     definition.span.from > Math.max(-1, ...uses.filter(use => use.kind === "theme" || use.kind === "font-theme").map(use => use.source.span.from))).at(-1);
   if (sansOverride && (sansOverride.kind === "MacroCommandDefinition" ? sansOverride.bodyRaw : sansOverride.kind === "MacroDefinition" ? sansOverride.valueRaw : "").replace(/[{}\s]/gu, "") === "lmss") {
@@ -133,11 +136,21 @@ export function resolveBeamerTheme(
   }
   applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
   for (const { offset, apply } of deferredFontLengths.get(state) ?? []) {
-    // A font where the theme loaded: fontenc counts only if it came before.
+    // A font where the theme loaded: fontenc, font packages and family
+    // defaults count only if they came before (latex: helvet after \useoutertheme
+    // leaves sidebar's 3em at ecss1440's quad, before it sets it at phv's).
     const encoding = scanBeamerLanguageSetup(preamble, offset).textEncoding;
+    const packages = encoding?.encoding === "T2A" ? null : scanBeamerFontPackages(preamble, offset);
     apply(role => {
-      const { textEncoding: _textEncoding, ...font } = role;
-      return encoding ? { ...font, textEncoding: { encoding: encoding.encoding, romanOnly: encoding.romanOnly } } : font;
+      const base = role === "preamble" ? { ...themeFonts["normal-text"], ...beamerNamedFontSize(String(state.options["class-font-size"] ?? "11"), "normalsize") } : themeFonts[role];
+      const { textEncoding: _textEncoding, textPackages: _textPackages, ...rest }: BeamerThemeFont = base;
+      const font: { -readonly [Key in keyof BeamerThemeFont]: BeamerThemeFont[Key] } = { ...rest,
+        ...(beamerLoadsType1cm(document) ? { computerModernSizes: "type1cm" as const } : {}) };
+      if (encoding) font.textEncoding = { encoding: encoding.encoding, romanOnly: encoding.romanOnly };
+      // Font packages and \sfdefault select no font: the normal font is the one
+      // fontenc's \selectfont chose, until \usebeamerfont selects again.
+      if (packages && role !== "preamble") fontWithPackages(font, packages, texFileFontsAvailable());
+      return font;
     });
   }
   const mathFontPackages = scanBeamerMathFontPackages(preamble).packages;
@@ -639,15 +652,17 @@ function applyBeamerFontPackages(state: MutableTheme, preamble: BeamerDocumentMo
   for (const warning of texPreambleFontWarnings(packages, available)) {
     state.diagnostics.push({ severity: "warning", code: BEAMER_FONT_WARNING_CODES[warning.kind], span: warning.span, message: warning.message });
   }
+  for (const font of Object.values(state.fonts)) fontWithPackages(font, packages, available);
+}
+
+/** What the preamble's font packages and family defaults make of a role's font. */
+function fontWithPackages(font: { -readonly [Key in keyof BeamerThemeFont]: BeamerThemeFont[Key] }, packages: BeamerFontPackages, available: boolean): void {
   // Without the packages' faces the deck keeps its fonts.
   if (!available && packages.uses.length > 0) return;
-  const setup = Object.freeze({ ...packages.setup, families: Object.freeze({ ...packages.setup.families }), scales: Object.freeze({ ...packages.setup.scales }) });
-  for (const font of Object.values(state.fonts)) {
-    if (available) font.textPackages = setup;
-    if (setup.familyDefault === "rm" && font.family === "sans" && font.typeface === undefined) {
-      font.family = "serif";
-      font.mathFamily ??= "sans";
-    }
+  if (available) font.textPackages = Object.freeze({ ...packages.setup, families: Object.freeze({ ...packages.setup.families }), scales: Object.freeze({ ...packages.setup.scales }) });
+  if (packages.setup.familyDefault === "rm" && font.family === "sans" && font.typeface === undefined) {
+    font.family = "serif";
+    font.mathFamily ??= "sans";
   }
 }
 
@@ -1685,8 +1700,8 @@ const innerThemeAppliers = new Map<string, ComponentApplier>([
     state.dimensions.textMarginLeftPt = marginPt;
     state.dimensions.textMarginRightPt = marginPt;
     state.dimensions.listLeftMarginEmByDepth = listMargins;
-    deferFontLengths(state, use, encode => {
-      const font = encode(preambleFont(state));
+    deferFontLengths(state, use, fontAt => {
+      const font = fontAt("preamble");
       const encodedPt = exMargin(font);
       // Each unless a later theme or \setbeamersize set it again.
       if (state.dimensions.textMarginLeftPt === marginPt && state.dimensions.textMarginRightPt === marginPt) {
@@ -1942,12 +1957,12 @@ function applySidebarOuterTheme(
   setSidebarGeometry(state, use, side, defaultExtentPt, state.fonts["frame-title"]);
   if (![use.options.width, use.options.height].some(value => typeof value === "string" && /e[mx]\s*$/iu.test(value))) return;
   const set = { ...state.templates, left: state.dimensions.sidebarWidthLeft, right: state.dimensions.sidebarWidthRight };
-  deferFontLengths(state, use, encode => {
+  deferFontLengths(state, use, fontAt => {
     // Unless a later theme replaced the sidebar.
     if (state.templates.sidebar !== set.sidebar || state.dimensions.sidebarWidthLeft !== set.left || state.dimensions.sidebarWidthRight !== set.right) return;
     const { headline, frameTitle } = state.templates;
     const frameTitleColor = state.colors.frametitle;
-    setSidebarGeometry(state, use, side, defaultExtentPt, encode(state.fonts["frame-title"]));
+    setSidebarGeometry(state, use, side, defaultExtentPt, fontAt("frame-title"));
     if (headline !== set.headline) state.templates.headline = headline;
     if (frameTitle !== set.frameTitle) state.templates.frameTitle = frameTitle;
     if (frameTitleColor) state.colors.frametitle = frameTitleColor;
@@ -2092,10 +2107,10 @@ const outerThemeAppliers = new Map<string, ComponentApplier>([
     const margin = preambleFont(state).sizePt;
     state.dimensions.textMarginLeftPt = margin;
     state.dimensions.textMarginRightPt = margin;
-    deferFontLengths(state, use, encode => {
+    deferFontLengths(state, use, fontAt => {
       if (state.dimensions.textMarginLeftPt !== margin || state.dimensions.textMarginRightPt !== margin) return;
-      state.dimensions.textMarginLeftPt = themeFontEmPt(encode(preambleFont(state)));
-      state.dimensions.textMarginRightPt = themeFontEmPt(encode(preambleFont(state)));
+      state.dimensions.textMarginLeftPt = themeFontEmPt(fontAt("preamble"));
+      state.dimensions.textMarginRightPt = themeFontEmPt(fontAt("preamble"));
     });
   }],
   ["metropolis", applyModernOuter("metropolis")],
@@ -2454,9 +2469,11 @@ function preambleFont(state: MutableTheme): BeamerThemeFont {
 
 /**
  * Theme lengths in em and ex, evaluated where the theme loads, in the normal
- * font then: they are set again once the preamble's fontenc is known.
+ * (or frame title) font then: they are set again once the preamble's
+ * fontenc, font packages and hand-set family defaults are known, counting
+ * only those before the theme's \use...theme.
  */
-type FontAtThemeUse = (font: BeamerThemeFont) => BeamerThemeFont;
+type FontAtThemeUse = (role: "preamble" | "frame-title") => BeamerThemeFont;
 const deferredFontLengths = new WeakMap<MutableTheme, { readonly offset: number; readonly apply: (encode: FontAtThemeUse) => void }[]>();
 
 function deferFontLengths(state: MutableTheme, use: BeamerThemeUse, apply: (encode: FontAtThemeUse) => void): void {
@@ -2476,16 +2493,16 @@ function themeFontXHeightPt(font: BeamerThemeFont): number {
 }
 
 /**
- * A fontdimen at the font's size, in scaled points. A TFM face's (EC, LH)
- * truncates, as TeX scales its fix_words by the size in scaled points
- * (ecss1095: quad 10.88002pt, x-height 4.86668pt); Lua font parameters
- * (Latin Modern) round.
+ * A fontdimen at the font's size, in scaled points. A TFM face's (EC, LH,
+ * or a font package's read from a TeX installation) truncates, as TeX
+ * scales its fix_words by the size in scaled points (ecss1095: quad
+ * 10.88002pt, x-height 4.86668pt); Lua font parameters (Latin Modern) round.
  */
 function themeFontDimenPt(font: BeamerThemeFont, dimen: "quad" | "xheight"): number {
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
   const value = resolved.data.fontdimen[dimen];
-  if (!isEncodedTexFontId(resolved.id)) return Math.round(Number(resolved.atPt) * value * 65_536) / 65_536;
+  if (!isEncodedTexFontId(resolved.id) && !resolved.id.startsWith("tex:")) return Math.round(Number(resolved.atPt) * value * 65_536) / 65_536;
   return Math.floor(Math.round(value * 2 ** 20) * Math.round(Number(resolved.atPt) * 65_536) / 2 ** 20) / 65_536;
 }
 

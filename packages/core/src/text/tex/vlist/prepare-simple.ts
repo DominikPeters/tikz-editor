@@ -144,8 +144,12 @@ function attachQuoteBoxesToParagraphs(items: TexVListItem[]): TexVListItem[] {
     }
     const previous = items[index - 1];
     if (item.kind === "vbox" && item.role?.kind === "quote" && item.role.attached && previous?.kind !== "paragraph") {
-      const { attached: _attached, ...role } = item.role;
+      const { attached: _attached, continued: _continued, ...role } = item.role;
       return { ...item, role };
+    }
+    const box = previous?.kind === "vbox" && previous.role?.kind === "quote" && previous.role.attached && previous.role.continued ? previous.role : undefined;
+    if (item.kind === "paragraph" && box?.sourceStart !== undefined && items[index - 2]?.kind === "paragraph") {
+      return { ...item, leadingBox: { sourceStart: box.sourceStart } };
     }
     return item;
   });

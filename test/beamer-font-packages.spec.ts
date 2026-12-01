@@ -166,6 +166,26 @@ describe.skipIf(!haveFonts)("fonts read from a TeX installation", () => {
     expect(computerModernTexMetricProvider.resolveFont({ fontId: id, atPt: texLength(10) }).id).toBe(id);
   });
 
+  it("evaluates a theme's em and ex in the font packages loaded before it", async () => {
+    // latex: \usebeamerfont{frametitle} selects phv when helvet comes before
+    // the theme (3em = 43.19998pt, 2ex = 15.06232pt); after it, ecss1440.
+    // Packages and \sfdefault select no font: inmargin's and infolines'
+    // normal font is the ecss1095 fontenc selected.
+    const dims = async (preamble: string) => {
+      const source = deck(preamble);
+      await withTexGlyphOutlines(() => prepareBeamerDocument(source).renderFrame({ frameIndex: 0 }));
+      const theme = resolveBeamerTheme(scanBeamerDocument(source));
+      return { margin: theme.dimensions.textMarginLeftPt, sidebar: theme.templates.sidebar?.options };
+    };
+    const sidebar = String.raw`\useoutertheme[width=3em,height=2ex]{sidebar}`;
+    expect((await dims(String.raw`\usepackage[T1]{fontenc}\usepackage{helvet}${sidebar}`)).sidebar)
+      .toMatchObject({ widthPt: expect.closeTo(43.19998, 4), headHeightPt: expect.closeTo(15.06232, 4) });
+    expect((await dims(String.raw`\usepackage[T1]{fontenc}${sidebar}\usepackage{helvet}`)).sidebar)
+      .toMatchObject({ widthPt: expect.closeTo(41.16243, 4), headHeightPt: expect.closeTo(12.4812, 4) });
+    expect((await dims(String.raw`\usepackage[T1]{fontenc}\renewcommand{\sfdefault}{phv}\useinnertheme{inmargin}`)).margin).toBeCloseTo(7.30002, 4);
+    expect((await dims(String.raw`\usepackage[T1]{fontenc}\usepackage{times}\usepackage{helvet}\useoutertheme{infolines}`)).margin).toBeCloseTo(10.88002, 4);
+  });
+
   it("follows the platform's source: a new one makes renders stale and decks choose their faces again", () => {
     const source = deck(String.raw`\usepackage{times}`);
     const normalText = () => {

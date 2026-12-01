@@ -101,6 +101,8 @@ export interface TexLayoutTextItem {
   readonly spaceFactorBefore: number;
   readonly spaceFactorAfter: number;
   readonly literal?: SimpleTexTokenLiteralInfo;
+  /** TeX hyphenates only a word that glue precedes: not one straight after a box. */
+  readonly noAutomaticHyphenation?: true;
 }
 
 export interface TexLayoutSpaceItem {

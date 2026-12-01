@@ -94,10 +94,13 @@ export function scanBeamerMathFontPackages(document: BeamerDocumentModel): { rea
  * installation, as the deck's literal \usepackage lines load them
  * (texPreambleFontPackages): only pdfLaTeX decks in OT1 or T1 use them.
  */
-export function scanBeamerFontPackages(document: BeamerDocumentModel): BeamerFontPackages | null {
+export function scanBeamerFontPackages(document: BeamerDocumentModel, before?: number): BeamerFontPackages | null {
   const preamble = document.preamble.span;
   if (!mayLoadTexFontPackage(document.source.slice(preamble.from, preamble.to))) return null;
-  return texPreambleFontPackages(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source), beamerFamilyDefaults(document));
+  // `before`: what the packages and definitions up to there select (a theme's lengths in em and ex).
+  const loads = beamerPreamblePackageLoads(document), defaults = beamerFamilyDefaults(document);
+  return texPreambleFontPackages(before === undefined ? loads : loads.filter(load => load.span.from < before), () => beamerTexEngine(document.source),
+    before === undefined ? defaults : defaults.filter(entry => entry.span.from < before));
 }
 
 const BEAMER_FAMILY_DEFAULT_ROLES: Readonly<Record<string, TexFamilyDefaultLoad["role"]>> = { "\\rmdefault": "rm", "\\sfdefault": "sf", "\\ttdefault": "tt", "\\familydefault": "family" };

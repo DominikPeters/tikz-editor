@@ -124,6 +124,17 @@ Short line
 After.
 \end{frame}`), [["ecss1200", 28.45275, 25.29048], ["ecsi1095", 70.62623, 37.0651], ["ecss1095", 28.45275, 42.19374],
       ["ecss1095", 28.45275, 58.79374]]);
+    // Text straight after \end{quote} goes on in the box's overfull line up
+    // to its first space (unhyphenated: no glue precedes it); the rest of
+    // the paragraph is on the lines below. The preview started a new line.
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+Intro.\par Text\begin{quote}Nested quote jy\end{quote}After more words here.\par Next.
+\end{frame}`), [["ecss1095", 28.45275, 19.29048], ["ecsi1095", 70.62623, 31.28176], ["ecss1095", 28.45275, 36.4104],
+      ["ecss1095", 356.01605, 36.4104], ["ecss1095", 28.45275, 50.0104], ["ecss1095", 28.45275, 63.61041]]);
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+\begin{itemize}\item One\begin{quote}Quote jy\end{quote}tail gy words\item Two\end{itemize}
+\end{frame}`), [["msam10", 36.36111, 21.04048], ["ecsi1095", 90.71299, 32.89376], ["ecss1095", 50.35281, 37.0224],
+      ["ecss1095", 376.10281, 37.0224], ["ecss1095", 50.35281, 50.6224], ["msam10", 36.36111, 65.97241], ["ecss1095", 50.35281, 67.22241]]);
     // quotation's first line, indented 1.5em, moves with its box.
     expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
 Text\begin{quotation}Quotation text\end{quotation}\par Next.

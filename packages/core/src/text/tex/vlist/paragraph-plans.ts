@@ -82,6 +82,8 @@ export interface TexLayoutParagraphPlan {
   readonly lineLabel?: TexLayoutParagraphLineLabel;
   /** A box at the end of the last line (TexParagraphItem.trailingBox), \textwidth wide. */
   readonly trailingBox?: { readonly sourceStart: number; readonly width: TexLength };
+  /** A box's width the first line starts with (TexParagraphItem.leadingBox). */
+  readonly leadingBox?: { readonly sourceStart: number; readonly width: TexLength };
 }
 
 export interface TexLayoutParagraphBreakContext {
@@ -329,6 +331,9 @@ export function prepareTexLayoutParagraphsFromVList(
           : {}),
         ...(entry.item.trailingBox && segmentIndex === segments.length - 1 && params.options.width !== undefined && Number.isFinite(params.options.width)
           ? { trailingBox: { sourceStart: entry.item.trailingBox.sourceStart, width: params.options.width } }
+          : {}),
+        ...(entry.item.leadingBox && segmentIndex === 0 && params.options.width !== undefined && Number.isFinite(params.options.width)
+          ? { leadingBox: { sourceStart: entry.item.leadingBox.sourceStart, width: params.options.width } }
           : {}),
         breakContext: {
           blockIndex,

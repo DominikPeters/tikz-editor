@@ -313,10 +313,20 @@ function texAttachedBoxPlacements(
     if (!vbox || lineIndex === undefined || !line) continue;
     const metrics = layoutTexVListItems([vbox], measurer, null, texVListY(0)).positioned[0]?.metrics;
     if (!metrics) continue;
+    const boxX = attachedTexBoxLineX(line, box.sourceStart, options.width);
+    // Text straight after the box: its first line (an empty box of the box's
+    // width, then that text) goes onto the box's line, from the box's left edge.
+    const continuationLineIndex = assignments.find(assignment => assignment.blockIndex === box.continuationBlockIndex)?.lineIndices[0];
+    const continuationLine = report.lines.find(candidate => candidate.lineIndex === continuationLineIndex);
+    const continuation = box.continuationBlockIndex !== undefined && continuationLineIndex !== undefined && continuationLine
+      ? { blockIndex: box.continuationBlockIndex, lineIndex: continuationLineIndex,
+        dx: texLength(roundTexPt(boxX - attachedTexBoxLineX(continuationLine, box.sourceStart, options.width))) }
+      : undefined;
     placements.set(box.sourceStart, {
       hostBlockIndex: box.hostBlockIndex,
       lineIndex,
-      dx: texLength(roundTexPt(attachedTexBoxLineX(line, box.sourceStart, options.width) - box.originX)),
+      ...(continuation ? { continuation } : {}),
+      dx: texLength(roundTexPt(boxX - box.originX)),
       totalHeight: texLength(metrics.height + metrics.depth),
       lineIndices: assignments.filter(assignment => box.blockIndices.includes(assignment.blockIndex)).flatMap(assignment => assignment.lineIndices),
     });
@@ -337,6 +347,7 @@ function texReportWithAttachedBoxes(
   for (const placement of placements.values()) {
     heights.set(placement.lineIndex, Math.max(heights.get(placement.lineIndex) ?? 0, placement.totalHeight));
     for (const lineIndex of placement.lineIndices) shifts.set(lineIndex, (shifts.get(lineIndex) ?? 0) + placement.dx);
+    if (placement.continuation) shifts.set(placement.continuation.lineIndex, (shifts.get(placement.continuation.lineIndex) ?? 0) + placement.continuation.dx);
   }
   return {
     ...report,

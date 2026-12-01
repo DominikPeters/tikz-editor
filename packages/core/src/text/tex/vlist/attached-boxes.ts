@@ -25,6 +25,8 @@ export interface TexAttachedBoxPlacement {
   readonly totalHeight: TexLength;
   /** The lines of the box's own paragraphs, which move with it. */
   readonly lineIndices: readonly number[];
+  /** The first line of the text straight after the box, moved onto the box's line. */
+  readonly continuation?: { readonly blockIndex: number; readonly lineIndex: number; readonly dx: TexLength };
 }
 
 export interface TexAttachedBox {
@@ -33,10 +35,16 @@ export interface TexAttachedBox {
   /** Where the box stands in the list: its scope's left edge, as the paragraph before it. */
   readonly originX: number;
   readonly blockIndices: readonly number[];
+  /** The paragraph that goes on in the box's line (TexParagraphItem.leadingBox). */
+  readonly continuationBlockIndex?: number;
 }
 
 export function isAttachedTexVBox(item: TexVListItem): boolean {
   return item.kind === "vbox" && item.material !== undefined && item.role?.kind === "quote" && item.role.attached === true;
+}
+
+function containsLeadingBox(items: readonly TexVListItem[]): boolean {
+  return items.some(item => item.kind === "paragraph" ? item.leadingBox !== undefined : item.kind === "vbox" && containsLeadingBox(item.items));
 }
 
 function containsAttachedTexVBox(items: readonly TexVListItem[]): boolean {
@@ -50,7 +58,9 @@ export function collectAttachedTexBoxes(items: readonly TexVListItem[], originX 
     const previous = items[index - 1];
     if (isAttachedTexVBox(item) && item.role?.kind === "quote" && item.role.sourceStart !== undefined &&
       previous?.kind === "paragraph" && previous.trailingBox?.sourceStart === item.role.sourceStart) {
-      found.push({ sourceStart: item.role.sourceStart, hostBlockIndex: previous.blockIndex, originX, blockIndices: paragraphBlockIndices(item.items) });
+      const next = items[index + 1];
+      found.push({ sourceStart: item.role.sourceStart, hostBlockIndex: previous.blockIndex, originX, blockIndices: paragraphBlockIndices(item.items),
+        ...(next?.kind === "paragraph" && next.leadingBox?.sourceStart === item.role.sourceStart ? { continuationBlockIndex: next.blockIndex } : {}) });
     }
     // layout.ts: a vbox's items start its left margin in (a quote box is not otherwise offset).
     found.push(...collectAttachedTexBoxes(item.items, originX + Number(item.layout?.leftMarginWidth ?? 0)));
@@ -128,8 +138,12 @@ export function texVListWithoutUnplacedAttachedBoxes(
   document: TexVListDocument,
   placements: ReadonlyMap<number, TexAttachedBoxPlacement>
 ): TexVListDocument {
-  if (!containsAttachedTexVBox(document.items)) return document;
+  if (!containsAttachedTexVBox(document.items) && !containsLeadingBox(document.items)) return document;
   const strip = (items: readonly TexVListItem[]): TexVListItem[] => items.map(item => {
+    if (item.kind === "paragraph" && item.leadingBox && !placements.get(item.leadingBox.sourceStart)?.continuation) {
+      const { leadingBox: _leadingBox, ...paragraph } = item;
+      return paragraph;
+    }
     if (item.kind !== "vbox") return item;
     const nested = strip(item.items);
     if (isAttachedTexVBox(item) && item.role?.kind === "quote" && (item.role.sourceStart === undefined || !placements.has(item.role.sourceStart))) {

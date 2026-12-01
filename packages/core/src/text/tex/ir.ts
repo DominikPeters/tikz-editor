@@ -136,6 +136,8 @@ export type SimpleTexScopePathRole =
       readonly verticalStart?: true;
       /** Text runs straight into it: the box is set in the line of that text's last word. */
       readonly attached?: true;
+      /** An attached box text runs straight on after (`\end{quote}After`): that text goes on in its line. */
+      readonly continued?: true;
     }
   | {
       readonly kind: "trivlist";
@@ -3280,6 +3282,8 @@ function quoteAttachesToText(before: string): boolean {
   return trimmed !== "" && !/\s$/u.test(trimmed) && !/\\[A-Za-z@]+$/u.test(trimmed) && !quoteStartsInVerticalMode(before);
 }
 
+type MutableSimpleTexQuoteRole = { -readonly [Key in keyof Extract<SimpleTexScopePathRole, { readonly kind: "quote" }>]: Extract<SimpleTexScopePathRole, { readonly kind: "quote" }>[Key] };
+
 function isSimpleTexQuoteEnvironmentName(name: string): name is SimpleTexQuoteEnvironmentName {
   return name === "quote" || name === "quotation" || name === "verse";
 }
@@ -5625,7 +5629,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
     } else {
       currentNonQuotationQuoteDepth += 1;
     }
-    return {
+    const role: MutableSimpleTexQuoteRole = {
       kind: "quote",
       depth: currentQuoteDepth,
       sourceStart,
@@ -5633,9 +5637,14 @@ function buildSimpleTexParagraphBlocksFromNodes(
       ...(verticalStart ? { verticalStart: true } : {}),
       ...(attached && !verticalStart ? { attached: true } : {}),
     };
+    quoteRoleStack.push(role);
+    return role;
   };
 
-  const endQuote = (name: SimpleTexQuoteEnvironmentName) => {
+  const endQuote = (name: SimpleTexQuoteEnvironmentName, followedByText: boolean) => {
+    const role = quoteRoleStack.pop();
+    // Text straight after the box goes on in its line (`\end{quote}After`).
+    if (role?.attached && followedByText) role.continued = true;
     currentQuoteDepth -= 1;
     quoteNameStack.pop();
     if (name === "quotation") {
@@ -5668,6 +5677,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
   let currentNonQuotationQuoteDepth = 0;
   let currentQuotationDepth = 0;
   const quoteNameStack: SimpleTexQuoteEnvironmentName[] = [];
+  const quoteRoleStack: MutableSimpleTexQuoteRole[] = [];
   const quotationItemLabelPendingStack: boolean[] = [];
   let previousParagraphBlockEnd: number | undefined;
   let index = prefix.start;
@@ -5899,7 +5909,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
           break;
         }
         if (isSimpleTexQuoteEnvironmentName(node.name)) {
-          endQuote(node.name);
+          endQuote(node.name, /^[^\s\\%{}$&]/u.test(textSliceAtSourceOffsets(node.sourceEnd, node.sourceEnd + 1)));
           if (currentQuoteDepth < 0) {
             unsupportedCommand = true;
             scanState.aborted = true;

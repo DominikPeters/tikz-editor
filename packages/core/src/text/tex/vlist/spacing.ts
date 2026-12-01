@@ -1014,7 +1014,12 @@ function resolveDisplayMathVerticalGlueInItems(
       const previousDepth = previousParagraphMeasurement
         ? texParagraphLastLineDepth(previousParagraphMeasurement)
         : previousDisplayMaterialMetrics?.depth;
-      if (
+      const firstLineHeight = paragraphMeasurement?.lineOffsets[0]?.metrics?.height;
+      if (item.leadingBox && previousParagraphMeasurement && previousDepth !== undefined && firstLineHeight !== undefined) {
+        // Text straight after an attached box goes on in the box's line
+        // (attached-boxes.ts): its first baseline is that line's.
+        items.push(plainParagraphBoundaryInterlineGlueItem(item, texLength(-(previousDepth + firstLineHeight))));
+      } else if (
         previousDepth !== undefined &&
         paragraphMeasurement &&
         plainParagraphInterlinePending &&

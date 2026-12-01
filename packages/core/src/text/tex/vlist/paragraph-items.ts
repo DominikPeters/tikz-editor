@@ -77,33 +77,47 @@ export function texLayoutItemsForParagraphPlan(
       });
     }
   }
-  if (plan.trailingBox) {
-    // An empty box of the box's width, unbreakable from the text before it
-    // (and, unlike glue, kept at the paragraph's end); the line takes its
-    // height once the box is laid out (report.ts).
-    const sourceStart = plan.trailingBox.sourceStart;
-    contentItems.push({
-      kind: "math",
-      text: "",
+  if (plan.trailingBox) contentItems.push(emptyBoxItem(plan.trailingBox.sourceStart, plan.trailingBox.width));
+  // Text straight after the box starts after it, on its overfull line: the
+  // line is moved to the box's (report.ts).
+  if (plan.leadingBox) {
+    // No glue before its first word: TeX does not hyphenate it.
+    const firstSpace = contentItems.findIndex(item => item.kind === "space" || item.kind === "forced-break");
+    for (const [index, item] of contentItems.entries()) {
+      if (firstSpace >= 0 && index >= firstSpace) break;
+      if (item.kind === "text") contentItems[index] = { ...item, noAutomaticHyphenation: true };
+    }
+    contentItems.unshift(emptyBoxItem(plan.leadingBox.sourceStart, plan.leadingBox.width));
+  }
+  return [...plan.inlinePrefixItems, ...contentItems];
+}
+
+/**
+ * An empty box of a box's width, unbreakable from the text next to it (and,
+ * unlike glue, kept at the paragraph's end); its line takes the box's height
+ * once the box is laid out (report.ts).
+ */
+function emptyBoxItem(sourceStart: number, width: TexLength): TexLayoutInlineItem {
+  return {
+    kind: "math",
+    text: "",
+    content: "",
+    delimiter: "dollar",
+    sourceStart,
+    sourceEnd: sourceStart,
+    contentStart: sourceStart,
+    contentEnd: sourceStart,
+    box: {
+      source: "",
       content: "",
-      delimiter: "dollar",
       sourceStart,
       sourceEnd: sourceStart,
       contentStart: sourceStart,
       contentEnd: sourceStart,
-      box: {
-        source: "",
-        content: "",
-        sourceStart,
-        sourceEnd: sourceStart,
-        contentStart: sourceStart,
-        contentEnd: sourceStart,
-        width: plan.trailingBox.width,
-        height: texLength(0),
-        depth: texLength(0),
-        caretStops: [texHBoxX(0)],
-      },
-    });
-  }
-  return [...plan.inlinePrefixItems, ...contentItems];
+      width,
+      height: texLength(0),
+      depth: texLength(0),
+      caretStops: [texHBoxX(0)],
+    },
+  };
 }

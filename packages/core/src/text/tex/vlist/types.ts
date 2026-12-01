@@ -228,6 +228,11 @@ export interface TexParagraphItem {
    * whose quote role starts at `sourceStart`.
    */
   readonly trailingBox?: { readonly sourceStart: number };
+  /**
+   * The paragraph goes on in the line of the box before it (text straight
+   * after the quote's end): its first line starts after the box's width.
+   */
+  readonly leadingBox?: { readonly sourceStart: number };
 }
 
 export type TexHBoxRole = { readonly kind: "external-flow"; readonly pendingListBoundaries?: readonly SimpleTexListContext[]; readonly baselineSkipPt?: TexLength } | {
@@ -285,6 +290,8 @@ export type TexVBoxRole =
       readonly verticalStart?: true;
       /** Text runs straight into it: the box is set in the line of that text's last word. */
       readonly attached?: true;
+      /** An attached box text runs straight on after (`\end{quote}After`): that text goes on in its line. */
+      readonly continued?: true;
     }
   | {
       readonly kind: "trivlist";
