@@ -12,6 +12,11 @@ import { readType1, type1Glyph, type1PathToSvg, type TexType1Font } from "./type
 export interface TexFontFileSource {
   /** A file by name, as kpsewhich finds it (`ptmr8t.tfm`, `pdftex.map`, `8r.enc`, `utmr8a.pfb`), or null. */
   read(file: string): Promise<Uint8Array | null>;
+  /**
+   * Where the files come from, as diagnostics name it after "not found in"
+   * ("the font files of this web version"); without it, the TeX installation.
+   */
+  readonly label?: string;
 }
 
 export interface TexPdfMapEntry {

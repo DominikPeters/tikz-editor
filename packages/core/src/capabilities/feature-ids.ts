@@ -127,7 +127,7 @@ export const FEATURE_IDS = [
   "beamer_overlay_pictures", // TikZ `overlay` pictures: empty boxes in the text, drawn over the page.
   "beamer_poster", // beamerposter page sizes, scaled font table and list registers.
   "beamer_text_encodings", // T1/T2A text fonts (fontenc, babel's Cyrillic languages), Russian hyphenation and spacing.
-  "beamer_font_packages", // times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata under pdfLaTeX, read from a TeX installation.
+  "beamer_font_packages", // times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata under pdfLaTeX, read from a TeX installation (or the web app's copies).
   // pgfplots (design/pgfplots.md): linear axes evaluated and drawn, checked against a LuaLaTeX oracle.
   "pgfplots_axis",
   "pgfplots_ticks",

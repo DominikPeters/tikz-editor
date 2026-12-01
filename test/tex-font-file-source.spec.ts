@@ -86,8 +86,11 @@ describe("TeX font file source", () => {
     warn.mockRestore();
   });
 
-  it("is registered by the desktop platform and not by the web platform", async () => {
+  it("is registered by the desktop platform, and by the web platform for the files it serves", async () => {
     setActiveEditorPlatform(createBrowserPlatformAdapter());
+    // test/web-tex-font-files.spec.ts covers the web platform's files.
+    expect(texFontFileSource()?.label).toBe("the font files of this web version");
+    setActiveEditorPlatform(createBrowserPlatformAdapter({ texFontFiles: null }));
     expect(texFontFileSource()).toBeNull();
 
     const asked: string[][] = [];
@@ -103,10 +106,12 @@ describe("TeX font file source", () => {
     setActiveEditorPlatform(desktop);
     const source = texFontFileSource();
     expect(source).not.toBeNull();
+    // Diagnostics name the TeX installation for it.
+    expect(source?.label).toBeUndefined();
     expect(new TextDecoder().decode((await source!.read("lass1440.tfm"))!)).toBe("lh");
     expect(asked).toEqual([["lass1440.tfm", "lass1440.vf"]]);
 
-    setActiveEditorPlatform(createBrowserPlatformAdapter());
+    setActiveEditorPlatform(createBrowserPlatformAdapter({ texFontFiles: null }));
     expect(texFontFileSource()).toBeNull();
   });
 

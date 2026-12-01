@@ -86,7 +86,8 @@ patterns and display-size outline designs. TikZ documents' encodings: see
 Status: implemented 2026-12-01 for pdfLaTeX Beamer decks in OT1 or T1, and
 for TikZ pictures in frames and TikZ documents (below). The
 faces are not vendored: they are read from the TeX installation the platform
-offers (`tex-files/source.ts`; the desktop app's).
+offers (`tex-files/source.ts`; the desktop app's), or on the web from a fixed
+set of copies the site serves (see "Web font files" below).
 
 ## What TeX does
 
@@ -223,6 +224,24 @@ TikZ `font=\rmfamily` in a document whose \familydefault is sans, the space
 factor 1000 after an `\accent` (999 for an uppercase letter here), `\b`,
 `\d`, `\L`/`\l` and `\k` in OT1. Canvas edit geometry for a nested Beamer
 picture still measures with the default engine (Latin Modern).
+
+## Web font files
+
+The web app has no TeX installation, so its build serves unmodified copies of
+the files the readers need at `texmf/` under its base (`apps/web/texmf`,
+served by `apps/web/tex-font-files-plugin.ts` in dev and copied into `dist/`
+at build; not in `packages/app/public`, which the desktop shares).
+`scripts/collect-web-tex-fonts.mjs` collects them once with TeX Live from the
+TFM names in `scripts/web-tex-fonts.json` (every face of the generated table,
+plus lists per package): each TFM, its VF, the raw fonts the VF references,
+their pdftex.map entries' Type 1 and encoding files, a pdftex.map of just
+those entries, `manifest.json`, and the licence texts with a README mapping
+files to TeX Live packages and licences. Add names there and run it again.
+`apps/web/src/platform/tex-font-files.ts` reads the manifest on the first
+read, answers null for unlisted names without a request (every `.vf` the
+source asks for with a `.tfm`), and fetches the rest in parallel; a deck
+downloads only the faces it lays out. Its label makes the missing-file
+diagnostics say "not found in the font files of this web version".
 
 # Math symbol fonts: bbm, dsfont, bbold, pifont
 

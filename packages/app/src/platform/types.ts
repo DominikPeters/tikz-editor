@@ -405,8 +405,9 @@ export type EditorPlatform = {
   tikzJax?: boolean;
   presentation?: PlatformPresentationApi;
   /**
-   * Font files from the local TeX installation (desktop only), registered
-   * as the renderer's TeX font file source while this platform is active.
+   * TeX font files (the desktop's local TeX installation; on the web, the
+   * fixed set the site serves), registered as the renderer's TeX font file
+   * source while this platform is active.
    */
   texFontFiles?: PlatformTexFontFiles;
 };
@@ -419,6 +420,8 @@ export type PlatformTexFontFiles = {
    */
   read: (names: readonly string[]) => Promise<(Uint8Array | null)[]>;
   maxNamesPerRead: number;
+  /** Where the files come from, as diagnostics name it after "not found in" (default: the TeX installation). */
+  label?: string;
 };
 
 export type PlatformLatex = {

@@ -1,0 +1,233 @@
+{
+  "$comment": "The TeX font files the web app serves (apps/web/texmf), collected by scripts/collect-web-tex-fonts.mjs. `faces` reads every TFM of the generated face table; `fonts` adds TFM names per LaTeX package. `directories` names the TeX Live package of each TDS typeface directory (fonts/<kind>/<supplier>/<directory>/file), `packages` its licence (TeX Live catalogue) and the licence texts in LICENSES/, `licenseTexts` where those texts come from. `exclude` names LaTeX packages whose faces are not served.",
+  "faces": "packages/core/src/text/tex/fonts/data/tex-file-faces.generated.ts",
+  "exclude": {
+    "newtxtext": "About 2 MB of TeX Gyre Type 1 files for a package in about 2% of documents; left to the desktop app."
+  },
+  "fonts": {
+    "courier": [
+      "pcrr7t",
+      "pcrro7t",
+      "pcrrc7t",
+      "pcrb7t",
+      "pcrbo7t",
+      "pcrbc7t",
+      "pcrr8t",
+      "pcrro8t",
+      "pcrrc8t",
+      "pcrb8t",
+      "pcrbo8t",
+      "pcrbc8t"
+    ],
+    "mathptmx": [
+      "ptmr7t",
+      "ptmri7t",
+      "ptmro7t",
+      "ptmrc7t",
+      "ptmb7t",
+      "ptmbi7t",
+      "ptmbo7t",
+      "ptmbc7t",
+      "ptmr8t",
+      "ptmri8t",
+      "ptmro8t",
+      "ptmrc8t",
+      "ptmb8t",
+      "ptmbi8t",
+      "ptmbo8t",
+      "ptmbc8t"
+    ],
+    "txfonts": [
+      "txr",
+      "txi",
+      "txsl",
+      "txsc",
+      "txb",
+      "txbi",
+      "txbsl",
+      "txbsc",
+      "t1xr",
+      "t1xi",
+      "t1xsl",
+      "t1xsc",
+      "t1xb",
+      "t1xbi",
+      "t1xbsl",
+      "t1xbsc",
+      "txss",
+      "txsssl",
+      "txsssc",
+      "txbss",
+      "txbsssl",
+      "txbsssc",
+      "t1xss",
+      "t1xsssl",
+      "t1xsssc",
+      "t1xbss",
+      "t1xbsssl",
+      "t1xbsssc",
+      "txtt",
+      "txttsl",
+      "txttsc",
+      "txbtt",
+      "txbttsl",
+      "txbttsc",
+      "t1xtt",
+      "t1xttsl",
+      "t1xttsc",
+      "t1xbtt",
+      "t1xbttsl",
+      "t1xbttsc"
+    ],
+    "inconsolata": [
+      "ot1-zi4r-0",
+      "ot1-zi4b-0",
+      "t1-zi4r-0",
+      "t1-zi4b-0",
+      "ot1-zi4r-1",
+      "ot1-zi4r-4",
+      "ot1-zi4r-5",
+      "ot1-zi4b-1",
+      "ot1-zi4b-4",
+      "ot1-zi4b-5",
+      "t1-zi4r-1",
+      "t1-zi4r-4",
+      "t1-zi4r-5",
+      "t1-zi4b-1",
+      "t1-zi4b-4",
+      "t1-zi4b-5"
+    ],
+    "dsfont": [
+      "dsrom8",
+      "dsrom10",
+      "dsrom12",
+      "dsss8",
+      "dsss10",
+      "dsss12"
+    ],
+    "bbold": [
+      "bbold5",
+      "bbold6",
+      "bbold7",
+      "bbold8",
+      "bbold9",
+      "bbold10",
+      "bbold12",
+      "bbold17"
+    ],
+    "pifont": [
+      "pzdr",
+      "psyr"
+    ]
+  },
+  "directories": {
+    "times": "times",
+    "helvetic": "helvetic",
+    "courier": "courier",
+    "zapfding": "zapfding",
+    "symbol": "symbol",
+    "newtx": "newtx",
+    "tex-gyre": "tex-gyre",
+    "txfonts": "txfonts",
+    "inconsolata": "inconsolata",
+    "doublestroke": "doublestroke",
+    "bbold": "bbold",
+    "bbold-type1": "bbold-type1",
+    "base": "dvips"
+  },
+  "packages": {
+    "times": {
+      "license": "GPL-2.0 (URW)",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "helvetic": {
+      "license": "GPL-2.0 (URW)",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "courier": {
+      "license": "GPL-2.0 (URW)",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "zapfding": {
+      "license": "GPL-2.0 (URW)",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "symbol": {
+      "license": "GPL-2.0 (URW)",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "txfonts": {
+      "license": "GPL-2.0",
+      "texts": [
+        "GPL-2.txt"
+      ]
+    },
+    "newtx": {
+      "license": "LPPL 1.3",
+      "texts": [
+        "LPPL-1.3c.txt"
+      ]
+    },
+    "tex-gyre": {
+      "license": "GUST Font License (LPPL 1.3c)",
+      "texts": [
+        "GUST-FONT-LICENSE.txt",
+        "LPPL-1.3c.txt"
+      ]
+    },
+    "inconsolata": {
+      "license": "OFL 1.1 (Inconsolatazi4-Regular), Apache 2.0 (Inconsolatazi4-Bold), LPPL 1.3 (metrics, virtual fonts, encodings)",
+      "texts": [
+        "inconsolata-README.txt",
+        "OFL-1.1.txt",
+        "Apache-2.0.txt",
+        "LPPL-1.3c.txt"
+      ]
+    },
+    "doublestroke": {
+      "license": "other-free",
+      "texts": [
+        "doublestroke-README.txt"
+      ]
+    },
+    "bbold": {
+      "license": "BSD",
+      "texts": [
+        "bbold-LICENSE.txt"
+      ]
+    },
+    "bbold-type1": {
+      "license": "other-free",
+      "texts": [
+        "bbold-type1-README.txt"
+      ]
+    },
+    "dvips": {
+      "license": "8r.enc: part of the PSNFSS bundle (LPPL 1.3c), shipped with TeX Live's dvips",
+      "texts": [
+        "LPPL-1.3c.txt"
+      ]
+    }
+  },
+  "licenseTexts": {
+    "GPL-2.txt": "file:/usr/share/common-licenses/GPL-2",
+    "Apache-2.0.txt": "file:/usr/share/common-licenses/Apache-2.0",
+    "LPPL-1.3c.txt": "https://tug.ctan.org/macros/latex/base/lppl.txt",
+    "OFL-1.1.txt": "https://tug.ctan.org/fonts/inconsolata/doc/OFL.txt",
+    "GUST-FONT-LICENSE.txt": "https://tug.ctan.org/fonts/tex-gyre/doc/GUST-FONT-LICENSE.txt",
+    "inconsolata-README.txt": "https://tug.ctan.org/fonts/inconsolata/README",
+    "doublestroke-README.txt": "https://tug.ctan.org/fonts/doublestroke/README",
+    "bbold-type1-README.txt": "https://tug.ctan.org/fonts/bbold-type1/README",
+    "bbold-LICENSE.txt": "dtx-section:https://tug.ctan.org/fonts/bbold/bbold.dtx#Legal rubbish"
+  }
+}

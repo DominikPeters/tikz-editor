@@ -1,12 +1,14 @@
 import type {
   EditorPlatform,
   MenuCommandHandler,
+  PlatformTexFontFiles,
   PlatformUpdateApi
 } from "@tikz-editor/app/platform/types";
 import type { DocumentFileRef, FileRevision } from "@tikz-editor/app/store/types";
 import { revisionForText, revisionsMatch, type LinkedTextReadResult, type LinkedTextWriteResult } from "@tikz-editor/app/linked-file-sync";
 import { resolvePlatformStorage, type StorageLike } from "@tikz-editor/app/platform/storage";
 import { createBrowserPresentationApi } from "@tikz-editor/app/presentation";
+import { createWebTexFontFiles } from "./tex-font-files";
 
 type ClipboardLike = {
   readText?: () => Promise<string>;
@@ -54,6 +56,8 @@ export type BrowserPlatformEnvironment = {
   fsApi?: FsApiLike;
   fsHandleStore?: FsHandleStore;
   updates?: PlatformUpdateApi;
+  /** The TeX font files the site serves under `texmf/` by default; null for none. */
+  texFontFiles?: PlatformTexFontFiles | null;
 };
 
 declare global {
@@ -579,9 +583,14 @@ export function createBrowserPlatformAdapter(env: BrowserPlatformEnvironment = {
     }
   }
 
+  // The web build serves apps/web/texmf at texmf/ next to the app (vite.config.ts).
+  const texFontFiles = mergedEnv.texFontFiles === undefined
+    ? createWebTexFontFiles({ baseUrl: `${import.meta.env.BASE_URL}texmf/` })
+    : mergedEnv.texFontFiles;
   return {
     id: mergedEnv.id ?? "web",
     presentation: createBrowserPresentationApi(),
+    ...(texFontFiles ? { texFontFiles } : {}),
     persistence: {
       load: (key) => storage.getItem(key) ?? null,
       save: (key, value) => {

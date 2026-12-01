@@ -1,0 +1,84 @@
+% The pdftex.map entries of the fonts in this directory, copied from the
+% pdftex.map of the TeX installation scripts/collect-web-tex-fonts.mjs ran with.
+bbold10 BBOLD10 <bbold10.pfb
+bbold12 BBOLD10 <bbold10.pfb
+bbold17 BBOLD10 <bbold10.pfb
+bbold5 BBOLD5 <bbold5.pfb
+bbold6 BBOLD5 <bbold5.pfb
+bbold7 BBOLD7 <bbold7.pfb
+bbold8 BBOLD7 <bbold7.pfb
+bbold9 BBOLD10 <bbold10.pfb
+dsrom10 dsrom10 <dsrom10.pfb
+dsrom12 dsrom12 <dsrom12.pfb
+dsrom8 dsrom8 <dsrom8.pfb
+dsss10 dsss10 <dsss10.pfb
+dsss12 dsss12 <dsss12.pfb
+dsss8 dsss8 <dsss8.pfb
+ot1-zi4b-0 Inconsolatazi4-Bold " zi4OT1TypewriterEncoding0 ReEncodeFont " <i4-ot1-0.enc <Inconsolata-zi4b.pfb
+ot1-zi4b-1 Inconsolatazi4-Bold " zi4OT1TypewriterEncoding1 ReEncodeFont " <i4-ot1-1.enc <Inconsolata-zi4b.pfb
+ot1-zi4b-4 Inconsolatazi4-Bold " zi4OT1TypewriterEncoding4 ReEncodeFont " <i4-ot1-4.enc <Inconsolata-zi4b.pfb
+ot1-zi4b-5 Inconsolatazi4-Bold " zi4OT1TypewriterEncoding5 ReEncodeFont " <i4-ot1-5.enc <Inconsolata-zi4b.pfb
+ot1-zi4r-0 Inconsolatazi4-Regular " zi4OT1TypewriterEncoding0 ReEncodeFont " <i4-ot1-0.enc <Inconsolata-zi4r.pfb
+ot1-zi4r-1 Inconsolatazi4-Regular " zi4OT1TypewriterEncoding1 ReEncodeFont " <i4-ot1-1.enc <Inconsolata-zi4r.pfb
+ot1-zi4r-4 Inconsolatazi4-Regular " zi4OT1TypewriterEncoding4 ReEncodeFont " <i4-ot1-4.enc <Inconsolata-zi4r.pfb
+ot1-zi4r-5 Inconsolatazi4-Regular " zi4OT1TypewriterEncoding5 ReEncodeFont " <i4-ot1-5.enc <Inconsolata-zi4r.pfb
+pcrb8r NimbusMonL-Bold " TeXBase1Encoding ReEncodeFont " <8r.enc <ucrb8a.pfb
+pcrbo8r NimbusMonL-BoldObli " TeXBase1Encoding ReEncodeFont " <8r.enc <ucrbo8a.pfb
+pcrr8r NimbusMonL-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <ucrr8a.pfb
+pcrro8r NimbusMonL-ReguObli " TeXBase1Encoding ReEncodeFont " <8r.enc <ucrro8a.pfb
+phvb8r NimbusSanL-Bold " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvb8a.pfb
+phvbo8r NimbusSanL-BoldItal " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvbo8a.pfb
+phvr8r NimbusSanL-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvr8a.pfb
+phvro8r NimbusSanL-ReguItal " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvro8a.pfb
+psyr StandardSymL <usyr.pfb
+ptmb8r NimbusRomNo9L-Medi " TeXBase1Encoding ReEncodeFont " <8r.enc <utmb8a.pfb
+ptmbi8r NimbusRomNo9L-MediItal " TeXBase1Encoding ReEncodeFont " <8r.enc <utmbi8a.pfb
+ptmbo8r NimbusRomNo9L-Medi " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <utmb8a.pfb
+ptmr8r NimbusRomNo9L-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
+ptmri8r NimbusRomNo9L-ReguItal " TeXBase1Encoding ReEncodeFont " <8r.enc <utmri8a.pfb
+ptmro8r NimbusRomNo9L-Regu " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
+pzdr Dingbats <uzdr.pfb
+rtxb rtxb <rtxb.pfb
+rtxbi rtxbi <rtxbi.pfb
+rtxbsc rtxbsc <rtxbsc.pfb
+rtxbsl rtxb " .167 SlantFont " <rtxb.pfb
+rtxbss rtxbss <rtxbss.pfb
+rtxbsssc rtxbsssc <rtxbsssc.pfb
+rtxbsssl rtxbss " .167 SlantFont " <rtxbss.pfb
+rtxi rtxi <rtxi.pfb
+rtxphvb NimbusSanL-Bold " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvb8a.pfb
+rtxphvbo NimbusSanL-Bold " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <uhvb8a.pfb
+rtxphvr NimbusSanL-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <uhvr8a.pfb
+rtxphvro NimbusSanL-Regu " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <uhvr8a.pfb
+rtxptmb NimbusRomNo9L-Medi " TeXBase1Encoding ReEncodeFont " <8r.enc <utmb8a.pfb
+rtxptmbi NimbusRomNo9L-MediItal " TeXBase1Encoding ReEncodeFont " <8r.enc <utmbi8a.pfb
+rtxptmbo NimbusRomNo9L-Medi " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <utmb8a.pfb
+rtxptmr NimbusRomNo9L-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
+rtxptmri NimbusRomNo9L-ReguItal " TeXBase1Encoding ReEncodeFont " <8r.enc <utmri8a.pfb
+rtxptmro NimbusRomNo9L-Regu " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
+rtxr rtxr <rtxr.pfb
+rtxsc rtxsc <rtxsc.pfb
+rtxsl rtxr " .167 SlantFont " <rtxr.pfb
+rtxss rtxss <rtxss.pfb
+rtxsssc rtxsssc <rtxsssc.pfb
+rtxsssl rtxss " .167 SlantFont " <rtxss.pfb
+t1-zi4b-0 Inconsolatazi4-Bold " zi4T1Encoding0 ReEncodeFont " <i4-t1-0.enc <Inconsolata-zi4b.pfb
+t1-zi4b-1 Inconsolatazi4-Bold " zi4T1Encoding1 ReEncodeFont " <i4-t1-1.enc <Inconsolata-zi4b.pfb
+t1-zi4b-4 Inconsolatazi4-Bold " zi4T1Encoding4 ReEncodeFont " <i4-t1-4.enc <Inconsolata-zi4b.pfb
+t1-zi4b-5 Inconsolatazi4-Bold " zi4T1Encoding5 ReEncodeFont " <i4-t1-5.enc <Inconsolata-zi4b.pfb
+t1-zi4r-0 Inconsolatazi4-Regular " zi4T1Encoding0 ReEncodeFont " <i4-t1-0.enc <Inconsolata-zi4r.pfb
+t1-zi4r-1 Inconsolatazi4-Regular " zi4T1Encoding1 ReEncodeFont " <i4-t1-1.enc <Inconsolata-zi4r.pfb
+t1-zi4r-4 Inconsolatazi4-Regular " zi4T1Encoding4 ReEncodeFont " <i4-t1-4.enc <Inconsolata-zi4r.pfb
+t1-zi4r-5 Inconsolatazi4-Regular " zi4T1Encoding5 ReEncodeFont " <i4-t1-5.enc <Inconsolata-zi4r.pfb
+t1xbtt t1xbtt <t1xbtt.pfb
+t1xbttsc t1xbttsc <t1xbttsc.pfb
+t1xbttsl t1xbtt " .167 SlantFont " <t1xbtt.pfb
+t1xtt t1xtt <t1xtt.pfb
+t1xttsc t1xttsc <t1xttsc.pfb
+t1xttsl t1xtt " .167 SlantFont " <t1xtt.pfb
+txbtt txbtt <txbtt.pfb
+txbttsc txbttsc <txbttsc.pfb
+txbttsl txbtt " .167 SlantFont " <txbtt.pfb
+txtt txtt <txtt.pfb
+txttsc txttsc <txttsc.pfb
+txttsl txtt " .167 SlantFont " <txtt.pfb

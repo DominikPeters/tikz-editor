@@ -76,6 +76,11 @@ export function texFileFontsAvailable(): boolean {
   return texFontFileSource() !== null;
 }
 
+/** Where the current source reads files from, as "not found in …" names it. */
+export function texFileFontSourceLabel(): string {
+  return texFontFileSource()?.label ?? "the TeX installation";
+}
+
 /** The font's metrics, once it has loaded from the current source. */
 export function texFileFont(id: string): GeneratedTexFont | undefined {
   return fonts.get(id)?.font;

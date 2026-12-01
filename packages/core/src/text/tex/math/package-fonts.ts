@@ -1,6 +1,6 @@
 import { texLength, type TexLength } from "../coordinates.js";
 import { isBbmTexFontId } from "../fonts/bbm-fonts.js";
-import { texFileFontId } from "../fonts/tex-file-fonts.js";
+import { texFileFontId, texFileFontSourceLabel } from "../fonts/tex-file-fonts.js";
 import type { ResolvedTexFont, TexMetricProvider } from "../fonts/types.js";
 import type { TexMathAlphabetCommand } from "./ir.js";
 import type { TexMathFontProfile } from "./font-profile.js";
@@ -116,7 +116,7 @@ export function texMathFontPackageWarnings(
     }
     const failures = new Set(PACKAGE_FONTS[use.name].map(name => failure(`tex:${name}`)).filter((text): text is string => text !== undefined));
     for (const text of failures) {
-      warnings.push({ use, kind: "missing", message: `Package '${use.name}': ${text} in the TeX installation. Its symbols are drawn in a substitute font.` });
+      warnings.push({ use, kind: "missing", message: `Package '${use.name}': ${text} in ${texFileFontSourceLabel()}. Its symbols are drawn in a substitute font.` });
     }
   }
   return warnings;

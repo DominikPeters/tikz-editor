@@ -2,13 +2,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { harfbuzzWasm } from "../harfbuzz-wasm-plugin";
 import { texFontChunks } from "../tex-font-chunks";
+import { texFontFiles } from "./tex-font-files-plugin";
 import path from "path";
 
 const profilingBuild = process.env.TIKZ_PROFILE_BUILD === "1";
 
 export default defineConfig(({ command }) => ({
   base: command === "build" ? "/editor/web/" : "/",
-  plugins: [react(), harfbuzzWasm()],
+  // TeX font files for font packages (times, helvet, …), served at texmf/
+  // by the web build only: the desktop reads its TeX installation's.
+  plugins: [react(), harfbuzzWasm(), texFontFiles(path.resolve(__dirname, "texmf"))],
   publicDir: path.resolve(__dirname, "../../packages/app/public"),
   define: {
     "import.meta.env.TIKZ_EDITOR_VERSION": JSON.stringify(process.env.npm_package_version ?? "0.1.0")

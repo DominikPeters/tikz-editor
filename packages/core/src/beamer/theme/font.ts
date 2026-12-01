@@ -19,7 +19,7 @@ import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/compute
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
 import { texFileFontFaceFont, texFileFontFilesMissingMessage, texFileFontMainFaces, texFileFontPackageOfRole, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
+import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { scanBeamerFontPackages, scanBeamerMathFontPackages } from "./fontenc.js";
@@ -89,7 +89,7 @@ export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, 
     const use = texFileFontPackageOfRole(packages.uses, family);
     if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
     reported.add(`${use.span.from}:${failure}`);
-    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure) });
+    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure, texFileFontSourceLabel()) });
   }
   return diagnostics;
 }

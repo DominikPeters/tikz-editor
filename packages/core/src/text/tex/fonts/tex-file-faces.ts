@@ -207,6 +207,6 @@ export function texFileFontUnavailableMessage(name: string): string {
 }
 
 /** How a preview reports a font package's face the TeX installation lacks (`failure` as "ptmr8t.tfm not found"). */
-export function texFileFontFilesMissingMessage(name: string, failure: string): string {
-  return `Package '${name}': ${failure} in the TeX installation. Latin Modern is used instead.`;
+export function texFileFontFilesMissingMessage(name: string, failure: string, source = "the TeX installation"): string {
+  return `Package '${name}': ${failure} in ${source}. Latin Modern is used instead.`;
 }

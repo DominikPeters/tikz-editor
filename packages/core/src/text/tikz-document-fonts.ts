@@ -27,7 +27,7 @@ import {
   type TexFileFontRole,
   type TexFileFontShape,
 } from "./tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, type TexFileFontId } from "./tex/fonts/tex-file-fonts.js";
+import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "./tex/fonts/tex-file-fonts.js";
 import { luaLatexDefaultTextFontProfile, type TexTextFontProfile } from "./tex/fonts/text-profile.js";
 import type { ResolvedTexFont } from "./tex/fonts/types.js";
 import type { SimpleTexFontState } from "./tex/ir.js";
@@ -238,7 +238,7 @@ export function tikzDocumentFontDiagnostics(source: string, figureSpan: Span): D
       const use = texFileFontPackageOfRole(packages.uses, role);
       if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
       reported.add(`${use.span.from}:${failure}`);
-      diagnostics.push({ severity: "warning", code: "tex-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure) });
+      diagnostics.push({ severity: "warning", code: "tex-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure, texFileFontSourceLabel()) });
     }
   }
   if (fonts.mathFontPackageUses.length > 0) {

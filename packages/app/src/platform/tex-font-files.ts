@@ -52,6 +52,7 @@ export function createTexFontFileSource(files: PlatformTexFontFiles): TexFontFil
   };
 
   return {
+    ...(files.label !== undefined ? { label: files.label } : {}),
     read(file) {
       const bytes = request(file);
       const companion = /^(.+)\.tfm$/iu.exec(file);
