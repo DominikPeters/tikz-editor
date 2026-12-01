@@ -37,6 +37,13 @@ export interface GeneratedTexFont {
   readonly ligKerns: readonly GeneratedTexLigKern[];
   /** Legacy tables use OT1 quote aliases; Unicode pair programs address cmap codes directly. */
   readonly ligKernEncoding?: "unicode";
+  /**
+   * The TFM's boundary character (EC and LH fonts: slot 23, the compound
+   * word mark), as a code of `ligKerns`. At the end of a word TeX's main
+   * loop runs the last character's lig/kern program against it: an EC
+   * closing quote is followed by a kern before the space.
+   */
+  readonly boundaryChar?: number;
 }
 
 /** The six common TFM parameters are present in every generated font. */

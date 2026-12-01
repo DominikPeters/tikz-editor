@@ -279,6 +279,46 @@ export function beamerTikzTextFonts(role: BeamerThemeFont): { readonly mathFontP
 /** beamerbasefont.sty's OT1/cmss/m/n sizes. */
 const BEAMER_CMSS_SIZES: readonly number[] = [3, 4, 5, 6, 7, 8, 9, 10, 10.95, 12, 14.4, 17.28, 20.74, 24.88, 29.86, 35.83, 42.99, 51.59];
 
+/**
+ * Whether math letters are sansmathaccent's OT1/mathkerncmss/m/sl.
+ * beamerbasefont.sty loads sansmathaccent, which at \begin{document}
+ * redeclares the pureletters symbol font as that face when
+ * \mathfamilydefault is cmss: under pdfLaTeX, Beamer's sans math with the
+ * sans family left at cmss, whatever \encodingdefault is (T1, T2A, or OT1
+ * with a font package that keeps cmss). The face has cmssi's metrics, so
+ * its letters are not T1's ecsi. Latin Modern (lmodern) and LuaLaTeX's
+ * sans family is lmss, which keeps Beamer's own declaration.
+ */
+function beamerMathkernCmssLetters(role: BeamerThemeFont): boolean {
+  if (role.suppressMathReplacements || (role.mathFamily ?? role.family) !== "sans") return false;
+  return beamerPdfLatexCmFamily(role, "sf");
+}
+
+/**
+ * Whether the deck is set by pdfLaTeX with `family` (\sfdefault or
+ * \rmdefault) left at Computer Modern's cmss or cmr: T1 or T2A without
+ * lmodern, or OT1 with a font package that sets the other families.
+ */
+function beamerPdfLatexCmFamily(role: BeamerThemeFont, family: "rm" | "sf"): boolean {
+  if (typeof role.typeface === "object" || role.typeface === "fira") return false;
+  const pdfLatex = role.textEncoding ? !role.textEncoding.romanOnly : role.textPackages !== undefined;
+  return pdfLatex && role.textPackages?.families[family] === undefined;
+}
+
+/**
+ * beamerbasefont.sty's \beamer@font@check: when \mathfamilydefault is cmr
+ * (the serif font theme under pdfLaTeX, \rmdefault left at cmr), Beamer
+ * makes none of its math font replacements, as the professionalfonts theme.
+ */
+function beamerSuppressesMathReplacements(role: BeamerThemeFont): boolean {
+  return role.suppressMathReplacements === true || (role.mathFamily === "serif" && beamerPdfLatexCmFamily(role, "rm"));
+}
+
+/** ot1mathkerncmss.fd's sizes of the m/sl shape, loaded at the size asked for. */
+function mathkernCmssLetterFont(atPt: number): string {
+  return atPt < 8.5 ? "mathkerncmssi8" : atPt < 9.5 ? "mathkerncmssi9" : atPt < 11.5 ? "mathkerncmssi10" : atPt < 15.7 ? "mathkerncmssi12" : "mathkerncmssi17";
+}
+
 export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
@@ -290,13 +330,15 @@ export function createBeamerTexMathFontProfile(
     if (cached) return cached;
   }
   role = { ...role };
+  if (beamerSuppressesMathReplacements(role)) role.suppressMathReplacements = true;
   const type1cm = role.computerModernSizes === "type1cm";
   const base = type1cm ? luaLatexAmsType1cmMathFontProfile : luaLatexAmsMathFontProfile;
   const textFontProfile = createBeamerTexTextFontProfile(role);
   const mathLettersProfile = role.mathFamily ? createBeamerTexTextFontProfile({ ...role, family: role.mathFamily }) : textFontProfile;
+  const mathkernLetters = beamerMathkernCmssLetters(role);
   const profile: TexMathFontProfile = {
     ...base,
-    id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}`,
+    id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}${mathkernLetters ? "-mathkerncmss" : ""}`,
     label: `${base.label} with Beamer font substitutions`,
     textFontProfile,
     ...(role.mathFontPackages ? { mathFontPackages: role.mathFontPackages } : {}),
@@ -313,6 +355,9 @@ export function createBeamerTexMathFontProfile(
       const baseAtPt = texLength(request.baseAtPt ?? 10);
       const atPt = base.resolveMathStyleAtPt(request.style, baseAtPt);
       if (/^[A-Za-z]$/.test(request.symbolText ?? "")) {
+        if (mathkernLetters) {
+          return computerModernTexMetricProvider.resolveFont({ fontId: mathkernCmssLetterFont(atPt), atPt });
+        }
         return mathLettersProfile.resolveTextFont(
           {
             ...textFontProfile.defaultFontState,

@@ -115,6 +115,20 @@ function applyLigKernProgram(
   return items;
 }
 
+/**
+ * The kern TeX's main loop appends after a word's last character `code`
+ * when the font has a boundary character (tex.web main loop, `cur_r:=bchar`):
+ * the word is followed by something other than a character of the font
+ * (a space, a group, math or another font). Ligatures with the boundary
+ * are not applied, as the shaper keeps only plain ligatures.
+ */
+export function texRightBoundaryKern(font: ResolvedTexFont, code: number): number {
+  const boundaryChar = font.data.boundaryChar;
+  if (boundaryChar === undefined) return 0;
+  const rule = ligKernRule(buildLigKernMap(font.data.ligKerns), code, boundaryChar, font.data.ligKernEncoding !== "unicode");
+  return rule?.kind === "kern" ? roundTexPt(tfmToPt(font, rule.width)) : 0;
+}
+
 function createGlyphBox(glyph: WorkGlyph, font: ResolvedTexFont): TexGlyphBox {
   const metric = getCharMetric(font, glyph.code);
   return {

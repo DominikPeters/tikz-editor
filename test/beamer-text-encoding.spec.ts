@@ -5,7 +5,8 @@ import { scanBeamerLanguageSetup } from "../packages/core/src/beamer/theme/fonte
 import { loadAllEncodedTexFonts } from "../packages/core/src/text/tex/fonts/encoded-fonts.js";
 import { loadAllTexGlyphOutlines, withTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import { loadTexLanguageHyphenation, texLanguageHyphenator } from "../packages/core/src/text/knuth-plass/languages/registry.js";
-import { computerModernTexMetricProvider } from "../packages/core/src/text/tex/index.js";
+import { computerModernTexMetricProvider, texLength } from "../packages/core/src/text/tex/index.js";
+import { texRightBoundaryKern } from "../packages/core/src/text/tex/shaping/shape.js";
 
 const deck = (preamble: string, body = "Привет") => String.raw`\documentclass{beamer}
 ${preamble}
@@ -88,6 +89,62 @@ describe("a T2A Beamer frame", () => {
       expect({ font: glyph?.fontName, char: String.fromCodePoint(glyph?.code ?? 0) }).toEqual({ font: expected.font, char: expected.char });
       expect(Math.abs((glyph?.x ?? 0) - expected.x)).toBeLessThan(5e-4);
       expect(Math.abs((glyph?.y ?? 0) - expected.y)).toBeLessThan(5e-4);
+    }
+  });
+});
+
+describe("a T1 Beamer frame with quotes and math", () => {
+  beforeAll(async () => {
+    await Promise.all([loadAllEncodedTexFonts(), loadAllTexGlyphOutlines()]);
+  });
+
+  it("kerns a closing quote against the EC fonts' boundary character", () => {
+    // ecss1095.tfm: (BOUNDARYCHAR O 27), and the quotes' programs end in (KRN O 27 R 0.082802).
+    const font = computerModernTexMetricProvider.resolveFont({ fontId: "ecss1095", atPt: texLength(10.95) });
+    expect(texRightBoundaryKern(font, 0x201d)).toBeCloseTo(0.082802 * 10.95, 4);
+    expect(texRightBoundaryKern(font, 0x201c)).toBeCloseTo(0.082802 * 10.95, 4);
+    expect(texRightBoundaryKern(font, "x".codePointAt(0) ?? 0)).toBe(0);
+  });
+
+  // latex + dvitype: font, and position in pt from the page's top left.
+  it.each([
+    // sansmathaccent sets Beamer's math letters in OT1/mathkerncmss/m/sl
+    // (cmssi's metrics), not in T1's ecsi, and TeX ends each word with the
+    // boundary kern (0.90667pt after the closing quote).
+    { theme: "", tex: [
+      ["ecss1095", "\u201d", 65.49948, 128.62851], ["ecss1095", "f", 73.65952, 128.62851],
+      ["mathkerncmssi10", "f", 93.7572, 128.62851], ["cmss10", "=", 117.09123, 128.62851],
+      ["mathkerncmssi10", "a", 128.64954, 128.62851], ["mathkerncmssi8", "n", 133.91164, 131.33553],
+      ["ecss0800", "2", 134.01901, 124.65485], ["cmss10", "^", 153.13548, 128.62851],
+      ["mathkerncmssi10", "y", 152.31715, 128.62851], ["mathkerncmssi10", "Q", 182.20154, 128.62851],
+      ["mathkerncmssi10", "b", 211.51772, 128.62851], ["ecss1095", ".", 237.15424, 128.62851],
+    ] },
+    // The serif theme makes \mathfamilydefault cmr, and Beamer then replaces no math fonts.
+    { theme: String.raw`\usefonttheme{serif}`, tex: [
+      ["cmmi10", "f", 96.20529, 128.68117], ["cmmi10", "x", 107.00325, 128.68117],
+      ["cmr10", "=", 120.56143, 128.68117], ["cmmi10", "a", 132.11974, 128.68117],
+      ["cmr8", "2", 137.90779, 124.7075], ["cmmi8", "n", 137.90779, 131.38818],
+      ["cmmi10", "y", 156.94853, 128.68117], ["cmmi10", "Q", 187.51176, 128.68117],
+      ["cmmi10", "b", 216.59686, 128.68117], ["ecrm1095", ".", 241.86304, 128.68117],
+    ] },
+  ] as const)("sets its text and math letters where pdfLaTeX does ($theme)", async ({ theme, tex }) => {
+    const source = String.raw`\documentclass{beamer}
+\usepackage[T1]{fontenc}${theme}
+\begin{document}
+\begin{frame}{Title}
+  ${"``"}Quoted'' fox, $f(x)=a_n^2+\hat{y}$ and $Q\alpha+b$ end.
+\end{frame}
+\end{document}`;
+    const prepared = prepareBeamerDocument(source);
+    const render = await withTexGlyphOutlines(() => prepared.renderFrame({ frameIndex: 0 }));
+    expect(render.diagnostics).toEqual([]);
+    const glyphs = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs);
+    expect(glyphs).toHaveLength(39);
+    for (const [font, char, x, y] of tex) {
+      const glyph = glyphs.find(candidate => candidate.fontName === font && String.fromCodePoint(candidate.code) === char);
+      expect(glyph, `${char} in ${font}`).toBeDefined();
+      expect(Math.abs((glyph?.x ?? 0) - x)).toBeLessThan(1e-3);
+      expect(Math.abs((glyph?.y ?? 0) - y)).toBeLessThan(1e-3);
     }
   });
 });

@@ -8,6 +8,7 @@ import {
 import { parseEncodedTexFontFamily, unpackEncodedTexFont, type EncodedTexFontFamily } from "./encoded-data.js";
 import { parseGeneratedTexGlyphOutlines } from "./generated-data.js";
 import { registerTexFontDataProvider, trackTexFontDataLoad, type TexGlyphOutlineSource } from "./glyph-outlines.js";
+import { texEncodingSlotCodes } from "./tex-files/encodings.js";
 import type { GeneratedTexFont, TexGlyphOutlines } from "./types.js";
 
 export type { EncodedTexFontEncoding };
@@ -20,6 +21,10 @@ export type { EncodedTexFontEncoding };
  * `withTexGlyphOutlines` renders again once the face has loaded.
  */
 const families = new Map<string, EncodedTexFontFamily>();
+/** Each family's boundary character: the code of its encoding's slot 23, the compound word mark. */
+const boundaryChars = new Map<string, number>();
+/** Every EC and LH TFM declares slot 23 as its BOUNDARYCHAR. */
+const ENCODED_TEX_FONT_BOUNDARY_SLOT = 23;
 const fonts = new Map<string, GeneratedTexFont>();
 /** Families a render asked for before they had loaded: it used a stand-in. */
 const missed = new Set<string>();
@@ -39,7 +44,7 @@ export function encodedTexFont(id: string): GeneratedTexFont | undefined {
   const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
   const family = face ? families.get(face[1]) : undefined;
   if (!family) return undefined;
-  const font = unpackEncodedTexFont(family, id);
+  const font = unpackEncodedTexFont(family, id, face && boundaryChars.get(face[1]));
   if (!font) return undefined;
   fonts.set(id, font);
   return font;
@@ -49,7 +54,12 @@ function loadFamily(module: string): Promise<void> {
   if (families.has(module)) return Promise.resolve();
   const loader = Object.hasOwn(ENCODED_TEX_FONT_FAMILY_LOADERS, module) ? ENCODED_TEX_FONT_FAMILY_LOADERS[module] : undefined;
   if (!loader) return Promise.resolve();
-  return trackTexFontDataLoad(`encoded:${module}`, loader().then(loaded => { families.set(module, parseEncodedTexFontFamily(loaded.default)); }), () => missed.has(module));
+  const encoding = Object.values(ENCODED_TEX_FONT_FACES).find(face => face[1] === module)?.[0];
+  const boundary = encoding ? texEncodingSlotCodes(encoding).then(codes => codes(ENCODED_TEX_FONT_BOUNDARY_SLOT)[0]) : null;
+  return trackTexFontDataLoad(`encoded:${module}`, Promise.all([loader(), boundary]).then(([loaded, boundaryChar]) => {
+    if (typeof boundaryChar === "number") boundaryChars.set(module, boundaryChar);
+    families.set(module, parseEncodedTexFontFamily(loaded.default));
+  }), () => missed.has(module));
 }
 
 /**
