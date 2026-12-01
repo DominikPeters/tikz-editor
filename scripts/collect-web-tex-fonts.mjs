@@ -48,8 +48,12 @@ function generatedFaces(path) {
   const json = (block) => JSON.parse(block.replace(/,(\s*[}\]])/gu, "$1"));
   const packages = json(packagesBlock);
   const shapes = json(shapesBlock);
+  // The TS1 faces of the packages' families (\textquotesingle and kin), as "TS1/family" entries.
+  const companionBlock = /TEX_FILE_FONT_COMPANION:[^=]*=\s*(\{[\s\S]*?\n\});/u.exec(text)?.[1];
+  const companion = companionBlock ? json(companionBlock) : {};
+  const entries = [...Object.entries(shapes), ...Object.entries(companion).map(([family, { faces }]) => [`TS1/${family}`, [...new Set(faces)].map((face) => [0, face])])];
   const byPackage = new Map();
-  for (const [key, value] of Object.entries(shapes)) {
+  for (const [key, value] of entries) {
     const family = key.split("/")[1];
     const tfms = typeof value === "string" ? [value] : value.map(([, face]) => face);
     const users = Object.entries(packages).filter(([, setup]) => [setup.rm, setup.sf, setup.tt].includes(family)).map(([name]) => name);

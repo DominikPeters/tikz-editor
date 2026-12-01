@@ -73,6 +73,34 @@ export const TEX_FILE_FONT_BARE: Readonly<Record<string, string | readonly (read
   "T1/ntxtlf/bx/sc": "ntx-Bold-tlf-scl-t1",
 };
 
+/**
+ * TS1 (textcomp) faces, where \textquotesingle and \textasciigrave are set:
+ * each family's by series and shape (m/n, m/it, m/sl, m/sc, b/n, b/it, b/sl, b/sc), scaled
+ * as its text faces, and the symbols its encoding subset lacks, which LaTeX
+ * sets in the substitute family (\rmsubstdefault for \rmdefault's, and so on).
+ */
+export const TEX_FILE_FONT_COMPANION: Readonly<Record<string, { readonly faces: readonly string[]; readonly lacks?: readonly string[] }>> = {
+  "ptm": {"faces":["ptmr8c","ptmri8c","ptmro8c","ptmr8c","ptmb8c","ptmbi8c","ptmbo8c","ptmb8c"],"lacks":["asciigrave"]},
+  "phv": {"faces":["phvr8c","phvro8c","phvro8c","phvr8c","phvb8c","phvbo8c","phvbo8c","phvb8c"],"lacks":["asciigrave"]},
+  "pcr": {"faces":["pcrr8c","pcrro8c","pcrro8c","pcrr8c","pcrb8c","pcrbo8c","pcrbo8c","pcrb8c"],"lacks":["asciigrave"]},
+  "ntxtlf": {"faces":["ts1-qtmr","ts1-qtmri","ts1-qtmri","ts1-qtmr","ts1-qtmb","ts1-qtmbi","ts1-qtmbi","ts1-qtmb"],"lacks":["asciigrave"]},
+  "qhv": {"faces":["ts1-qhvr","ts1-qhvri","ts1-qhvri","ts1-qhvr","ts1-qhvb","ts1-qhvbi","ts1-qhvbi","ts1-qhvb"]},
+  "ntxtt": {"faces":["tcxtt","tcxsl","tcxsl","tcxtt","tcxbtt","tcxbttsl","tcxbttsl","tcxbtt"],"lacks":["asciigrave"]},
+  "txr": {"faces":["tcxr","tcxi","tcxsl","tcxr","tcxb","tcxbi","tcxbsl","tcxb"]},
+  "txss": {"faces":["tcxss","tcxsssl","tcxsssl","tcxss","tcxbss","tcxbsssl","tcxbsssl","tcxbss"]},
+  "txtt": {"faces":["tcxtt","tcxsl","tcxsl","tcxtt","tcxbtt","tcxbttsl","tcxbttsl","tcxbtt"]},
+  "zi4": {"faces":["ts1-zi4r","ts1-zi4r","ts1-zi4r","ts1-zi4r","ts1-zi4b","ts1-zi4b","ts1-zi4b","ts1-zi4b"],"lacks":["asciigrave"]},
+};
+
+/** Computer Modern's TS1 faces: the first four letters of the tc* face by family/series/shape. */
+export const TEX_FILE_FONT_COMPANION_CM: Readonly<Record<string, string>> = {"cmr/m/n":"tcrm","cmr/m/it":"tcti","cmr/m/sl":"tcsl","cmr/m/sc":"tcrm","cmr/b/n":"tcrb","cmr/b/it":"tcrb","cmr/b/sl":"tcrb","cmr/b/sc":"tcrb","cmss/m/n":"tcss","cmss/m/it":"tcsi","cmss/m/sl":"tcsi","cmss/m/sc":"tcss","cmss/b/n":"tcss","cmss/b/it":"tcss","cmss/b/sl":"tcss","cmss/b/sc":"tcss","cmtt/m/n":"tctt","cmtt/m/it":"tcit","cmtt/m/sl":"tcst","cmtt/m/sc":"tctt","cmtt/b/n":"tctt","cmtt/b/it":"tctt","cmtt/b/sl":"tctt","cmtt/b/sc":"tctt"};
+
+/** The design size (the tc* face's last four characters) of Computer Modern's TS1 faces, by family: [size, suffix] pairs. */
+export const TEX_FILE_FONT_COMPANION_CM_SIZES: Readonly<Record<string, readonly (readonly [number, string])[]>> = {"cmr":[[5,"0500"],[6,"0600"],[7,"0700"],[8,"0800"],[9,"0900"],[10,"1000"],[10.95,"1095"],[12,"1200"],[14.4,"1440"],[17.28,"1728"],[20.74,"2074"],[24.88,"2488"],[29.86,"2986"],[35.83,"3583"]],"cmss":[[5,"0500"],[6,"0600"],[7,"0700"],[8,"0800"],[9,"0900"],[10,"1000"],[10.95,"1095"],[12,"1200"],[14.4,"1440"],[17.28,"1728"],[20.74,"2074"],[24.88,"2488"],[29.86,"2986"],[35.83,"3583"]],"cmtt":[[5,"0800"],[6,"0800"],[7,"0800"],[8,"0800"],[9,"0900"],[10,"1000"],[10.95,"1095"],[12,"1200"],[14.4,"1440"],[17.28,"1728"],[20.74,"2074"],[24.88,"2488"],[29.86,"2986"],[35.83,"3583"]]};
+
+/** The families LaTeX sets a TS1 symbol in when the current family lacks it, by the role that family has (other: none). */
+export const TEX_FILE_FONT_COMPANION_SUBSTITUTES: Readonly<Record<string, string>> = {"rm":"cmr","sf":"cmss","tt":"cmtt","other":"cmr"};
+
 /** The face NFSS loads for `encoding/family/series/shape`: one TFM for every size, or [size, face] pairs. */
 export const TEX_FILE_FONT_SHAPES: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = {
   "OT1/ptm/m/n": "ptmr7t",

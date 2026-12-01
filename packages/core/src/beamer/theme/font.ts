@@ -18,7 +18,7 @@ import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
-import { texFileFontFaceFont, texFileFontMainFaces, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
+import { texFileFontCompanionFont, texFileFontFaceFont, texFileFontFamilyKind, texFileFontMainFaces, texFileFontStandInFace, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
 import { texPreambleFontFileWarnings } from "../../text/tex/fonts/preamble-fonts.js";
 import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
@@ -175,10 +175,31 @@ export function createBeamerTexTextFontProfile(
     const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
     return texFileFontFaceFont(setup, family, state.series === "bold" ? "b" : "m", shape, atPt);
   };
+  // \textquotesingle and \textasciigrave are in the family's TS1 face: a
+  // font package family's, or under T1 and T2A Computer Modern's tc* faces;
+  // in Latin Modern (OT1, lmodern) and fontspec faces the face's own
+  // straight quote and grave stand in.
+  const companionFace = (state: SimpleTexFontState, atPt: number) => {
+    const symbol = state.textCompanion;
+    if (!symbol || runtimeFace(state) || !texFileFontsAvailable()) return null;
+    if (role.typeface === "fira" && state.family === "sans") return null;
+    const familyRole: TexFileFontRole = state.family === "roman" ? "rm" : state.family === "typewriter" ? "tt" : "sf";
+    const setup = role.textPackages;
+    const named = setup?.families[familyRole];
+    const encoding = role.textEncoding;
+    let family: string | null = null;
+    if (named !== undefined && setup && texFileFontFamilyKind(setup, named) === "tex-file") family = named;
+    else if (encoding && !named?.startsWith("lm")) family = encoding.romanOnly || familyRole === "rm" ? "cmr" : familyRole === "tt" ? "cmtt" : "cmss";
+    if (family === null) return null;
+    const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
+    const standInRole: TexFileFontRole = family === "cmr" ? "rm" : family === "cmss" ? "sf" : family === "cmtt" ? "tt" : familyRole;
+    return texFileFontCompanionFont(setup ?? null, family, state.series === "bold", shape, atPt, symbol,
+      texFileFontStandInFace(standInRole, state.series === "bold", shape === "it" || shape === "sl", false));
+  };
   const resolveFont = (state: SimpleTexFontState, atPt: TexLength, metricProvider: TexMetricProvider | undefined): ResolvedTexFont => {
     const normalized = normalize(state);
     atPt = state.sizePt ?? atPt;
-    const fromPackage = packageFace(normalized, atPt);
+    const fromPackage = companionFace(normalized, Number(atPt)) ?? packageFace(normalized, atPt);
     if (fromPackage) return {
       ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: fromPackage.id, atPt: texLength(fromPackage.atPt) }),
       // A scaled face is still the font of the size asked for.
@@ -223,7 +244,7 @@ export function createBeamerTexTextFontProfile(
     label: `LuaLaTeX Beamer ${role.family}`,
     resolveTextFontId(state, atPt) {
       const normalized = normalize(state);
-      const fromPackage = packageFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
+      const fromPackage = companionFace(normalized, Number(state.sizePt ?? atPt ?? role.sizePt)) ?? packageFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (fromPackage) return fromPackage.id;
       const encoded = encodedFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (encoded) return encoded;

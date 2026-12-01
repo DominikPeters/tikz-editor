@@ -162,6 +162,8 @@ export interface SimpleTexFontState {
   readonly tabularRegisters?: TexTabularRegisters;
   /** `\boldmath` (`\mathversion{bold}`): math in the group uses the bold version. */
   readonly mathVersion?: "bold";
+  /** A TS1 symbol's font: the family's TS1 face, where the profile has one (SimpleTexTextNode.textCompanion). */
+  readonly textCompanion?: TexCompanionSymbol;
 }
 
 interface SimpleTexSourceRange {
@@ -179,7 +181,15 @@ export interface SimpleTexTextNode extends SimpleTexSourceRange {
    * these characters as typed.
    */
   readonly texLigatureSource?: string;
+  /**
+   * A TS1 (textcomp) symbol: \textquotesingle or \textasciigrave, which
+   * LaTeX sets in the current family's TS1 face (its slot 39 or 96).
+   */
+  readonly textCompanion?: TexCompanionSymbol;
 }
+
+/** The TS1 symbols the preview sets in TS1 faces: \textquotesingle (slot 39) and \textasciigrave (slot 96). */
+export type TexCompanionSymbol = "quotesingle" | "asciigrave";
 
 export interface SimpleTexSpaceNode extends SimpleTexSourceRange {
   readonly kind: "space";
@@ -2002,6 +2012,7 @@ function mergeAdjacentSimpleTexTextNodes(
     if (
       node.kind === "text" &&
       previous?.kind === "text" &&
+      node.textCompanion === undefined && previous.textCompanion === undefined &&
       previous.sourceEnd === node.sourceStart &&
       previous.text.length === previous.sourceEnd - previous.sourceStart &&
       node.text.length === node.sourceEnd - node.sourceStart
@@ -2443,14 +2454,14 @@ function scanSimpleTexProseControl(
     };
   }
 
-  for (const [name, replacement] of [
-    ["textbackslash", "\\"],
-    ["textasciicircum", "^"],
-    ["textasciitilde", "~"],
-    ["textquotesingle", "'"],
-    ["textasciigrave", "`"],
-    ["textellipsis", "\u2026"],
-    ["ldots", "\u2026"],
+  for (const [name, replacement, companion] of [
+    ["textbackslash", "\\", undefined],
+    ["textasciicircum", "^", undefined],
+    ["textasciitilde", "~", undefined],
+    ["textquotesingle", "'", "quotesingle"],
+    ["textasciigrave", "`", "asciigrave"],
+    ["textellipsis", "\u2026", undefined],
+    ["ldots", "\u2026", undefined],
   ] as const) {
     const commandEnd = scanSimpleTexControlWord(text, start, name);
     if (commandEnd !== null) {
@@ -2459,6 +2470,7 @@ function scanSimpleTexProseControl(
         node: {
           kind: "text",
           text: replacement,
+          ...(companion ? { textCompanion: companion } : {}),
           sourceStart,
           // TeX consumes one delimiter space after a control word. Attach
           // that invisible source to the replacement glyph for caret coverage.
@@ -6623,7 +6635,7 @@ export function simpleTexInlineNodesToTokens(
       text: node.text,
       sourceStart: node.sourceStart,
       sourceEnd: node.sourceEnd,
-      fontState: activeFontState,
+      fontState: node.textCompanion ? { ...activeFontState, textCompanion: node.textCompanion } : activeFontState,
       ...(node.texLigatureSource !== undefined ? { texLigatureSource: node.texLigatureSource } : {}),
     });
     if (node.breakAfterPenalty !== undefined) tokens.push({ kind: "penalty", text: "", sourceStart: node.sourceEnd, sourceEnd: node.sourceEnd, penalty: node.breakAfterPenalty, fontState: activeFontState });

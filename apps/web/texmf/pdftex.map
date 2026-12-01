@@ -62,6 +62,16 @@ ptmr8r NimbusRomNo9L-Regu " TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
 ptmri8r NimbusRomNo9L-ReguItal " TeXBase1Encoding ReEncodeFont " <8r.enc <utmri8a.pfb
 ptmro8r NimbusRomNo9L-Regu " .167 SlantFont TeXBase1Encoding ReEncodeFont " <8r.enc <utmr8a.pfb
 pzdr Dingbats <uzdr.pfb
+rtcxb rtcxb <rtcxb.pfb
+rtcxbi rtcxbi <rtcxbi.pfb
+rtcxbsl rtcxb " .167 SlantFont " <rtcxb.pfb
+rtcxbss rtcxbss <rtcxbss.pfb
+rtcxbsso rtcxbss " .167 SlantFont " <rtcxbss.pfb
+rtcxi rtcxi <rtcxi.pfb
+rtcxr rtcxr <rtcxr.pfb
+rtcxsl rtcxr " .167 SlantFont " <rtcxr.pfb
+rtcxss rtcxss <rtcxss.pfb
+rtcxsssl rtcxss " .167 SlantFont " <rtcxss.pfb
 rtxb rtxb <rtxb.pfb
 rtxbi rtxbi <rtxbi.pfb
 rtxbsc rtxbsc <rtxbsc.pfb
@@ -124,6 +134,11 @@ t1xbttsl t1xbtt " .167 SlantFont " <t1xbtt.pfb
 t1xtt t1xtt <t1xtt.pfb
 t1xttsc t1xttsc <t1xttsc.pfb
 t1xttsl t1xtt " .167 SlantFont " <t1xtt.pfb
+tcxbtt tcxbtt <tcxbtt.pfb
+tcxbttsl tcxbtt " .167 SlantFont " <tcxbtt.pfb
+tcxtt tcxtt <tcxtt.pfb
+ts1-zi4b Inconsolatazi4-Bold " zi4TS1Encoding ReEncodeFont " <i4-ts1.enc <Inconsolata-zi4b.pfb
+ts1-zi4r Inconsolatazi4-Regular " zi4TS1Encoding ReEncodeFont " <i4-ts1.enc <Inconsolata-zi4r.pfb
 txbtt txbtt <txbtt.pfb
 txbttsc txbttsc <txbttsc.pfb
 txbttsl txbtt " .167 SlantFont " <txbtt.pfb

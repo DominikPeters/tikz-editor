@@ -185,8 +185,8 @@ Probed with pdfLaTeX (`scripts/generate-tex-file-font-data.mjs`, TeX Live 2023):
 
 ## Implementation
 
-- `data/tex-file-faces.generated.ts` (2.8 KB gzipped, 1.7 KB minified and
-  gzipped, eager; 2.1 KB and 1.3 KB before package options and families
+- `data/tex-file-faces.generated.ts` (3.6 KB gzipped, 2.2 KB minified and
+  gzipped, eager; 2.8 KB and 1.7 KB before TS1 faces, 2.1 KB and 1.3 KB before package options and families
   named by hand, 1.3 KB with the first three packages): per package its
   families, familyDefault, typewriter families, scales, option data (below);
   the factor of a family's .fd file; the face of every
@@ -274,9 +274,47 @@ Probed the same way (the generator checks each rule below against pdfLaTeX):
   there `'` and `` ` `` stay the text font's (curly unless `varqu`). TikZ node
   text has no verbatim the preview sets; in a Beamer frame without
   `[fragile]` the body is read as an argument, so alltt keeps ligatures and
-  upquote does nothing, as the preview sets it. In a fragile frame TeX sets
-  alltt without ligatures, `'` in TS1's `ts1-zi4r` and `` ` `` in `tctt` (not
-  implemented: the preview has no TS1 fonts).
+  upquote does nothing, as the preview sets it. In a fragile frame (also
+  `containsverbatim`, `fragile=singleslide`) \@noligs sets each of
+  `` `<>,'- `` as `\kern\z@\char` (no ligature or kern with the character
+  before it): the preview puts a zero kern there. With upquote, `'` and
+  `` ` `` are \textquotesingle and \textasciigrave (TS1, below); OT1 with
+  \ttdefault cmtt uses cmtt's own slots 13 and 18 instead, which the
+  preview's Latin Modern Mono U+0027 and U+0060 stand for. listings sets the
+  same characters without ligatures in every frame (it needs a fragile one);
+  its upquote is its `upquote` key, which it sets at \begin{document} when
+  upquote is loaded then: inconsolata loaded after listings loads upquote
+  too late for it (alltt still gets it). Checked with latex + dvitype and the
+  PDF: T1 + inconsolata (`ts1-zi4r` slot 39, `tctt1095` slot 96, the
+  substitute below) and T1 + upquote (`tctt1095`), every glyph's font and
+  position within 2e-3pt.
+- Listings are spaced as listings spaces them: `\par\penalty-50\vspace{6pt}`
+  (\medskipamount) above and below, whatever comes before (a list, another
+  listing, alltt). The preview used to put them in a flushleft (a trivlist,
+  whose \addvspace merges with the space before), 7.2pt and 9pt off after a
+  listing or a list; the lines are now a ragged-right paragraph group.
+
+## TS1 symbols (textcomp)
+
+\textquotesingle and \textasciigrave (slots 39 and 96) are TS1 symbols:
+LaTeX sets them in the current family's TS1 face (`ts1-zi4r`, `ptmr8c`,
+`tcxtt`, Computer Modern's `tc*`), scaled as the family's text faces, or,
+for a symbol the family's encoding subset lacks (\textasciigrave in
+ptm, phv, pcr, ntxtlf, ntxtt and zi4), in the face of the family it
+substitutes: \rmsubstdefault (cmr) when the family is \rmdefault, cmss for
+\sfdefault, cmtt for \ttdefault, cmr otherwise, at the size asked for. The
+generator probes each family's TS1 face by series and shape (`m`, `b`: the
+\bfdefault of article and Beamer), the symbols it lacks, and Computer
+Modern's (the tc* face's first four letters by family, series and shape, its
+design size by family; T1's cmss and TS1's differ below 8pt): 0.5 KB more
+minified and gzipped (1.7 KB to 2.2 KB). The IR marks the two commands'
+text (`textCompanion`), its tokens carry it in their font state, and the
+TikZ document and Beamer profiles set it in that face, read from the TeX
+installation as a slot-keyed font: for package families, and under T1 and
+T2A for Computer Modern; in Latin Modern (OT1, lmodern) the face's own U+0027
+and U+0060 stay. The face's Latin Modern stand-in sets it while it loads, or
+when it cannot be read (the web app serves the packages' TS1 faces but not
+cm-super's, 170 KB a design size): silently, since the symbol is the same.
 
 ## TikZ text
 
@@ -342,8 +380,8 @@ size); with the default fonts em is the size and ex cmr10's x-height.
 Not implemented: newtxtext's theorem options, `trueslanted` and `scosf`,
 math fonts of mathptmx,
 txfonts and newtxmath (they need their math font tables: ztmcm*/txmi/txsy/
-txex and newtxmath's, and a math font profile choosing them), upquote's TS1
-quotes in a fragile frame's alltt, a \familydefault naming a family
+txex and newtxmath's, and a math font profile choosing them), other TS1
+symbols, a \familydefault naming a family
 literally, the space
 factor 1000 after an `\accent` (999 for an uppercase letter here), `\b`,
 `\d`, `\L`/`\l` and `\k` in OT1, and `\text` after a font change within
@@ -366,7 +404,7 @@ the files the readers need at `texmf/` under its base (`apps/web/texmf`,
 served by `apps/web/tex-font-files-plugin.ts` in dev and copied into `dist/`
 at build; not in `packages/app/public`, which the desktop shares).
 `scripts/collect-web-tex-fonts.mjs` collects them once with TeX Live from the
-TFM names in `scripts/web-tex-fonts.json` (every face of the generated table,
+TFM names in `scripts/web-tex-fonts.json` (every face of the generated table, TS1 faces included,
 plus lists per package): each TFM, its VF, the raw fonts the VF references,
 their pdftex.map entries' Type 1 and encoding files, a pdftex.map of just
 those entries, `manifest.json`, and the licence texts with a README mapping

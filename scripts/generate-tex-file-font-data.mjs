@@ -8,7 +8,8 @@
 // scaled family is loaded at; the same families named by hand (a
 // \renewcommand{\rmdefault}{ptm} without the package), and what the package
 // options the preview applies change (scale factors, face names, the
-// \fontdimen values the families' load code sets). Everything is asked of
+// \fontdimen values the families' load code sets), and the TS1 faces that
+// \textquotesingle and \textasciigrave are set in. Everything is asked of
 // pdfLaTeX, as generate-tex-encoded-font-data.mjs does, not read from .sty or
 // .fd files; how options combine (tex-file-faces.ts) is checked against it.
 //
@@ -206,6 +207,122 @@ const shapeFaces = (probes, series, shape) => {
 /** An object literal with an entry per line. */
 const compact = (object) => `{\n${Object.entries(object).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)},`).join("\n")}\n}`;
 const applyRules = (face, rules) => rules.reduce((name, [pattern, replacement]) => name.replace(new RegExp(pattern, "u"), replacement), face);
+
+/** The TS1 (textcomp) symbols the preview sets in a family's TS1 face, by name and command. */
+const COMPANION_SYMBOLS = { quotesingle: String.raw`\textquotesingle`, asciigrave: String.raw`\textasciigrave` };
+// \bfdefault is b in article and Beamer alike.
+const COMPANION_SHAPES = ["m/n", "m/it", "m/sl", "m/sc", "b/n", "b/it", "b/sl", "b/sc"];
+
+/**
+ * The font each TS1 symbol is set in from text in `family` (T1, each series
+ * and shape, at `sizes`): the family's TS1 face, or, for a symbol its
+ * encoding subset lacks, the face of the family LaTeX substitutes
+ * (\rmsubstdefault and kin). Read with \showbox (the NFSS font of each
+ * glyph), then \fontname of each of those fonts.
+ */
+function probeCompanion(usepackage, families, sizes) {
+  const probes = [];
+  for (const family of families) for (const key of COMPANION_SHAPES) for (const size of sizes) probes.push({ family, key, size });
+  const symbols = Object.values(COMPANION_SYMBOLS).join("");
+  const log = pdflatex("article", `\\usepackage[T1]{fontenc}\n${usepackage}\n\\showboxdepth=5 \\showboxbreadth=100`, probes.map(({ family, key, size }, index) => {
+    const [series, shape] = key.split("/");
+    return String.raw`\setbox0\hbox{\fontsize{${size}}{${size}}\usefont{T1}{${family}}{${series}}{${shape}}${symbols}}\message{CPROBE${index}=}\showbox0`;
+  }).join("\n"));
+  const ids = new Set();
+  const glyphs = probes.map((_, index) => {
+    const part = log.split(`CPROBE${index}=`)[1]?.split("CPROBE")[0] ?? "";
+    const found = [...part.matchAll(/\.\\(TS1\/[^ ]+) /gu)].map((match) => match[1]);
+    if (found.length !== Object.keys(COMPANION_SYMBOLS).length) throw new Error(`TS1 probe ${index}: ${found.join(", ")}`);
+    found.forEach((id) => ids.add(id));
+    return found;
+  });
+  const list = [...ids];
+  const names = pdflatex("article", usepackage, list.map((id, index) => {
+    const [encoding, family, series, shape, size] = id.split("/");
+    return String.raw`{\fontsize{${size}}{${size}}\usefont{${encoding}}{${family}}{${series}}{${shape}}\message{CID${index}=\fontname\font;}}`;
+  }).join("\n"));
+  const face = Object.fromEntries(list.map((id, index) => {
+    const match = new RegExp(`CID${index}=([A-Za-z0-9-]+)(?: at ([0-9.]+)pt)?;`, "u").exec(names);
+    if (!match) throw new Error(`No face for ${id}`);
+    return [id, { tfm: match[1], at: match[2] === undefined ? null : Number(match[2]), family: id.split("/")[1] }];
+  }));
+  return probes.map((probe, index) => ({ ...probe, fonts: glyphs[index].map((id) => face[id]) }));
+}
+
+/**
+ * The TS1 faces: each family's (one per series and shape, scaled as its
+ * text faces), the symbols its subset lacks (set in the substitute family),
+ * and Computer Modern's (the EC companions, tc*: their names' first four
+ * letters by family, series and shape, and their design sizes).
+ */
+function companionFaces(packages, familyPackage, derived, scales) {
+  const companion = {};
+  const symbolNames = Object.keys(COMPANION_SYMBOLS);
+  const byPackage = {};
+  for (const [family, name] of Object.entries(familyPackage)) (byPackage[name] ??= []).push(family);
+  byPackage.newtxtext.push(...Object.keys(derived));
+  for (const [name, families] of Object.entries(byPackage)) {
+    const probes = probeCompanion(PACKAGES[name], families, [10, 14.4]);
+    for (const family of families) {
+      const own = probes.filter((probe) => probe.family === family);
+      const faces = COMPANION_SHAPES.map((key) => {
+        const found = own.filter((probe) => probe.key === key);
+        const tfms = new Set(found.map((probe) => probe.fonts[0].tfm));
+        if (tfms.size !== 1) throw new Error(`${family}/${key}: \\textquotesingle is not in one TS1 face`);
+        const scale = scales[family] ?? packages[name].scales?.[family];
+        for (const probe of found) {
+          const expected = scale ? printScaled(texScaledSizeSp(probe.size, scale)) : probe.size;
+          if ((probe.fonts[0].at ?? probe.size) !== expected) throw new Error(`${family}/${key}: its TS1 face is at ${probe.fonts[0].at}pt, not ${expected}pt`);
+        }
+        return [...tfms][0];
+      });
+      // A symbol the subset lacks is in another face than \textquotesingle (which every family has).
+      const lacks = symbolNames.filter((_, symbol) => own.some((probe) => probe.fonts[symbol].tfm !== probe.fonts[0].tfm));
+      for (const symbol of lacks) {
+        if (own.some((probe) => probe.fonts[symbolNames.indexOf(symbol)].tfm === probe.fonts[0].tfm)) throw new Error(`${family}: ${symbol} is in its TS1 face for some shapes only`);
+      }
+      const entry = { faces, ...(lacks.length > 0 ? { lacks } : {}) };
+      // newtxtext's figure families share ntxtlf's TS1 faces (tex-file-faces.ts looks them up there).
+      if (derived[family]) {
+        if (JSON.stringify(entry) !== JSON.stringify(companion[derived[family].from])) throw new Error(`${family}: its TS1 faces are not ${derived[family].from}'s`);
+        continue;
+      }
+      companion[family] = entry;
+      console.log(`${family}: TS1 ${[...new Set(faces)].join(", ")}${lacks.length > 0 ? `, lacks ${lacks.join(", ")}` : ""}`);
+    }
+  }
+  // Computer Modern: a tc* face's first four letters by family, series and
+  // shape, its design size (the last four) by family and size.
+  const probes = probeCompanion("", ["cmr", "cmss", "cmtt"], SIZES);
+  const prefixes = {};
+  const designSizes = {};
+  for (const family of ["cmr", "cmss", "cmtt"]) {
+    const bySize = new Map();
+    for (const probe of probes.filter((each) => each.family === family)) {
+      const ts1 = probe.fonts[0];
+      if (probe.fonts.some((font) => font.tfm !== ts1.tfm)) throw new Error(`${family}/${probe.key}: its TS1 symbols are in two faces`);
+      if (ts1.at !== null && ts1.at !== probe.size) throw new Error(`${family}/${probe.key}: ${ts1.tfm} is at ${ts1.at}pt`);
+      const suffix = ts1.tfm.slice(4);
+      if ((bySize.get(probe.size) ?? suffix) !== suffix) throw new Error(`${family} ${probe.size}pt: TS1 design sizes differ between shapes`);
+      bySize.set(probe.size, suffix);
+      const key = `${family}/${probe.key}`;
+      if ((prefixes[key] ?? ts1.tfm.slice(0, 4)) !== ts1.tfm.slice(0, 4)) throw new Error(`${key}: TS1 faces differ between sizes`);
+      prefixes[key] = ts1.tfm.slice(0, 4);
+    }
+    designSizes[family] = [...bySize];
+  }
+  const substitutes = probeArticleSubstitutes();
+  console.log(`TS1 Computer Modern: ${JSON.stringify(prefixes)}; substitutes ${JSON.stringify(substitutes)}`);
+  return { companion, prefixes, designSizes, substitutes };
+}
+
+/** The families LaTeX sets a TS1 symbol a family lacks in: \rmsubstdefault for \rmdefault's, and so on. */
+function probeArticleSubstitutes() {
+  const log = pdflatex("article", "", String.raw`\message{SUBST rm=\rmsubstdefault;sf=\sfsubstdefault;tt=\ttsubstdefault;other=\textcompsubstdefault;=END}`);
+  const match = /SUBST (?<body>.*?);=END/u.exec(log);
+  if (!match?.groups) throw new Error("No substitute families");
+  return Object.fromEntries(match.groups.body.split(";").map((pair) => pair.split("=")));
+}
 
 function main() {
   const defaults = {};
@@ -465,6 +582,8 @@ function main() {
   }
   console.log("option defaults agree");
 
+  const ts1 = companionFaces(packages, familyPackage, derived, scales);
+
   writeFileSync(OUT, `${HEADER}// What pdfLaTeX's NFSS loads for the font packages times, helvet, newtxtext,
 // courier, mathptmx, txfonts and inconsolata (TeX Live 2023), probed with
 // \\fontname\\font, and for their families named by hand. Faces are read from
@@ -510,6 +629,23 @@ export const TEX_FILE_FONT_DERIVED: Readonly<Record<string, { readonly from: str
 
 /** The faces that differ when a family is named by hand, without the package that sets it (its .fd file's defaults). */
 export const TEX_FILE_FONT_BARE: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = ${compact(bare)};
+
+/**
+ * TS1 (textcomp) faces, where \\textquotesingle and \\textasciigrave are set:
+ * each family's by series and shape (${COMPANION_SHAPES.join(", ")}), scaled
+ * as its text faces, and the symbols its encoding subset lacks, which LaTeX
+ * sets in the substitute family (\\rmsubstdefault for \\rmdefault's, and so on).
+ */
+export const TEX_FILE_FONT_COMPANION: Readonly<Record<string, { readonly faces: readonly string[]; readonly lacks?: readonly string[] }>> = ${compact(ts1.companion)};
+
+/** Computer Modern's TS1 faces: the first four letters of the tc* face by family/series/shape. */
+export const TEX_FILE_FONT_COMPANION_CM: Readonly<Record<string, string>> = ${JSON.stringify(ts1.prefixes)};
+
+/** The design size (the tc* face's last four characters) of Computer Modern's TS1 faces, by family: [size, suffix] pairs. */
+export const TEX_FILE_FONT_COMPANION_CM_SIZES: Readonly<Record<string, readonly (readonly [number, string])[]>> = ${JSON.stringify(ts1.designSizes)};
+
+/** The families LaTeX sets a TS1 symbol in when the current family lacks it, by the role that family has (other: none). */
+export const TEX_FILE_FONT_COMPANION_SUBSTITUTES: Readonly<Record<string, string>> = ${JSON.stringify(ts1.substitutes)};
 
 /** The face NFSS loads for \`encoding/family/series/shape\`: one TFM for every size, or [size, face] pairs. */
 export const TEX_FILE_FONT_SHAPES: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = {
