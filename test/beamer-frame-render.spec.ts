@@ -134,7 +134,7 @@ describe("headless Beamer frame renderer", () => {
 
     expect(titlePage.bounds).toEqual(
       expect.objectContaining({
-        // The theme margin (1em = 10.95pt) in whole scaled points: 10.949997pt.
+        // infolines' 1em text margin in scaled points: 717619sp, 10.949997pt.
         x: expect.closeTo(6.934997, 6),
         // \vskip1em and \vskip0.5em in whole scaled points, as TeX has them.
         y: expect.closeTo(6.344442, 6),

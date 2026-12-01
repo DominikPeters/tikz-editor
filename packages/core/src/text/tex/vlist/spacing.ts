@@ -18,6 +18,7 @@ import type {
   TexListLayoutProfile,
 } from "../layout-options.js";
 import { layoutTexVListItems } from "./layout.js";
+import { isAttachedTexVBox } from "./attached-boxes.js";
 import { createMeasuredParagraphVListMeasurer } from "./paragraph-measurement.js";
 import { texVListPathKey } from "./paths.js";
 import { texVBoxRolePathForParagraph } from "./scope-roles.js";
@@ -914,6 +915,12 @@ function resolveDisplayMathVerticalGlueInItems(
       continue;
     }
     if (item.kind === "vbox") {
+      if (isAttachedTexVBox(item)) {
+        // In the last line of the paragraph before it (attached-boxes.ts):
+        // no interline glue, and what follows is spaced from that line.
+        items.push({ ...item, items: resolveDisplayMathVerticalGlueInItems(item.items, paragraphMeasurements, options, path).items });
+        continue;
+      }
       if (isMaterialTexVBoxItem(item)) {
         const nested = resolveDisplayMathVerticalGlueInItems(
           item.items,

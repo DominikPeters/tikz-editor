@@ -136,7 +136,8 @@ export function layoutTexVListItems(
         baseline: nested.baseline,
         children: nested.children,
       });
-      cursor = nested.cursor;
+      // A box set in the line before it (attached-boxes.ts) takes no room here.
+      if (!(item.material && item.role?.kind === "quote" && item.role.attached)) cursor = nested.cursor;
     }
   }
   return { positioned, cursor };

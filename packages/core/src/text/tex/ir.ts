@@ -134,6 +134,8 @@ export type SimpleTexScopePathRole =
       readonly variant?: "quotation" | "verse";
       /** It begins in vertical mode (after \par, a blank line or another environment), not after text. */
       readonly verticalStart?: true;
+      /** Text runs straight into it: the box is set in the line of that text's last word. */
+      readonly attached?: true;
     }
   | {
       readonly kind: "trivlist";
@@ -3268,6 +3270,16 @@ function quoteStartsInVerticalMode(before: string): boolean {
   return tail === "" || /(?:\\par|\\\\(?:\*?\s*\[[^\]]*\])?|\\item(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?|\\(?:begin|end)\s*\{[^{}]*\}(?:\s*\[[^\]]*\])?)$/u.test(tail);
 }
 
+/**
+ * Whether text runs straight into the quote (`One\begin{quote}`): no space
+ * between, so Beamer's quote box is set in the line of that text's last
+ * word, not on a line of its own.
+ */
+function quoteAttachesToText(before: string): boolean {
+  const trimmed = before.replace(/%[^\n]*\n[ \t]*/gu, "");
+  return trimmed !== "" && !/\s$/u.test(trimmed) && !/\\[A-Za-z@]+$/u.test(trimmed) && !quoteStartsInVerticalMode(before);
+}
+
 function isSimpleTexQuoteEnvironmentName(name: string): name is SimpleTexQuoteEnvironmentName {
   return name === "quote" || name === "quotation" || name === "verse";
 }
@@ -5602,7 +5614,8 @@ function buildSimpleTexParagraphBlocksFromNodes(
   const beginQuote = (
     name: SimpleTexQuoteEnvironmentName,
     sourceStart: number,
-    verticalStart: boolean
+    verticalStart: boolean,
+    attached: boolean
   ): Extract<SimpleTexScopePathRole, { readonly kind: "quote" }> => {
     currentQuoteDepth += 1;
     quoteNameStack.push(name);
@@ -5618,6 +5631,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
       sourceStart,
       ...(name !== "quote" ? { variant: name } : {}),
       ...(verticalStart ? { verticalStart: true } : {}),
+      ...(attached && !verticalStart ? { attached: true } : {}),
     };
   };
 
@@ -5852,7 +5866,8 @@ function buildSimpleTexParagraphBlocksFromNodes(
       if (node.boundary === "begin") {
         let scopeRole: ActiveSimpleTexEnvironment["scopeRole"];
         if (isSimpleTexQuoteEnvironmentName(node.name)) {
-          scopeRole = beginQuote(node.name, node.sourceStart, quoteStartsInVerticalMode(textSliceAtSourceOffsets(sourceOffset, node.sourceStart)));
+          const before = textSliceAtSourceOffsets(sourceOffset, node.sourceStart);
+          scopeRole = beginQuote(node.name, node.sourceStart, quoteStartsInVerticalMode(before), quoteAttachesToText(before));
         } else if (isSimpleTexTrivlistEnvironmentName(node.name)) {
           scopeRole = beginTrivlist(node.name);
         } else if (isSimpleTexListEnvironmentName(node.name)) {

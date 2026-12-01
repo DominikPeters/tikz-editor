@@ -80,6 +80,8 @@ export interface TexLayoutParagraphPlan {
   readonly dimensionContext?: TexDimensionContext;
   readonly overfullSingleLineFallback?: boolean;
   readonly lineLabel?: TexLayoutParagraphLineLabel;
+  /** A box at the end of the last line (TexParagraphItem.trailingBox), \textwidth wide. */
+  readonly trailingBox?: { readonly sourceStart: number; readonly width: TexLength };
 }
 
 export interface TexLayoutParagraphBreakContext {
@@ -324,6 +326,9 @@ export function prepareTexLayoutParagraphsFromVList(
           : {}),
         ...(paragraph.overfullSingleLineFallback === true
           ? { overfullSingleLineFallback: true }
+          : {}),
+        ...(entry.item.trailingBox && segmentIndex === segments.length - 1 && params.options.width !== undefined && Number.isFinite(params.options.width)
+          ? { trailingBox: { sourceStart: entry.item.trailingBox.sourceStart, width: params.options.width } }
           : {}),
         breakContext: {
           blockIndex,

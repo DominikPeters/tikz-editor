@@ -222,6 +222,12 @@ export interface TexParagraphItem {
   readonly sourceSpan: TexSourceSpan;
   readonly blockIndex: number;
   readonly paragraph: TexParagraphInput;
+  /**
+   * A box set at the end of the paragraph's last line (Beamer's quote box
+   * when text runs straight into the quote): the vbox after the paragraph
+   * whose quote role starts at `sourceStart`.
+   */
+  readonly trailingBox?: { readonly sourceStart: number };
 }
 
 export type TexHBoxRole = { readonly kind: "external-flow"; readonly pendingListBoundaries?: readonly SimpleTexListContext[]; readonly baselineSkipPt?: TexLength } | {
@@ -277,6 +283,8 @@ export type TexVBoxRole =
       readonly variant?: "quotation" | "verse";
       /** It begins in vertical mode (after \par, a blank line or another environment), not after text. */
       readonly verticalStart?: true;
+      /** Text runs straight into it: the box is set in the line of that text's last word. */
+      readonly attached?: true;
     }
   | {
       readonly kind: "trivlist";

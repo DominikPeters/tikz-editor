@@ -1,5 +1,5 @@
 import type { KnuthPlassLayoutMode } from "../../knuth-plass/index.js";
-import { texFontSizePt } from "../fonts/units.js";
+import { roundTexPt, texFontSizePt } from "../fonts/units.js";
 import type { ParagraphLayoutReport } from "../../knuth-plass/paragraph/report.js";
 import type {
   GreedyLine,
@@ -62,12 +62,24 @@ import {
 } from "./placements.js";
 import { texVListPathKey } from "./paths.js";
 import { texVListParagraphEntries } from "./traversal.js";
+import {
+  attachedTexBoxLineX,
+  collectAttachedTexBoxes,
+  findAttachedTexVBox,
+  placeAttachedTexBoxes,
+  shiftTexReportLines,
+  texLineBoxesWithAttachedBoxes,
+  texVListWithoutUnplacedAttachedBoxes,
+  type TexAttachedBoxPlacement,
+} from "./attached-boxes.js";
 
 export interface TexVListMeasuredParagraphLayoutOptions extends TexVListLayoutOptions {
   readonly lineHeight: TexLength;
   readonly firstLineIndex?: number;
   readonly firstLineAscent?: TexLength;
   readonly paragraphMeasurements: readonly TexVListParagraphBoxMeasurement[];
+  /** Boxes set at the end of a paragraph's last line, by quote source offset. */
+  readonly attachedBoxes?: ReadonlyMap<number, TexAttachedBoxPlacement>;
   /**
    * Measures the paragraphs again once the list's glue is set, so that their
    * horizontal-mode `\vspace` glue (TeX's `\vadjust`) stretches and shrinks
@@ -86,6 +98,7 @@ export interface TexVListHorizontalParagraphLayoutOptions extends TexVListLayout
   readonly firstLineIndex?: number;
   readonly firstLineAscent?: TexLength;
   readonly paragraphLayouts: readonly TexVListParagraphHorizontalLayout[];
+  readonly attachedBoxes?: ReadonlyMap<number, TexAttachedBoxPlacement>;
   readonly reports?: readonly (TexLayoutReport | ParagraphLayoutReport<"layout">)[];
   readonly errors?: readonly string[];
 }
@@ -216,16 +229,32 @@ export function layoutTexVListFromCombinedParagraphReport(
   });
   const lineHeight =
     options.baselineSkip ?? texLatexNormalParagraphLineHeight(options.font);
-  const horizontalLayout = createTexVListParagraphHorizontalLayoutsFromLineBoxes({
+  const baselineSkips = new Map(texVListParagraphEntries(document.items).flatMap(({ item }) =>
+    item.paragraph.baselineSkip != null ? [[item.blockIndex, item.paragraph.baselineSkip] as const] : []));
+  let horizontalLayout = createTexVListParagraphHorizontalLayoutsFromLineBoxes({
     report: builtReport.report,
     lineBoxes: builtReport.lineBoxes,
     paragraphLineAssignments,
     lineHeight,
-    baselineSkips: new Map(texVListParagraphEntries(document.items).flatMap(({ item }) =>
-      item.paragraph.baselineSkip != null ? [[item.blockIndex, item.paragraph.baselineSkip] as const] : [])),
+    baselineSkips,
   });
+  const attachedBoxes = texAttachedBoxPlacements(document, horizontalLayout, builtReport.report, paragraphLineAssignments, {
+    lineHeight, width: options.width,
+    ...(options.initialPreviousDepth !== undefined ? { initialPreviousDepth: options.initialPreviousDepth } : {}),
+    ...(options.displayMathProfile !== undefined ? { displayMathProfile: options.displayMathProfile } : {}),
+  });
+  if (attachedBoxes.size > 0) {
+    horizontalLayout = createTexVListParagraphHorizontalLayoutsFromLineBoxes({
+      report: texReportWithAttachedBoxes(builtReport.report, attachedBoxes),
+      lineBoxes: texLineBoxesWithAttachedBoxes(builtReport.lineBoxes, attachedBoxes),
+      paragraphLineAssignments,
+      lineHeight,
+      baselineSkips,
+    });
+  }
   const firstLineIndex = horizontalLayout.report.lines[0]?.lineIndex;
-  const layout = layoutTexVListFromHorizontalParagraphs(document, {
+  const layout = layoutTexVListFromHorizontalParagraphs(texVListWithoutUnplacedAttachedBoxes(document, attachedBoxes), {
+    ...(attachedBoxes.size > 0 ? { attachedBoxes } : {}),
     width: options.width,
     ...(options.height !== undefined ? { height: options.height } : {}),
     ...(options.verticalAlign !== undefined ? { verticalAlign: options.verticalAlign } : {}),
@@ -235,7 +264,7 @@ export function layoutTexVListFromCombinedParagraphReport(
     ...(options.displayMathProfile !== undefined ? { displayMathProfile: options.displayMathProfile } : {}),
     ...(firstLineIndex !== undefined ? { firstLineIndex } : {}),
     firstLineAscent: texLatexNormalFirstLineAscent(
-      builtReport.report,
+      horizontalLayout.report,
       options.font
     ),
     paragraphLayouts: horizontalLayout.paragraphLayouts,
@@ -246,6 +275,75 @@ export function layoutTexVListFromCombinedParagraphReport(
   return {
     report: horizontalLayout.report,
     layout,
+  };
+}
+
+/**
+ * Where each attached box goes (attached-boxes.ts): the last line of the
+ * paragraph before it, after the empty box its line breaking placed, and how
+ * high the box is, laid out from the paragraphs' first measurements.
+ */
+function texAttachedBoxPlacements(
+  document: TexVListDocument,
+  horizontalLayout: ReturnType<typeof createTexVListParagraphHorizontalLayoutsFromLineBoxes>,
+  report: ParagraphLayoutReport<"layout">,
+  assignments: readonly TexVListParagraphLineAssignment[],
+  options: {
+    readonly lineHeight: TexLength;
+    readonly width: TexLength;
+    readonly initialPreviousDepth?: TexLength;
+    readonly displayMathProfile?: TexVListMeasuredParagraphLayoutOptions["displayMathProfile"];
+  }
+): ReadonlyMap<number, TexAttachedBoxPlacement> {
+  const attached = collectAttachedTexBoxes(document.items);
+  const placements = new Map<number, TexAttachedBoxPlacement>();
+  if (attached.length === 0 || !Number.isFinite(options.width)) return placements;
+  const measurements = texVListParagraphMeasurementMap(horizontalLayout.paragraphLayouts.map(paragraph =>
+    texVListParagraphMeasurementFromHorizontalLayout(paragraph)));
+  const resolved = resolveDisplayMathVerticalGlueInVList(document, measurements, {
+    lineHeight: options.lineHeight,
+    ...(options.initialPreviousDepth !== undefined ? { initialPreviousDepth: options.initialPreviousDepth } : {}),
+    ...(options.displayMathProfile !== undefined ? { displayMathProfile: options.displayMathProfile } : {}),
+  });
+  const measurer = createMeasuredParagraphVListMeasurer(measurements);
+  for (const box of attached) {
+    const vbox = findAttachedTexVBox(resolved.items, box.sourceStart);
+    const lineIndex = assignments.find(assignment => assignment.blockIndex === box.hostBlockIndex)?.lineIndices.at(-1);
+    const line = report.lines.find(candidate => candidate.lineIndex === lineIndex);
+    if (!vbox || lineIndex === undefined || !line) continue;
+    const metrics = layoutTexVListItems([vbox], measurer, null, texVListY(0)).positioned[0]?.metrics;
+    if (!metrics) continue;
+    placements.set(box.sourceStart, {
+      hostBlockIndex: box.hostBlockIndex,
+      lineIndex,
+      dx: texLength(roundTexPt(attachedTexBoxLineX(line, box.sourceStart, options.width) - box.originX)),
+      totalHeight: texLength(metrics.height + metrics.depth),
+      lineIndices: assignments.filter(assignment => box.blockIndices.includes(assignment.blockIndex)).flatMap(assignment => assignment.lineIndices),
+    });
+  }
+  return placements;
+}
+
+/**
+ * The line holding an attached box rises to the box's height, as its line
+ * box does; the box's own lines move with it.
+ */
+function texReportWithAttachedBoxes(
+  report: ParagraphLayoutReport<"layout">,
+  placements: ReadonlyMap<number, TexAttachedBoxPlacement>
+): ParagraphLayoutReport<"layout"> {
+  const heights = new Map<number, number>();
+  const shifts = new Map<number, number>();
+  for (const placement of placements.values()) {
+    heights.set(placement.lineIndex, Math.max(heights.get(placement.lineIndex) ?? 0, placement.totalHeight));
+    for (const lineIndex of placement.lineIndices) shifts.set(lineIndex, (shifts.get(lineIndex) ?? 0) + placement.dx);
+  }
+  return {
+    ...report,
+    lines: shiftTexReportLines(report.lines, shifts).map(line => {
+      const height = heights.get(line.lineIndex);
+      return height === undefined || height <= line.ascent ? line : { ...line, ascent: texLength(height) };
+    }),
   };
 }
 
@@ -357,6 +455,10 @@ export function layoutTexVListFromMeasuredParagraphs(
     }
   );
 
+  const placedItems = options.attachedBoxes
+    ? placeAttachedTexBoxes(laidOut.positioned, options.attachedBoxes,
+      new Map([...paragraphMeasurements.values()].map(measurement => [measurement.blockIndex, measurement])))
+    : laidOut.positioned;
   const naturalLaidOutHeight = texLength(laidOut.cursor);
   const totalHeight = Number.isFinite(options.height) && options.height !== undefined
     ? texLength(Math.max(options.height, naturalLaidOutHeight))
@@ -366,7 +468,7 @@ export function layoutTexVListFromMeasuredParagraphs(
     totalHeight,
     options.verticalAlign
   );
-  const shiftedItems = offsetPositionedTexVListItems(laidOut.positioned, rootOffset);
+  const shiftedItems = offsetPositionedTexVListItems(placedItems, rootOffset);
   const linePlacements = texVListLinePlacements(
     shiftedItems,
     paragraphMeasurements,

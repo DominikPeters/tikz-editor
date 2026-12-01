@@ -9,7 +9,7 @@ import {
   type TexLayoutInlineItem,
 } from "../layout-inline-items.js";
 import type { TexLayoutParagraphPlan } from "./paragraph-plans.js";
-import type { TexLength } from "../coordinates.js";
+import { texHBoxX, texLength, type TexLength } from "../coordinates.js";
 import type { TexDimensionContext } from "../dimensions.js";
 
 export function texLayoutItemsForParagraphPlan(
@@ -76,6 +76,34 @@ export function texLayoutItemsForParagraphPlan(
         preserveAtLineEnd: true,
       });
     }
+  }
+  if (plan.trailingBox) {
+    // An empty box of the box's width, unbreakable from the text before it
+    // (and, unlike glue, kept at the paragraph's end); the line takes its
+    // height once the box is laid out (report.ts).
+    const sourceStart = plan.trailingBox.sourceStart;
+    contentItems.push({
+      kind: "math",
+      text: "",
+      content: "",
+      delimiter: "dollar",
+      sourceStart,
+      sourceEnd: sourceStart,
+      contentStart: sourceStart,
+      contentEnd: sourceStart,
+      box: {
+        source: "",
+        content: "",
+        sourceStart,
+        sourceEnd: sourceStart,
+        contentStart: sourceStart,
+        contentEnd: sourceStart,
+        width: plan.trailingBox.width,
+        height: texLength(0),
+        depth: texLength(0),
+        caretStops: [texHBoxX(0)],
+      },
+    });
   }
   return [...plan.inlinePrefixItems, ...contentItems];
 }

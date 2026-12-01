@@ -4507,7 +4507,9 @@ function paragraphLineExtent(paragraph: LaidParagraph): number {
 }
 
 function paragraphMaterialExtent(paragraph: LaidParagraph): number {
-  const last = paragraph.layout.vlistLayout.items.at(-1);
+  // A quote box set in the line before it (`Text\begin{quote}`) ends with that line.
+  const last = [...paragraph.layout.vlistLayout.items].reverse().find(item =>
+    !(item.item.kind === "vbox" && item.item.role?.kind === "quote" && item.item.role.attached));
   if (!last) return 0;
   // The root's synthetic strut baseline can exceed a short line's actual
   // bottom. Frame flow advances by the material, not that baseline floor.

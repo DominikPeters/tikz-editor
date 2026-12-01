@@ -55,11 +55,12 @@ export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTex
 }
 
 /** The preamble's text encoding (above), and what babel's main language changes in text layout. */
-export function scanBeamerLanguageSetup(document: BeamerDocumentModel): BeamerLanguageSetup {
+export function scanBeamerLanguageSetup(document: BeamerDocumentModel, before?: number): BeamerLanguageSetup {
   const preamble = document.preamble.span;
   const text = document.source.slice(preamble.from, preamble.to);
+  // `before`: what the packages loaded up to there select (a theme's lengths in em and ex).
   const setup = /fontenc|babel/u.test(text)
-    ? texPreambleLanguageSetup(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source))
+    ? texPreambleLanguageSetup(before === undefined ? beamerPreamblePackageLoads(document) : beamerPreamblePackageLoads(document).filter(load => load.span.from < before), () => beamerTexEngine(document.source))
     : { textEncoding: null, frenchSpacing: false, hyphenation: null };
   if (!/frenchspacing/u.test(text)) return setup;
   // \frenchspacing or \nonfrenchspacing in the preamble, outside a group or
