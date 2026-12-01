@@ -18,9 +18,8 @@ import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
-import { texFileFontFace, type TexFileFontRole, type TexFileFontSetup, type TexFileFontShape } from "../../text/tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontFailure, texFileFontId, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
-import { texFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
+import { texFileFontFaceFont, texFileFontFilesMissingMessage, texFileFontMainFaces, texFileFontPackageOfRole, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
+import { loadTexFileFonts, texFileFontFailure, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { scanBeamerFontPackages } from "./fontenc.js";
@@ -63,10 +62,7 @@ function beamerThemePackageFaces(fonts: Readonly<Record<string, BeamerThemeFont>
     const setup = role.textPackages;
     if (!setup) continue;
     const family: TexFileFontRole = role.family === "serif" ? "rm" : role.family === "monospace" ? "tt" : "sf";
-    for (const [series, shape] of [["m", "n"], ["b", "n"], ["m", "it"]] as const) {
-      const face = packageFontFace(setup, family, series, shape, role.sizePt);
-      if (face) faces.set(face.id, family);
-    }
+    for (const [id, face] of texFileFontMainFaces(setup, role.sizePt, [family])) faces.set(id, face);
   }
   return faces;
 }
@@ -89,37 +85,12 @@ export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, 
   const diagnostics: Diagnostic[] = [];
   const reported = new Set<string>();
   for (const { family, failure } of failures) {
-    const use = [...packages.uses].reverse().find(candidate => texFileFontSetup([candidate], packages.setup.encoding)?.families[family] !== undefined);
+    const use = texFileFontPackageOfRole(packages.uses, family);
     if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
     reported.add(`${use.span.from}:${failure}`);
-    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span,
-      message: `Package '${use.name}': ${failure} in the TeX installation. Latin Modern is used instead.` });
+    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure) });
   }
   return diagnostics;
-}
-
-/** The Latin Modern face that sets a package face's text while it loads. */
-function packageFontStandIn(role: TexFileFontRole, bold: boolean, italic: boolean, smallCaps: boolean): string {
-  if (role === "sf") return `lmsans10-${bold ? italic ? "boldoblique" : "bold" : italic ? "oblique" : "regular"}`;
-  if (role === "tt") return bold ? "lmmonolt10-bold" : italic ? "lmmono10-italic" : "lmmono10-regular";
-  if (smallCaps && !bold) return "lmromancaps10-regular";
-  return `lmroman10-${bold ? italic ? "bolditalic" : "bold" : italic ? "italic" : "regular"}`;
-}
-
-/** A package face: its font id and the size NFSS loads it at (scaled, for helvet's `scaled`). */
-function packageFontFace(
-  setup: TexFileFontSetup,
-  role: TexFileFontRole,
-  series: "m" | "b",
-  shape: TexFileFontShape,
-  sizePt: number
-): { readonly id: TexFileFontId; readonly atPt: number } | null {
-  const face = texFileFontFace(setup, role, series, shape, sizePt);
-  if (!face) return null;
-  return {
-    id: texFileFontId(face.tfm, face.encoding, packageFontStandIn(role, series === "b", shape === "it" || shape === "sl", shape === "sc"), face.hyphenates),
-    atPt: face.atPt,
-  };
 }
 
 /**
@@ -194,7 +165,7 @@ export function createBeamerTexTextFontProfile(
     if (role.typeface === "fira" && state.family === "sans") return null;
     const family: TexFileFontRole = state.family === "roman" ? "rm" : state.family === "typewriter" ? "tt" : "sf";
     const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
-    return packageFontFace(setup, family, state.series === "bold" ? "b" : "m", shape, atPt);
+    return texFileFontFaceFont(setup, family, state.series === "bold" ? "b" : "m", shape, atPt);
   };
   const resolveFont = (state: SimpleTexFontState, atPt: TexLength, metricProvider: TexMetricProvider | undefined): ResolvedTexFont => {
     const normalized = normalize(state);
@@ -267,6 +238,17 @@ export function createBeamerTexTextFontProfile(
       return { ...resolveFont(state, atPt, metricProvider), dropMissingCharacters: true };
     },
   };
+}
+
+/**
+ * The fonts a TikZ picture's node text is set in when the picture is in a
+ * frame (createTexNodeTextEngine's options): the role's math fonts, and its
+ * text fonts, which node text inherits as in TeX (a font package's faces,
+ * T1/T2A, a fontspec family), each node's own family resolved through them.
+ */
+export function beamerTikzTextFonts(role: BeamerThemeFont): { readonly mathFontProfile: TexMathFontProfile; readonly textFontProfile: TexTextFontProfile } {
+  const mathFontProfile = createBeamerTexMathFontProfile(role);
+  return { mathFontProfile, textFontProfile: mathFontProfile.textFontProfile };
 }
 
 /**

@@ -28,6 +28,7 @@ import type {
 import { pt } from "../coords/scalars.js";
 import { makeDefaultArrowMarker } from "./style/arrows.js";
 import { includeGraphicsDiagnostics } from "../graphics/diagnostics.js";
+import { tikzDocumentFontDiagnostics } from "../text/tikz-document-fonts.js";
 import type { Diagnostic } from "../diagnostics/types.js";
 import { initializeFeatureUsage, markFeatureUsage as markFeature, mergeFeatureUsage } from "./feature-usage.js";
 export { initializeFeatureUsage } from "./feature-usage.js";
@@ -319,6 +320,8 @@ export function createSemanticEvaluationRun(
     });
   }
   diagnostics.push(...includeGraphicsDiagnostics(source, figure.span));
+  // A TikZ document's font packages whose faces the preview cannot read.
+  diagnostics.push(...tikzDocumentFontDiagnostics(source));
 
   for (const statement of prePictureContextStatements) {
     const contextStatement = remapPrePictureContextStatement(statement, expanded.statementSourceMaps.get(statement));

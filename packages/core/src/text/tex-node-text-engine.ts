@@ -112,7 +112,8 @@ const RENDER_CACHE_BYTES = 32 * 1024 * 1024;
 const TEX_LAYOUT_CACHE_BYTES = 16 * 1024 * 1024;
 const VALIDATION_CACHE_BYTES = 1024 * 1024;
 let sharedEnginePromise: Promise<NodeTextEngine> | null = null;
-const profiledEnginePromises = new WeakMap<TexMathFontProfile, Promise<NodeTextEngine>>();
+const NO_MATH_PROFILE: object = {};
+const profiledEnginePromises = new WeakMap<object, WeakMap<object, Promise<NodeTextEngine>>>();
 const retainedEntriesByContext = new WeakMap<TextLayoutContext, {
   readonly owner: object;
   readonly entries: ReadonlyMap<string, CachedRenderEntry>;
@@ -126,6 +127,23 @@ export type TexNodeTextEngineOptions = {
    * to the sans text family.
    */
   readonly mathFontProfile?: TexMathFontProfile;
+  /**
+   * The document's text fonts, which node text inherits as TeX's does: a
+   * Beamer frame's, or a TikZ document's preamble font packages. Node
+   * text's own family (`\rmfamily`, `\sffamily`, `\ttfamily`, or none) is
+   * resolved through it; without it, Latin Modern.
+   */
+  readonly textFontProfile?: TexTextFontProfile;
+  /**
+   * The family of a node whose font names none or \rmfamily (TikZ's serif)
+   * under `textFontProfile`: \rmfamily's ("roman", as in a Beamer frame,
+   * where a picture's font names its family), or the document's
+   * \familydefault ("normal": a TikZ document's preamble may make it
+   * \sfdefault).
+   */
+  readonly serifFamily?: "roman" | "normal";
+  /** Loads the document's main faces before the engine first lays text out (they would otherwise load on first use). */
+  readonly preloadFonts?: () => Promise<void>;
 };
 
 export async function createTexNodeTextEngine(
@@ -134,15 +152,21 @@ export async function createTexNodeTextEngine(
   // A class-size table is part of the layout context, including when the
   // math font profile happens to be shared with another document.
   if (options.namedFontSizes) return initializeEngine(options);
-  if (!options.mathFontProfile) {
+  if (!options.mathFontProfile && !options.textFontProfile) {
     sharedEnginePromise ??= initializeEngine(options);
     return sharedEnginePromise;
   }
-  const key = options.mathFontProfile;
-  let promise = profiledEnginePromises.get(key);
+  // Engines are shared per math and text profile (each profile object is a document's, cached by its creator).
+  const textKey: object = options.textFontProfile ?? luaLatexDefaultTextFontProfile;
+  let byText = profiledEnginePromises.get(options.mathFontProfile ?? NO_MATH_PROFILE);
+  if (!byText) {
+    byText = new WeakMap();
+    profiledEnginePromises.set(options.mathFontProfile ?? NO_MATH_PROFILE, byText);
+  }
+  let promise = byText.get(textKey);
   if (!promise) {
     promise = initializeEngine(options);
-    profiledEnginePromises.set(key, promise);
+    byText.set(textKey, promise);
   }
   return promise;
 }
@@ -150,7 +174,7 @@ export async function createTexNodeTextEngine(
 async function initializeEngine(
   options: TexNodeTextEngineOptions
 ): Promise<NodeTextEngine> {
-  await Promise.all([preloadEnglishHyphenator(), preloadTexGlyphOutlines()]);
+  await Promise.all([preloadEnglishHyphenator(), preloadTexGlyphOutlines(), options.preloadFonts?.()]);
 
   const entriesByParagraph = new Map<string, CachedRenderEntry>();
   const renderCache = new TexWeightedLruCache<string, CachedRenderEntry>(RENDER_CACHE_LIMIT, RENDER_CACHE_BYTES, {
@@ -328,6 +352,7 @@ async function initializeEngine(
           ...(request.graphicsResolver !== undefined ? { graphicsResolver: request.graphicsResolver } : {}),
           ...(request.colorResolver !== undefined ? { colorResolver: request.colorResolver } : {}),
           ...(options.mathFontProfile !== undefined ? { mathFontProfile: options.mathFontProfile } : {}),
+          ...(options.textFontProfile !== undefined ? { documentTextFontProfile: options.textFontProfile, documentSerifFamily: options.serifFamily ?? "roman" } : {}),
           ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
           nextParagraphId,
         });
@@ -392,6 +417,8 @@ function buildTexSharedLayout(params: {
   readonly graphicsResolver?: DocumentGraphicsResolver;
   readonly colorResolver?: NodeTextColorResolver;
   readonly mathFontProfile?: TexMathFontProfile;
+  readonly documentTextFontProfile?: TexTextFontProfile;
+  readonly documentSerifFamily?: "roman" | "normal";
   readonly namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"];
   readonly nextParagraphId: () => string;
 }): TexSharedLayout | null {
@@ -408,7 +435,7 @@ function buildTexSharedLayout(params: {
     params.textWidthPt ?? TEX_NATURAL_TEXT_LAYOUT_WIDTH_PT
   );
   const metricProvider = computerModernTexMetricProvider;
-  const textFontProfile = texTextFontProfileForNodeFont(params.font);
+  const textFontProfile = texTextFontProfileForNodeFont(params.font, params.documentTextFontProfile, params.documentSerifFamily);
   const renderFont = textFontProfile.resolveTextFont(
     textFontProfile.defaultFontState,
     texLength(params.fontSizePt),
@@ -563,6 +590,8 @@ function buildTexTextCacheEntry(params: {
   readonly graphicsResolver?: DocumentGraphicsResolver;
   readonly colorResolver?: NodeTextColorResolver;
   readonly mathFontProfile?: TexMathFontProfile;
+  readonly documentTextFontProfile?: TexTextFontProfile;
+  readonly documentSerifFamily?: "roman" | "normal";
   readonly nextParagraphId: () => string;
 }): CachedRenderEntry | null {
   const shared = buildTexSharedLayout(params);
@@ -737,15 +766,21 @@ export function renderTexParagraphDebugSvgBody(params: {
 }
 
 function texTextFontProfileForNodeFont(
-  font: TextFontOptions
+  font: TextFontOptions,
+  documentProfile?: TexTextFontProfile,
+  serifFamily: "roman" | "normal" = "roman"
 ): TexTextFontProfile {
+  const base = documentProfile ?? luaLatexDefaultTextFontProfile;
   const defaultFontState: SimpleTexFontState = {
-    family: font.fontFamily === "monospace" ? "typewriter" : font.fontFamily === "sans" ? "sans" : "normal",
+    ...base.defaultFontState,
+    // A document profile's `normal` family is its \familydefault (a Beamer
+    // frame's role family); TikZ's serif is \rmfamily or no family at all.
+    family: font.fontFamily === "monospace" ? "typewriter" : font.fontFamily === "sans" ? "sans" : documentProfile ? serifFamily : "normal",
     series: font.fontWeight === "bold" ? "bold" : "medium",
     shape: font.fontStyle === "italic" ? "italic" : "upright",
   };
   return {
-    ...luaLatexDefaultTextFontProfile,
+    ...base,
     defaultFontState,
   };
 }
@@ -820,9 +855,12 @@ function texNormalBaselineMetrics(font: ResolvedTexFont): {
   readonly baselineskip: TexLength;
   readonly strutHeight: TexLength;
 } {
+  // A scaled face (helvet's `scaled`) is still the font of the size asked
+  // for: \fontsize set the baseline skip and strut from that size.
+  const sizePt = font.sizePt ?? font.atPt;
   return {
-    baselineskip: texLength(font.atPt * LATEX_NORMAL_BASELINESKIP_EM),
-    strutHeight: texLength(font.atPt * LATEX_NORMAL_STRUT_HEIGHT_EM),
+    baselineskip: texLength(sizePt * LATEX_NORMAL_BASELINESKIP_EM),
+    strutHeight: texLength(sizePt * LATEX_NORMAL_STRUT_HEIGHT_EM),
   };
 }
 

@@ -100,6 +100,7 @@ export const FEATURE_IDS = [
   "text_tabular", // Source-backed LaTeX tabular and booktabs alignments.
   "text_math_fonts", // Literal mathcodes, genuine math alphabets, scoped bold math and class font substitutions.
   "text_dirac_notation", // Fixed braket delimiters and scalable Bra/Ket with source-owned math.
+  "text_font_packages", // TikZ documents' preamble text fonts: font packages read from a TeX installation, T1/T2A, \familydefault.
   "beamer_scientific_notation", // Default decimal/scientific quantities and named units.
   "beamer_preformatted", // Bounded listings and alltt blocks.
   "text_transform_boxes", // Source-backed graphicx transforms of text/math and paragraph boxes.
@@ -125,7 +126,7 @@ export const FEATURE_IDS = [
   "beamer_overlay_pictures", // TikZ `overlay` pictures: empty boxes in the text, drawn over the page.
   "beamer_poster", // beamerposter page sizes, scaled font table and list registers.
   "beamer_text_encodings", // T1/T2A text fonts (fontenc, babel's Cyrillic languages), Russian hyphenation and spacing.
-  "beamer_font_packages", // times, helvet and newtxtext under pdfLaTeX, their faces read from a TeX installation.
+  "beamer_font_packages", // times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata under pdfLaTeX, read from a TeX installation.
   // pgfplots (design/pgfplots.md): linear axes evaluated and drawn, checked against a LuaLaTeX oracle.
   "pgfplots_axis",
   "pgfplots_ticks",

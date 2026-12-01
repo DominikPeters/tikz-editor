@@ -143,6 +143,7 @@ import {
 } from "./theorems.js";
 import {
   createBeamerTexMathFontProfile,
+  beamerTikzTextFonts,
   createBeamerTexTextFontProfile,
   loadBeamerThemeEncodedFonts,
   beamerPackageFontFileDiagnostics,
@@ -4153,7 +4154,7 @@ async function prepareEmbeddedTikz(params: {
   kind: "tikzpicture";
 }> | null> {
   const textEngine = await createTexNodeTextEngine({
-    mathFontProfile: createBeamerTexMathFontProfile(params.bodyFont),
+    ...beamerTikzTextFonts(params.bodyFont),
     namedFontSizes: Object.fromEntries(beamerNamedFontSizes(params.theme).map(([name, sizePt, baselineSkipPt]) => [name, { sizePt, baselineSkipPt }])),
   });
   // The picture draws in the colour of the text around it: a colour declared
@@ -4250,7 +4251,7 @@ async function emitBeamerOverlayPictures(params: {
   const pictures = beamerOverlayPicturesIn(params.context, params.bodySpan);
   if (pictures.length === 0) return;
   const textEngine = await createTexNodeTextEngine({
-    mathFontProfile: createBeamerTexMathFontProfile(params.font),
+    ...beamerTikzTextFonts(params.font),
   });
   for (const [index, picture] of pictures.entries()) {
     const paragraph = params.paragraphs.find((candidate) =>

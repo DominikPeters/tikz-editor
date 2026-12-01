@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Generates the table of faces that the pdfLaTeX font packages times, helvet
-// and newtxtext make NFSS load, for fonts read from a TeX installation
+// Generates the table of faces that the pdfLaTeX font packages times, helvet,
+// newtxtext, courier, mathptmx, txfonts and inconsolata make NFSS load, for fonts read from a TeX installation
 // (packages/core/src/text/tex/fonts/tex-file-fonts.ts): what each package sets
 // \rmdefault, \sfdefault, \ttdefault, \familydefault and \bfdefault to in a
 // Beamer deck, and which face (`\fontname\font`) NFSS loads for each of the
@@ -10,7 +10,8 @@
 //
 //   node scripts/generate-tex-file-font-data.mjs
 //
-// Needs TeX Live with psnfss (times, helvet, courier), newtx and tex-gyre.
+// Needs TeX Live with psnfss (times, helvet, courier, mathptmx), newtx,
+// tex-gyre, txfonts and inconsolata.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +30,16 @@ const PACKAGES = {
   times: String.raw`\usepackage{times}`,
   helvet: String.raw`\usepackage{helvet}`,
   newtxtext: String.raw`\usepackage{newtxtext}`,
+  courier: String.raw`\usepackage{courier}`,
+  mathptmx: String.raw`\usepackage{mathptmx}`,
+  txfonts: String.raw`\usepackage{txfonts}`,
+  inconsolata: String.raw`\usepackage{inconsolata}`,
+  zi4: String.raw`\usepackage{zi4}`,
 };
+/** Packages whose `scaled` key sets a family's factor (`scaled` alone: the factor probed below). */
+const SCALE_OPTIONS = { helvet: "phv", inconsolata: "zi4", zi4: "zi4" };
+/** Package options that select a variant of a family's faces, by the number their names end in (`-0` without). */
+const VARIANT_OPTIONS = { inconsolata: ["varl", "varqu"], zi4: ["varl", "varqu"] };
 /** Combinations whose defaults are probed too, to check that they compose as the scanner assumes. */
 const COMBINATIONS = {
   "times+helvet": String.raw`\usepackage{times}\usepackage{helvet}`,
@@ -37,9 +47,11 @@ const COMBINATIONS = {
   "helvet[scaled=0.92]": String.raw`\usepackage[scaled=0.92]{helvet}`,
   "helvet[scaled]": String.raw`\usepackage[scaled]{helvet}`,
   "times+helvet[scaled=0.9]": String.raw`\usepackage{times}\usepackage[scaled=0.9]{helvet}`,
+  "mathptmx+helvet[scaled=.9]+courier": String.raw`\usepackage{mathptmx}\usepackage[scaled=.9]{helvet}\usepackage{courier}`,
+  "times+inconsolata": String.raw`\usepackage{times}\usepackage{inconsolata}`,
 };
-/** Scale factors helvet's `scaled` key is checked with (TeX's arithmetic, `texScaledSize` below). */
-const HELVET_SCALES = ["0.9", "0.92", ".95", "0.85", "1.05", "0.8333"];
+/** Scale factors the `scaled` keys are checked with (TeX's arithmetic, `texScaledSize` below). */
+const SCALES = ["0.9", "0.92", ".95", "0.85", "1.05", "0.8333"];
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...options });
@@ -146,6 +158,7 @@ function main() {
   const packages = {};
   const shapes = {};
   const scales = {};
+  const fontdimens = {};
   const familyPackage = {};
   for (const [name, usepackage] of Object.entries(PACKAGES)) {
     const entry = {};
@@ -182,36 +195,71 @@ function main() {
         const hyphenchar = [...hyphenchars][0];
         console.log(`${encoding}/${nfssFamily}: ${new Set(probes.map((probe) => probe.face)).size} faces, scale ${factor ?? 1}, hyphenchar ${hyphenchar}`);
         if (hyphenchar < 0) (entry.noHyphenation ??= []).includes(nfssFamily) || entry.noHyphenation.push(nfssFamily);
-        // A family's load code may change a face's spacing (\fontdimen); the
-        // loaded values must be the TFM's for the face table to suffice.
-        for (const probe of probes) checkFontdimens(probe, nfssFamily, encoding);
+        // A family's load code may change a face's spacing (\fontdimen): the
+        // values it sets are recorded, every other one must be the TFM's.
+        const overrides = familyFontdimens(probes, nfssFamily, encoding);
+        if (Object.keys(overrides).length > 0) {
+          if (fontdimens[nfssFamily] && JSON.stringify(fontdimens[nfssFamily]) !== JSON.stringify(overrides)) throw new Error(`${nfssFamily}: \\fontdimen overrides differ between encodings`);
+          fontdimens[nfssFamily] = overrides;
+          console.log(`${encoding}/${nfssFamily}: sets ${JSON.stringify(overrides)}`);
+        }
       }
     }
   }
 
-  // helvet's `scaled` key: every factor gives NFSS's sizes by texScaledSizeSp.
-  for (const factor of HELVET_SCALES) {
+  // The `scaled` keys: every factor gives NFSS's sizes by texScaledSizeSp,
+  // and `scaled` alone is a factor of its own (helvet's .95) or none.
+  for (const [name, family] of Object.entries(SCALE_OPTIONS)) {
+    for (const factor of SCALES) {
+      for (const encoding of ENCODINGS) {
+        const probes = probeFaces(String.raw`\usepackage[scaled=${factor}]{${name}}`, encoding, family).filter((probe) => probe.series === "m" && probe.shape === "n");
+        for (const probe of probes) {
+          const expected = printScaled(texScaledSizeSp(probe.size, factor));
+          if (probe.at !== expected) throw new Error(`${name} scaled=${factor}: ${probe.size}pt is at ${probe.at}pt, not ${expected}pt`);
+        }
+      }
+    }
+    const bare = familyScale(probeFaces(String.raw`\usepackage[scaled]{${name}}`, "OT1", family), [".95", "0.95", "0.9", "0.92"]);
+    packages[name].scaled = { family, ...(bare ? { bare } : {}) };
+    console.log(`${name} scaled: sizes agree; \`scaled\` alone is ${bare ?? 1}`);
+  }
+
+  // Variant options: the faces' names end in the sum of the options' numbers.
+  for (const [name, options] of Object.entries(VARIANT_OPTIONS)) {
+    const family = packages[name].tt ?? packages[name].sf ?? packages[name].rm;
+    const variants = {};
+    const facesWith = (option, encoding) => probeFaces(String.raw`\usepackage[${option}]{${name}}`, encoding, family).filter((probe) => probe.size === 10);
+    for (const option of options) {
+      const faces = facesWith(option, "T1");
+      const number = Number(/-(\d+)$/u.exec(faces[0].face)?.[1]);
+      if (!Number.isInteger(number) || number === 0) throw new Error(`${name}[${option}]: ${faces[0].face} names no variant`);
+      variants[option] = number;
+    }
+    const sum = Object.values(variants).reduce((total, number) => total + number, 0);
     for (const encoding of ENCODINGS) {
-      const probes = probeFaces(String.raw`\usepackage[scaled=${factor}]{helvet}`, encoding, "phv").filter((probe) => probe.series === "m" && probe.shape === "n");
-      for (const probe of probes) {
-        const expected = printScaled(texScaledSizeSp(probe.size, factor));
-        if (probe.at !== expected) throw new Error(`helvet scaled=${factor}: ${probe.size}pt is at ${probe.at}pt, not ${expected}pt`);
+      for (const [option, number] of [...Object.entries(variants), [options.join(","), sum]]) {
+        for (const probe of facesWith(option, encoding)) {
+          const base = shapes[`${encoding}/${family}/${probe.series}/${probe.shape}`];
+          if (typeof base !== "string" || probe.face !== base.replace(/-0$/u, `-${number}`)) throw new Error(`${name}[${option}] ${encoding}: ${probe.face} is not ${base} with -${number}`);
+        }
       }
     }
-    console.log(`helvet scaled=${factor}: sizes agree`);
+    packages[name].variants = variants;
+    console.log(`${name} variants: ${JSON.stringify(variants)}`);
   }
-  const helvetDefault = defaults["helvet[scaled]/OT1"].text;
-  console.log(`helvet[scaled] Beamer text: ${helvetDefault}`);
 
-  writeFileSync(OUT, `${HEADER}// What pdfLaTeX's NFSS loads for the font packages times, helvet and newtxtext
-// (TeX Live 2023), probed with \\fontname\\font. Faces are read from the
-// TeX installation by tex-file-fonts.ts.
+  writeFileSync(OUT, `${HEADER}// What pdfLaTeX's NFSS loads for the font packages times, helvet, newtxtext,
+// courier, mathptmx, txfonts and inconsolata (TeX Live 2023), probed with
+// \\fontname\\font. Faces are read from the TeX installation by
+// tex-file-fonts.ts.
 
 /**
  * The families a package sets (\\rmdefault, \\sfdefault, \\ttdefault, unless
  * the class's), the family \\familydefault names in a Beamer deck when not
- * \\sfdefault (Beamer's), \\bfdefault when changed, and families whose faces
- * have \\hyphenchar -1.
+ * \\sfdefault (Beamer's), \\bfdefault when changed, families whose faces
+ * have \\hyphenchar -1, the family a \`scaled\` key scales (and the factor of
+ * \`scaled\` alone), and options that select a variant of the faces (their
+ * names end in the sum of the options' numbers instead of 0).
  */
 export const TEX_FILE_FONT_PACKAGES: Readonly<Record<string, {
   readonly rm?: string;
@@ -220,10 +268,19 @@ export const TEX_FILE_FONT_PACKAGES: Readonly<Record<string, {
   readonly familyDefault?: "rm" | "tt";
   readonly bf?: string;
   readonly noHyphenation?: readonly string[];
+  readonly scaled?: { readonly family: string; readonly bare?: string };
+  readonly variants?: Readonly<Record<string, number>>;
 }>> = ${JSON.stringify(packages, null, 2)};
 
-/** The factor NFSS scales a family's sizes by (\`s*[factor]\`), unless a package option sets it (helvet's \`scaled\`). */
+/** The factor NFSS scales a family's sizes by (\`s*[factor]\`), unless a package's \`scaled\` key sets it. */
 export const TEX_FILE_FONT_SCALES: Readonly<Record<string, string>> = ${JSON.stringify(scales, null, 2)};
+
+/**
+ * The \\fontdimen values a family's load code sets on every face it loads
+ * (\\fontdimen2 \`space\`, 3 \`stretch\`, 4 \`shrink\`, 7 \`extraspace\`), as
+ * factors of the face's quad; every other value is the TFM's.
+ */
+export const TEX_FILE_FONT_DIMENS: Readonly<Record<string, Readonly<Record<string, number>>>> = ${JSON.stringify(fontdimens, null, 2)};
 
 /** The face NFSS loads for \`encoding/family/series/shape\`: one TFM for every size, or [size, face] pairs. */
 export const TEX_FILE_FONT_SHAPES: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = {
@@ -234,7 +291,14 @@ ${Object.entries(shapes).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON
 }
 
 const tfmParams = new Map();
-function checkFontdimens(probe, family, encoding) {
+const PARAM_NAMES = ["SLANT", "SPACE", "STRETCH", "SHRINK", "XHEIGHT", "QUAD", "EXTRASPACE"];
+/**
+ * The \fontdimen values a family's load code sets (inconsolata's .fd sets
+ * the interword space in em of the loaded face), as factors of the loaded
+ * face's quad, by the generated font's parameter name; every other value
+ * must be the TFM's.
+ */
+function fontdimenOverrides(probe, family, encoding) {
   let params = tfmParams.get(probe.face);
   if (!params) {
     const pl = run("tftopl", [run("kpsewhich", [`${probe.face}.tfm`]).trim()]);
@@ -245,12 +309,32 @@ function checkFontdimens(probe, family, encoding) {
     tfmParams.set(probe.face, params);
   }
   const at = probe.at ?? params.designSize;
-  const names = ["SLANT", "SPACE", "STRETCH", "SHRINK", "XHEIGHT", "QUAD", "EXTRASPACE"];
-  names.forEach((name, index) => {
-    const loaded = Number(probe.dimens[index].replace(/pt$/u, ""));
+  const loaded = probe.dimens.map((value) => Number(value.replace(/pt$/u, "")));
+  const quad = loaded[5];
+  const overrides = {};
+  PARAM_NAMES.forEach((name, index) => {
     const expected = index === 0 ? params.values[name] ?? 0 : (params.values[name] ?? 0) * at;
-    if (Math.abs(loaded - expected) > 2e-4) throw new Error(`${encoding}/${family}: ${probe.face} at ${at}pt has \\fontdimen${index + 1} ${loaded}, TFM ${expected}`);
+    if (Math.abs(loaded[index] - expected) <= 2e-4) return;
+    if (index === 0 || index === 4 || index === 5) throw new Error(`${encoding}/${family}: ${probe.face} at ${at}pt has \\fontdimen${index + 1} ${loaded[index]}, TFM ${expected}`);
+    overrides[name.toLowerCase()] = Number((loaded[index] / quad).toFixed(6));
   });
+  return overrides;
+}
+
+/** One family's overrides, the same for every face and size it was probed at (read at the largest, the most precise). */
+function familyFontdimens(probes, family, encoding) {
+  let common = null;
+  for (const probe of [...probes].sort((left, right) => right.size - left.size)) {
+    const overrides = fontdimenOverrides(probe, family, encoding);
+    if (common === null) { common = overrides; continue; }
+    const keys = new Set([...Object.keys(common), ...Object.keys(overrides)]);
+    for (const key of keys) {
+      if (common[key] === undefined || overrides[key] === undefined || Math.abs(common[key] - overrides[key]) > 2e-5) {
+        throw new Error(`${encoding}/${family}: ${probe.face} at ${probe.size}pt sets \\fontdimen ${key} differently (${overrides[key]}, ${common[key]})`);
+      }
+    }
+  }
+  return common ?? {};
 }
 
 main();

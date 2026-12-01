@@ -54,6 +54,7 @@ SceneElement
 import type { SvgRenderModel } from "@tikz-editor/core/svg";
 import type { SvgDiffHints, SvgViewBox } from "@tikz-editor/core/svg/index";
 import { createTexNodeTextEngine } from "@tikz-editor/core/text/tex-node-text-engine";
+import { tikzDocumentFonts, tikzDocumentTextEngineOptions } from "@tikz-editor/core/text/tikz-document-fonts";
 import { createTextLayoutContext, getTextLayoutReportProvider } from "@tikz-editor/core/text/layout-context";
 import type { NodeTextEngine,NodeTextLayoutKind } from "@tikz-editor/core/text/types";
 import { useShallow } from "zustand/react/shallow";
@@ -1076,9 +1077,14 @@ export const CanvasPanel = memo(function CanvasPanel({
     void platform.haptics?.performSnapFeedback?.();
   }, [platform, snapHapticsEnabled]);
 
+  // Edit geometry measures node text as the render sets it: in a TikZ
+  // document's preamble fonts (the engine changes only when they do).
+  const documentFontsKey = tikzDocumentFonts(source)?.key ?? "";
+  const documentFontsSourceRef = useRef(source);
+  documentFontsSourceRef.current = source;
   useEffect(() => {
     let cancelled = false;
-    void createTexNodeTextEngine()
+    void createTexNodeTextEngine(documentFontsKey ? tikzDocumentTextEngineOptions(documentFontsSourceRef.current) : {})
       .then((engine) => {
         if (!cancelled) {
           textEngineRef.current = engine;
@@ -1094,7 +1100,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [documentFontsKey]);
 
   const densePathSourceIds = useMemo(() => {
     return collectDensePathSourceIds(snapshot.scene?.elements);

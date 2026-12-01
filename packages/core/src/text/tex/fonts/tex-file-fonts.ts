@@ -23,6 +23,8 @@ interface Declared {
   readonly encoding: TexTextEncoding;
   readonly standIn: string;
   readonly hyphenates: boolean;
+  /** \fontdimen values its family's load code sets, as factors of its quad. */
+  readonly fontdimens?: Readonly<Record<string, number>>;
 }
 
 const declared = new Map<string, Declared>();
@@ -43,12 +45,22 @@ export function isTexFileFontId(id: string): id is TexFileFontId {
 /**
  * The id under which the font `tfm` (a TFM name, as `phvr8t`) in
  * `encoding` is resolved and drawn; `standIn` is the vendored face that sets
- * its text until it has loaded.
+ * its text until it has loaded. `fontdimens` are the \fontdimen values the
+ * family's .fd file sets on loading it (factors of the face's quad, by the
+ * font's parameter name), which replace the TFM's.
  */
-export function texFileFontId(tfm: string, encoding: TexTextEncoding, standIn: string, hyphenates = true): TexFileFontId {
+export function texFileFontId(tfm: string, encoding: TexTextEncoding, standIn: string, hyphenates = true, fontdimens?: Readonly<Record<string, number>>): TexFileFontId {
   const id: TexFileFontId = `tex:${tfm}`;
-  if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates });
+  if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates, ...(fontdimens ? { fontdimens } : {}) });
   return id;
+}
+
+function withFontdimens(loaded: TexFileFont, fontdimens: Readonly<Record<string, number>> | undefined): TexFileFont {
+  if (!fontdimens) return loaded;
+  const quad = loaded.font.fontdimen.quad;
+  const fontdimen = { ...loaded.font.fontdimen };
+  for (const [name, factor] of Object.entries(fontdimens)) fontdimen[name] = factor * quad;
+  return { ...loaded, font: { ...loaded.font, fontdimen } };
 }
 
 /** False for a font whose \hyphenchar is -1 (typewriter families): TeX never hyphenates its words. */
@@ -114,7 +126,7 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
       const codes = await texEncodingSlotCodes(font.encoding);
       const loaded = await loadTexFontFromFiles(font.tfm, files, codes);
       // OT1's accented letters are TeX's \accent constructions (accents.ts).
-      return font.encoding === "OT1" ? withOt1Accents(loaded, codes) : loaded;
+      return withFontdimens(font.encoding === "OT1" ? withOt1Accents(loaded, codes) : loaded, font.fontdimens);
     })().then(
       (loaded) => {
         if (loadEpoch !== epoch) return null;

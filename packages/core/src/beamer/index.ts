@@ -141,6 +141,7 @@ export {
   createBeamerFrameNavigationSnapshot,
   createBeamerNavigationModel,
   createBeamerTexMathFontProfile,
+  beamerTikzTextFonts,
   createBeamerTexTextFontProfile,
   planBeamerBlockTemplate,
   planBeamerFrameChrome,

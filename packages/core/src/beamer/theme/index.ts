@@ -4,6 +4,7 @@ export {
 } from "./resolve.js";
 export {
   createBeamerTexMathFontProfile,
+  beamerTikzTextFonts,
   createBeamerTexTextFontProfile,
   loadBeamerThemeEncodedFonts,
   beamerPackageFontFileDiagnostics,

@@ -15,6 +15,7 @@ import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./te
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
 import { scanBeamerFontPackages, scanBeamerLanguageSetup } from "./fontenc.js";
 import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
+import { texFileFontUnavailableMessage } from "../../text/tex/fonts/tex-file-faces.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
 import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "../project-files.js";
@@ -618,7 +619,7 @@ function applyBeamerFontPackages(state: MutableTheme, preamble: BeamerDocumentMo
   if (!texFileFontsAvailable()) {
     for (const use of packages.uses) {
       state.diagnostics.push({ severity: "warning", code: "beamer-font-unavailable", span: use.span,
-        message: `The fonts of the package '${use.name}' are not available to this preview, which reads them from a TeX installation; the current fonts are used instead.` });
+        message: texFileFontUnavailableMessage(use.name) });
     }
     return;
   }

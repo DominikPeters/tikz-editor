@@ -5,6 +5,7 @@ import type { EvaluateOptions, EvaluateTikzResult } from "../semantic/index.js";
 import { emitSvg } from "../svg/emit.js";
 import type { EmitSvgOptions, EmitSvgResult } from "../svg/index.js";
 import { createTexNodeTextEngine } from "../text/tex-node-text-engine.js";
+import { tikzDocumentTextEngineOptions } from "../text/tikz-document-fonts.js";
 import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type { NodeTextEngine } from "../text/types.js";
 import type { TextLayoutContext } from "../text/layout-context.js";
@@ -86,7 +87,8 @@ export async function renderTikzToSvgAsync(source: string, opts: RenderTikzOptio
   let textEngine = providedEngine;
   const shouldCreateDefaultTextEngine = textEngine === undefined;
   if (shouldCreateDefaultTextEngine) {
-    textEngine = await createTexNodeTextEngine();
+    // Node text is set in the document's text fonts (a TikZ document's preamble font packages).
+    textEngine = await createTexNodeTextEngine(tikzDocumentTextEngineOptions(source));
   }
 
   const optionalNodeTextValidator2 = opts.parse?.nodeTextValidator ??

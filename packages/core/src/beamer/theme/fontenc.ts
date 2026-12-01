@@ -1,50 +1,50 @@
-import type { Span } from "../../ast/types.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { createBeamerSyntaxContext } from "../syntax.js";
 import { beamerTexEngine } from "../compile.js";
-import type { TexHyphenationLanguage } from "../../text/knuth-plass/languages/registry.js";
-import { isTexFileFontPackage, texFileFontSetup, type TexFileFontPackageUse, type TexFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
+import {
+  mayLoadTexFontPackage,
+  texPreambleFontPackages,
+  texPreambleLanguageSetup,
+  type TexFontPackageLoad,
+  type TexPackageLoad,
+  type TexPreambleFontPackages,
+  type TexPreambleLanguageSetup,
+  type TexPreambleTextEncoding,
+} from "../../text/tex/fonts/preamble-fonts.js";
 
 /**
  * The text encoding a deck's preamble selects, when it is one whose fonts
  * the preview has (the EC and LH fonts of T1 and T2A), and whether its
- * families are all Computer Modern Roman.
+ * families are all Computer Modern Roman (text/tex/fonts/preamble-fonts.ts).
  */
-export type BeamerTextEncoding = {
-  readonly encoding: "T1" | "T2A";
-  /**
-   * lmodern makes the families Latin Modern's, which T2A does not have:
-   * NFSS substitutes T2A's default family, cmr, for sans and typewriter
-   * text alike.
-   */
-  readonly romanOnly: boolean;
-  readonly span: Span;
-};
+export type BeamerTextEncoding = TexPreambleTextEncoding;
 
-export type BeamerLanguageSetup = {
-  readonly textEncoding: BeamerTextEncoding | null;
-  /** babel's \frenchspacing (its Cyrillic languages select it, under every engine). */
-  readonly frenchSpacing: boolean;
-  /** The main language's hyphenation patterns, when not English's. */
-  readonly hyphenation: TexHyphenationLanguage | null;
-};
+export type BeamerLanguageSetup = TexPreambleLanguageSetup;
 
-/** babel's names for languages written in Cyrillic, whose captions and hyphenation want T2A. */
-const CYRILLIC_LANGUAGES = new Set(["russian", "ukrainian", "belarusian", "bulgarian", "serbianc", "macedonian"]);
+/** The package loads of a deck's preamble, literal \usepackage and \RequirePackage lines, in order. */
+function beamerPreamblePackageLoads(document: BeamerDocumentModel): TexPackageLoad[] {
+  const preamble = document.preamble.span;
+  const context = createBeamerSyntaxContext(document.source);
+  const loads: TexPackageLoad[] = [];
+  for (const control of context.syntax.controlsIn(preamble)) {
+    if (control.name !== "usepackage" && control.name !== "RequirePackage") continue;
+    const optional = context.syntax.argumentAfter(control.span.to, "optional", preamble.to);
+    const names = context.syntax.argumentAfter(optional?.span.to ?? control.span.to, "required", preamble.to);
+    if (names?.complete !== true) continue;
+    const span = { from: control.span.from, to: names.span.to };
+    const options = optional?.complete === true
+      ? document.source.slice(optional.contentSpan.from, optional.contentSpan.to).split(",").map(option => option.trim()).filter(Boolean)
+      : [];
+    for (const name of document.source.slice(names.contentSpan.from, names.contentSpan.to).split(",").map(part => part.trim())) {
+      loads.push({ name, options, span });
+    }
+  }
+  return loads;
+}
 
 /**
- * \usepackage[…]{fontenc} makes its last option the default encoding, and
- * a babel language written in Cyrillic, when it is the main (last) language,
- * selects T2A (babel loads T2A for it if fontenc did not). With lmodern,
- * T1 text is Latin Modern's own T1 fonts, which the preview's Latin Modern
- * faces already are, so no encoding is reported; T2A text is all cmr
- * (`romanOnly`).
- *
- * Only pdfLaTeX reads input through these encodings. LuaLaTeX and XeLaTeX
- * look an 8-bit font's glyphs up by Unicode code point, so Cyrillic is
- * missing from T2A text there and Latin is set in Latin Modern anyway (the
- * kernel's default families): the preview's Latin Modern faces, which have
- * no Cyrillic, already show that.
+ * The preamble's text encoding: fontenc's last option, or T2A for a babel
+ * main language written in Cyrillic, under pdfLaTeX (texPreambleLanguageSetup).
  */
 export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTextEncoding | null {
   return scanBeamerLanguageSetup(document).textEncoding;
@@ -54,93 +54,21 @@ export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTex
 export function scanBeamerLanguageSetup(document: BeamerDocumentModel): BeamerLanguageSetup {
   const preamble = document.preamble.span;
   if (!/fontenc|babel/u.test(document.source.slice(preamble.from, preamble.to))) return { textEncoding: null, frenchSpacing: false, hyphenation: null };
-  const context = createBeamerSyntaxContext(document.source);
-  let encoding: { name: string; span: Span } | null = null;
-  let mainLanguage: { name: string; span: Span } | null = null;
-  let lmodern = false;
-  for (const control of context.syntax.controlsIn(preamble)) {
-    if (control.name !== "usepackage" && control.name !== "RequirePackage") continue;
-    const optional = context.syntax.argumentAfter(control.span.to, "optional", preamble.to);
-    const names = context.syntax.argumentAfter(optional?.span.to ?? control.span.to, "required", preamble.to);
-    if (names?.complete !== true) continue;
-    const span = { from: control.span.from, to: names.span.to };
-    const options = optional?.complete === true
-      ? document.source.slice(optional.contentSpan.from, optional.contentSpan.to).split(",").map(option => option.trim()).filter(Boolean)
-      : [];
-    for (const name of document.source.slice(names.contentSpan.from, names.contentSpan.to).split(",").map(part => part.trim())) {
-      if (name === "lmodern") lmodern = true;
-      if (name === "fontenc") {
-        const last = options.at(-1);
-        if (last) encoding = { name: last, span };
-      }
-      if (name === "babel") {
-        const main = options.find(option => option.startsWith("main="))?.slice(5).trim() ??
-          options.filter(option => !option.includes("=")).at(-1);
-        if (main) mainLanguage = { name: main, span };
-      }
-    }
-  }
-  const cyrillic = mainLanguage !== null && CYRILLIC_LANGUAGES.has(mainLanguage.name);
-  // pdfTeX hyphenates Russian with ruhyphen (through T2A), LuaTeX and XeTeX
-  // with hyph-ru; the other Cyrillic languages' patterns are not vendored.
-  const hyphenation = mainLanguage?.name !== "russian" ? null : beamerTexEngine(document.source) === "pdflatex" ? "ru-t2a" : "ru";
-  return { textEncoding: textEncoding(document, cyrillic ? mainLanguage : encoding?.name === "T2A" ? encoding : null, encoding, lmodern), frenchSpacing: cyrillic, hyphenation };
+  return texPreambleLanguageSetup(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source));
 }
 
-function textEncoding(document: BeamerDocumentModel, t2a: { span: Span } | null, encoding: { name: string; span: Span } | null, lmodern: boolean): BeamerTextEncoding | null {
-  if (!t2a && (encoding?.name !== "T1" || lmodern)) return null;
-  if (beamerTexEngine(document.source) !== "pdflatex") return null;
-  if (t2a) return { encoding: "T2A", romanOnly: lmodern, span: t2a.span };
-  return encoding ? { encoding: "T1", romanOnly: false, span: encoding.span } : null;
-}
+/** A font package a preamble loads (times, helvet, newtxtext, …), at its \usepackage. */
+export type BeamerFontPackageUse = TexFontPackageLoad;
 
-/** A font package a preamble loads (times, helvet, newtxtext), at its \usepackage. */
-export type BeamerFontPackageUse = TexFileFontPackageUse & { readonly span: Span };
-
-export type BeamerFontPackages = {
-  /** The families the packages set, under the deck's encoding (OT1 or T1). */
-  readonly setup: TexFileFontSetup;
-  readonly uses: readonly BeamerFontPackageUse[];
-};
+export type BeamerFontPackages = TexPreambleFontPackages;
 
 /**
  * The pdfLaTeX font packages whose faces the preview reads from a TeX
- * installation, as literal \usepackage lines load them, in order: each sets
- * the families it names (times \rmdefault, \sfdefault and \ttdefault,
- * helvet \sfdefault, newtxtext all three and \familydefault), and lmodern,
- * which sets all three, undoes those before it. Only pdfLaTeX decks in OT1
- * (no fontenc) or T1 use these fonts: under LuaLaTeX and XeLaTeX the
- * packages name families TU has no faces of, and NFSS substitutes Latin
- * Modern; T2A has no Times or Helvetica either.
+ * installation, as the deck's literal \usepackage lines load them
+ * (texPreambleFontPackages): only pdfLaTeX decks in OT1 or T1 use them.
  */
 export function scanBeamerFontPackages(document: BeamerDocumentModel): BeamerFontPackages | null {
   const preamble = document.preamble.span;
-  if (!/times|helvet|newtxtext/u.test(document.source.slice(preamble.from, preamble.to))) return null;
-  const context = createBeamerSyntaxContext(document.source);
-  let uses: BeamerFontPackageUse[] = [];
-  let encoding = "OT1";
-  for (const control of context.syntax.controlsIn(preamble)) {
-    if (control.name !== "usepackage" && control.name !== "RequirePackage") continue;
-    const optional = context.syntax.argumentAfter(control.span.to, "optional", preamble.to);
-    const names = context.syntax.argumentAfter(optional?.span.to ?? control.span.to, "required", preamble.to);
-    if (names?.complete !== true) continue;
-    const span = { from: control.span.from, to: names.span.to };
-    const options = optional?.complete === true
-      ? document.source.slice(optional.contentSpan.from, optional.contentSpan.to).split(",").map(option => option.trim()).filter(Boolean)
-      : [];
-    for (const name of document.source.slice(names.contentSpan.from, names.contentSpan.to).split(",").map(part => part.trim())) {
-      if (name === "fontenc") encoding = options.at(-1) ?? encoding;
-      if (name === "lmodern") uses = [];
-      if (!isTexFileFontPackage(name)) continue;
-      // helvet's `scaled` key; `scaled` alone is .95.
-      const scaled = name === "helvet"
-        ? options.map(option => /^scaled\s*(?:=\s*(?<factor>\d*\.?\d+))?$/u.exec(option)).filter(match => match !== null).at(-1)
-        : undefined;
-      uses.push({ name, span, ...(scaled ? { scaled: scaled.groups?.factor ?? ".95" } : {}) });
-    }
-  }
-  if (uses.length === 0 || (encoding !== "OT1" && encoding !== "T1")) return null;
-  if (beamerTexEngine(document.source) !== "pdflatex") return null;
-  const setup = texFileFontSetup(uses, encoding);
-  return setup ? { setup, uses } : null;
+  if (!mayLoadTexFontPackage(document.source.slice(preamble.from, preamble.to))) return null;
+  return texPreambleFontPackages(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source));
 }
