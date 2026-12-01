@@ -56,6 +56,34 @@ describe("a Beamer preamble's font packages", () => {
   });
 });
 
+describe("families a Beamer preamble names by hand", () => {
+  it("sets them as the packages do", () => {
+    expect(packages(String.raw`\renewcommand{\rmdefault}{ptm}\renewcommand{\sfdefault}{phv}\def\ttdefault{pcr}`))
+      .toMatchObject({ families: { rm: "ptm", sf: "phv", tt: "pcr" }, packages: [] });
+    // newtxtext's \familydefault stays \sfdefault when the preamble names it after the package.
+    expect(packages(String.raw`\usepackage{newtxtext}\renewcommand{\familydefault}{\sfdefault}`)?.familyDefault).toBe("sf");
+  });
+
+  it("sets its text serif when \\familydefault is \\rmdefault, its math letters sans", () => {
+    // pdfLaTeX: the text in cmr10, the frame title in cmr12, $x$ in cmssi10.
+    const theme = resolveBeamerTheme(scanBeamerDocument(deck(String.raw`\renewcommand{\familydefault}{\rmdefault}`, "Text $x$")));
+    expect(theme.diagnostics).toEqual([]);
+    expect(theme.fonts["normal-text"]).toMatchObject({ family: "serif", mathFamily: "sans" });
+    expect(theme.fonts["frame-title"]).toMatchObject({ family: "serif" });
+    expect(resolveBeamerTheme(scanBeamerDocument(deck(String.raw`\usepackage{newtxtext}\renewcommand{\familydefault}{\sfdefault}`))).fonts["normal-text"].family).toBe("sans");
+  });
+
+  it("reports the options and families it does not set", () => {
+    const source = deck(String.raw`\usepackage[sups,osf]{newtxtext}
+\renewcommand{\sfdefault}{pag}`);
+    const theme = resolveBeamerTheme(scanBeamerDocument(source));
+    expect(theme.diagnostics.filter(diagnostic => diagnostic.code !== "beamer-font-unavailable").map(diagnostic => [diagnostic.code, diagnostic.message, source.slice(diagnostic.span.from, diagnostic.span.to)])).toEqual([
+      ["beamer-font-option-ignored", "Package 'newtxtext': option 'sups' is not applied in this preview.", String.raw`\usepackage[sups,osf]{newtxtext}`],
+      ["beamer-font-family-unknown", "The font family 'pag' that \\sfdefault names is not available in this preview; the current fonts are used instead.", String.raw`\renewcommand{\sfdefault}{pag}`],
+    ]);
+  });
+});
+
 describe("the faces NFSS loads for the packages", () => {
   it("scales sizes with TeX's arithmetic, as \\fontname shows them", () => {
     const at = (size: number, factor: string) => texScaledSizeSp(size, factor) / 65_536;
@@ -182,6 +210,13 @@ describe.skipIf(!haveFonts)("fonts read from a TeX installation", () => {
       [38, "ntx-bold-tlf-ot1", 150.90638, 115.80175], [42, "ntx-italic-tlf-ot1", 175.55476, 115.80175],
       [54, "txtt", 243.61978, 115.80175], [70, "ntx-regular-tlf-sc-ot1", 105.53833, 132.40176],
       [79, "rm-qhvri", 54.30566, 149.00177], [80, "cmss10", 62.51844, 149.00177], [81, "rm-qhvr", 73.46843, 149.00177],
+    ] },
+    // The same families named by hand: pdfLaTeX's DVI is the same glyph for glyph.
+    { preamble: String.raw`\renewcommand{\rmdefault}{ptm}\renewcommand{\sfdefault}{phv}\def\ttdefault{pcr}`, tex: [
+      [0, "phvr7t", 8.53591, 20.13111], [20, "phvr7t", 45.49072, 114.61615], [23, "phvr7t", 66.79907, 114.61615],
+      [26, "phvr7t", 84.1764, 114.61615], [38, "phvb7t", 157.86874, 114.61615], [42, "phvro7t", 185.24343, 114.61615],
+      [48, "ptmr7t", 210.76187, 114.61615], [54, "pcrr7t", 254.26571, 114.61615], [64, "phvr7t", 74.36453, 131.21615],
+      [70, "phvrc7t", 110.8527, 131.21615], [79, "phvro7t", 55.83828, 147.81616], [81, "phvr7t", 75.72576, 147.81616],
     ] },
   ] as const)("sets a frame where pdfLaTeX does ($preamble)", async ({ preamble, tex }) => {
     const prepared = prepareBeamerDocument(deck(preamble, body).replace("{Title}", "{Frame Title, AVATAR}"));

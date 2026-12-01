@@ -324,7 +324,7 @@ function resolveNodeInspectorState(context: InspectorSectionBuildContext): NodeI
     minimumWidth: NODE_MINIMUM_DIMENSION_DEFAULT,
     minimumHeight: NODE_MINIMUM_DIMENSION_DEFAULT,
     font: {
-      family: style.fontFamily,
+      family: style.fontFamily === "roman" ? "serif" : style.fontFamily,
       weight: style.fontWeight,
       style: style.fontStyle,
       sizePreset: fallbackFontSizePreset,
@@ -423,7 +423,7 @@ function resolveNodeInspectorState(context: InspectorSectionBuildContext): NodeI
     if (parsedFont == null) {
       state.font.note = NODE_FONT_CUSTOM_NOTE;
     } else {
-      if (parsedFont.fontFamily) state.font.family = parsedFont.fontFamily;
+      if (parsedFont.fontFamily) state.font.family = parsedFont.fontFamily === "roman" ? "serif" : parsedFont.fontFamily;
       if (parsedFont.fontWeight) state.font.weight = parsedFont.fontWeight;
       if (parsedFont.fontStyle) state.font.style = parsedFont.fontStyle;
       const parsedFontSize = parsedFont.fontSize !== undefined && Number.isFinite(parsedFont.fontSize) && parsedFont.fontSize > 0

@@ -539,14 +539,15 @@ export type ResolvedStyle = {
   fontSize: number;
   fontStyle: "normal" | "italic";
   fontWeight: "normal" | "bold";
-  fontFamily: "serif" | "sans" | "monospace";
+  /** "serif" is no family (or \normalfont: \familydefault's), "roman" an explicit \rmfamily (\rmdefault's). */
+  fontFamily: "serif" | "roman" | "sans" | "monospace";
   /** Last /tikz/node font and /tikz/font assignments, executed in that order at a node. */
   nodeFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
   textFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
   /** Ambient TeX font, independent of the last /tikz/font assignment. */
   fontContext?: {
     fontSize: number; fontStyle: "normal" | "italic"; fontWeight: "normal" | "bold";
-    fontFamily: "serif" | "sans" | "monospace";
+    fontFamily: "serif" | "roman" | "sans" | "monospace";
     namedSizes?: Readonly<Record<string, number>>;
   };
   doubleStroke: boolean;

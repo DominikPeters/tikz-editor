@@ -8,6 +8,7 @@ import {
   texPreambleMathFontPackageUses,
   texPreambleFontPackages,
   texPreambleLanguageSetup,
+  type TexFamilyDefaultLoad,
   type TexFontPackageLoad,
   type TexPackageLoad,
   type TexPreambleFontPackages,
@@ -85,5 +86,26 @@ export function scanBeamerMathFontPackages(document: BeamerDocumentModel): { rea
 export function scanBeamerFontPackages(document: BeamerDocumentModel): BeamerFontPackages | null {
   const preamble = document.preamble.span;
   if (!mayLoadTexFontPackage(document.source.slice(preamble.from, preamble.to))) return null;
-  return texPreambleFontPackages(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source));
+  return texPreambleFontPackages(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source), beamerFamilyDefaults(document));
+}
+
+const BEAMER_FAMILY_DEFAULT_ROLES: Readonly<Record<string, TexFamilyDefaultLoad["role"]>> = { "\\rmdefault": "rm", "\\sfdefault": "sf", "\\ttdefault": "tt", "\\familydefault": "family" };
+
+/**
+ * The families a deck's preamble names by hand, `\renewcommand{\sfdefault}{phv}`
+ * or `\def\sfdefault{phv}` with a literal family name, and \familydefault
+ * set to \rmdefault, \sfdefault or \ttdefault.
+ */
+function beamerFamilyDefaults(document: BeamerDocumentModel): TexFamilyDefaultLoad[] {
+  return document.preamble.macroDefinitions.flatMap((definition): TexFamilyDefaultLoad[] => {
+    const role = Object.hasOwn(BEAMER_FAMILY_DEFAULT_ROLES, definition.nameRaw) ? BEAMER_FAMILY_DEFAULT_ROLES[definition.nameRaw] : undefined;
+    if (!role || definition.span.from < document.preamble.span.from || definition.span.to > document.preamble.span.to) return [];
+    const value = definition.kind === "MacroCommandDefinition" ? definition.arity === 0 && definition.commandRaw === "\\renewcommand" ? definition.bodyRaw : undefined
+      : definition.kind === "MacroDefinition" && !definition.parameterCount && !definition.expandValue ? definition.valueRaw : undefined;
+    const family = value?.replace(/[{}\s]/gu, "");
+    if (!family) return [];
+    const reference = /^\\(rm|sf|tt)default$/u.exec(family)?.[1];
+    if (role === "family") return reference ? [{ role, family: reference, command: definition.nameRaw, span: definition.span }] : [];
+    return /^[A-Za-z0-9]+$/u.test(family) ? [{ role, family, command: definition.nameRaw, span: definition.span }] : [];
+  });
 }

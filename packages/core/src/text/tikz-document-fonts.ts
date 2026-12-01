@@ -12,6 +12,8 @@ import {
   texPreambleEngine,
   texPreambleFontPackages,
   texPreambleLanguageSetup,
+  texPreambleFontFileWarnings,
+  texPreambleFontWarnings,
   texPreambleMathFontPackageUses,
   type TexEngineName,
   type TexPreambleFontPackages,
@@ -20,10 +22,7 @@ import {
 } from "./tex/fonts/preamble-fonts.js";
 import {
   texFileFontFaceFont,
-  texFileFontFilesMissingMessage,
   texFileFontMainFaces,
-  texFileFontPackageOfRole,
-  texFileFontUnavailableMessage,
   type TexFileFontRole,
   type TexFileFontShape,
 } from "./tex/fonts/tex-file-faces.js";
@@ -106,11 +105,12 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   if (!mayChangeText && mathFontPackageUses.length === 0) return null;
   let engine: TexEngineName | undefined;
   const engineOf = () => engine ??= texPreambleEngine(texEngineMagicComment(scan.preamble), scan.directlua, scan.loads.map(load => load.name));
-  const packages = mayChangeText ? texPreambleFontPackages(scan.loads, engineOf) : null;
+  const packages = mayChangeText ? texPreambleFontPackages(scan.loads, engineOf, scan.defaults) : null;
   const language: TexPreambleLanguageSetup = mayChangeText ? texPreambleLanguageSetup(scan.loads, engineOf) : { textEncoding: null, frenchSpacing: false, hyphenation: null };
   // T2A has no Times or Helvetica: the packages' families fall back to T2A's default, cmr.
   const usable = language.textEncoding?.encoding === "T2A" ? null : packages;
-  const familyDefault = scan.familyDefault;
+  // newtxtext makes \familydefault \rmdefault unless the preamble then names \sfdefault or \ttdefault.
+  const familyDefault = usable?.setup.familyDefault ?? scan.familyDefault;
   const changesText = usable !== null || language.textEncoding !== null || language.hyphenation !== null || language.frenchSpacing || familyDefault !== "rm";
   const mathFontPackages = texMathFontPackagesFromUses(mathFontPackageUses);
   // A package whose fonts the picture may use (bbm, pifont) changes no alphabet, but is reported at.
@@ -124,7 +124,7 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
       key,
       ...(changesText ? {
         textFontProfile: createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces),
-        // A node in no family is in \familydefault's (TikZ does not tell it from \rmfamily).
+        // A node in no family is in \familydefault's; an explicit \rmfamily is in \rmdefault's (NodeTextFontFamily "roman").
         serifFamily: "normal" as const,
       } : {}),
       ...(mathFontPackages ? { mathFontPackages } : {}),
@@ -166,7 +166,16 @@ function createTikzDocumentTextFontProfile(
     if (face && !requestedFaces.has(face.id)) requestedFaces.set(face.id, role);
     return face;
   };
-  // Other families under T1 or T2A are the EC or LH face NFSS picks.
+  // A family no package face sets: Computer Modern's (under T1 or T2A the
+  // EC or LH face NFSS picks), or Latin Modern's when the preamble names it
+  // (\renewcommand{\rmdefault}{lmr}); a cm or lm family named for another
+  // role keeps its own style.
+  const fallback = (state: SimpleTexFontState): { readonly state: SimpleTexFontState; readonly latinModern: boolean } => {
+    const named = packages?.setup.families[fontRole(state)];
+    const known = named !== undefined && Object.hasOwn(COMPUTER_MODERN_FAMILIES, named) ? COMPUTER_MODERN_FAMILIES[named] : undefined;
+    if (!known) return { state, latinModern: false };
+    return { state: { ...state, family: known.family }, latinModern: known.latinModern };
+  };
   const encodedFace = (state: SimpleTexFontState, atPt: number): EncodedTexFontId | null => {
     if (!encoding) return null;
     const family = encoding.romanOnly || fontRole(state) === "rm" ? "cmr" : fontRole(state) === "tt" ? "cmtt" : "cmss";
@@ -181,7 +190,10 @@ function createTikzDocumentTextFontProfile(
     resolveTextFontId(requested, atPt) {
       const state = normalized(requested);
       const size = Number(state.sizePt ?? atPt ?? 10);
-      return packageFace(state, size)?.id ?? encodedFace(state, size) ?? base.resolveTextFontId(state, atPt);
+      const packaged = packageFace(state, size)?.id;
+      if (packaged) return packaged;
+      const other = fallback(state);
+      return (other.latinModern ? null : encodedFace(other.state, size)) ?? base.resolveTextFontId(other.state, atPt);
     },
     resolveTextFont(requested, atPt, metricProvider = computerModernTexMetricProvider): ResolvedTexFont {
       const state = normalized(requested);
@@ -196,12 +208,23 @@ function createTikzDocumentTextFontProfile(
           ...color,
         };
       }
-      const encoded = encodedFace(state, Number(size));
+      const other = fallback(state);
+      const encoded = other.latinModern ? null : encodedFace(other.state, Number(size));
       if (encoded) return { ...metricProvider.resolveFont({ fontId: encoded, atPt: size }), ...color };
-      return base.resolveTextFont(state, size, metricProvider);
+      return base.resolveTextFont(other.state, size, metricProvider);
     },
   };
 }
+
+/** The Computer Modern and Latin Modern families a preamble may name by hand, by the style they are in. */
+const COMPUTER_MODERN_FAMILIES: Readonly<Record<string, { readonly family: "roman" | "sans" | "typewriter"; readonly latinModern: boolean }>> = {
+  cmr: { family: "roman", latinModern: false },
+  cmss: { family: "sans", latinModern: false },
+  cmtt: { family: "typewriter", latinModern: false },
+  lmr: { family: "roman", latinModern: true },
+  lmss: { family: "sans", latinModern: true },
+  lmtt: { family: "typewriter", latinModern: true },
+};
 
 function preloadDocumentFonts(packages: TexPreambleFontPackages | null, language: TexPreambleLanguageSetup): Promise<void> {
   const loads: Promise<void>[] = [];
@@ -222,24 +245,25 @@ function preloadDocumentFonts(packages: TexPreambleFontPackages | null, language
  * it; Latin Modern sets that text. Symbol-font packages: when the picture
  * (`figureSpan`) uses their commands; a substitute draws the symbols.
  */
+const TEX_FONT_WARNING_CODES = {
+  "option-ignored": "tex-font-option-ignored",
+  unavailable: "tex-font-unavailable",
+  "family-unknown": "tex-font-family-unknown",
+  "files-missing": "tex-font-files-missing",
+} as const;
+
 export function tikzDocumentFontDiagnostics(source: string, figureSpan: Span): Diagnostic[] {
   const fonts = tikzDocumentFonts(source, figureSpan.from);
   if (!fonts) return [];
   const diagnostics: Diagnostic[] = [];
   const available = texFileFontsAvailable();
   const packages = fonts.packages;
-  if (packages && !available) {
-    for (const use of packages.uses) diagnostics.push({ severity: "warning", code: "tex-font-unavailable", span: use.span, message: texFileFontUnavailableMessage(use.name) });
-  } else if (packages) {
-    const reported = new Set<string>();
-    for (const [id, role] of new Map([...texFileFontMainFaces(packages.setup, 10), ...fonts.requestedFaces])) {
-      const failure = texFileFontFailure(id);
-      if (failure === undefined) continue;
-      const use = texFileFontPackageOfRole(packages.uses, role);
-      if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
-      reported.add(`${use.span.from}:${failure}`);
-      diagnostics.push({ severity: "warning", code: "tex-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure, texFileFontSourceLabel()) });
-    }
+  if (packages) {
+    const warnings = [
+      ...texPreambleFontWarnings(packages, available),
+      ...(available ? texPreambleFontFileWarnings(packages, new Map([...texFileFontMainFaces(packages.setup, 10), ...fonts.requestedFaces]), texFileFontFailure, texFileFontSourceLabel()) : []),
+    ];
+    for (const warning of warnings) diagnostics.push({ severity: "warning", code: TEX_FONT_WARNING_CODES[warning.kind], span: warning.span, message: warning.message });
   }
   if (fonts.mathFontPackageUses.length > 0) {
     for (const warning of texMathFontPackageWarnings(fonts.mathFontPackageUses, source.slice(figureSpan.from, figureSpan.to), texFileFontFailure, available)) {

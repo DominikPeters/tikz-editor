@@ -34,6 +34,7 @@ import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type {
   NodeTextColorResolver,
   NodeTextEngine,
+  NodeTextFontFamily,
   NodeTextMeasureRequest,
   NodeTextParagraphAlignment,
   NodeTextRenderPayload,
@@ -88,7 +89,7 @@ type CachedTextLayout = {
 type TextFontOptions = {
   readonly fontStyle: "normal" | "italic";
   readonly fontWeight: "normal" | "bold";
-  readonly fontFamily: "serif" | "sans" | "monospace";
+  readonly fontFamily: NodeTextFontFamily;
 };
 
 type TexSharedLayout = {
@@ -778,8 +779,10 @@ function texTextFontProfileForNodeFont(
   const defaultFontState: SimpleTexFontState = {
     ...base.defaultFontState,
     // A document profile's `normal` family is its \familydefault (a Beamer
-    // frame's role family); TikZ's serif is \rmfamily or no family at all.
-    family: font.fontFamily === "monospace" ? "typewriter" : font.fontFamily === "sans" ? "sans" : documentProfile ? serifFamily : "normal",
+    // frame's role family); TikZ's serif is no family at all (`serifFamily`
+    // says which a document sets it in), and an explicit \rmfamily is roman.
+    family: font.fontFamily === "monospace" ? "typewriter" : font.fontFamily === "sans" ? "sans"
+      : !documentProfile ? "normal" : font.fontFamily === "roman" ? "roman" : serifFamily,
     series: font.fontWeight === "bold" ? "bold" : "medium",
     shape: font.fontStyle === "italic" ? "italic" : "upright",
   };

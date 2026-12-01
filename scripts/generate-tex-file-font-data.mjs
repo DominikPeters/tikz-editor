@@ -5,8 +5,12 @@
 // \rmdefault, \sfdefault, \ttdefault, \familydefault and \bfdefault to in a
 // Beamer deck, and which face (`\fontname\font`) NFSS loads for each of the
 // families they name, by encoding, series, shape and size, with the factor a
-// scaled family is loaded at. Everything is asked of pdfLaTeX, as
-// generate-tex-encoded-font-data.mjs does, not read from .sty or .fd files.
+// scaled family is loaded at; the same families named by hand (a
+// \renewcommand{\rmdefault}{ptm} without the package), and what the package
+// options the preview applies change (scale factors, face names, the
+// \fontdimen values the families' load code sets). Everything is asked of
+// pdfLaTeX, as generate-tex-encoded-font-data.mjs does, not read from .sty or
+// .fd files; how options combine (tex-file-faces.ts) is checked against it.
 //
 //   node scripts/generate-tex-file-font-data.mjs
 //
@@ -36,10 +40,20 @@ const PACKAGES = {
   inconsolata: String.raw`\usepackage{inconsolata}`,
   zi4: String.raw`\usepackage{zi4}`,
 };
-/** Packages whose `scaled` key sets a family's factor (`scaled` alone: the factor probed below). */
-const SCALE_OPTIONS = { helvet: "phv", inconsolata: "zi4", zi4: "zi4" };
+/** Packages whose `scaled` key sets the factor of families (`scaled` alone: the factor probed below, where it has one). */
+const SCALE_OPTIONS = { helvet: ["phv"], inconsolata: ["zi4"], zi4: ["zi4"], newtxtext: ["ntxtlf", "ntxtosf", "ntxtt"] };
 /** Package options that select a variant of a family's faces, by the number their names end in (`-0` without). */
-const VARIANT_OPTIONS = { inconsolata: ["varl", "varqu"], zi4: ["varl", "varqu"] };
+const VARIANT_OPTIONS = { inconsolata: ["varl", "var0", "varqu"], zi4: ["varl", "var0", "varqu"] };
+/** Options that rename a family's faces (a rule applied to every face name, checked against every probed face). */
+const RENAME_OPTIONS = {
+  inconsolata: { narrow: { families: ["zi4"], rules: [["-zi4([a-z]+)-", "-zi4n$1-"]] } },
+  zi4: { narrow: { families: ["zi4"], rules: [["-zi4([a-z]+)-", "-zi4n$1-"]] } },
+  newtxtext: { largesc: { families: ["ntxtlf", "ntxlf", "ntxosf", "ntxtosf"], rules: [["-sc-", "-scl-"]] } },
+};
+/** Options that change the \fontdimen values a package's families are loaded with, alone and combined. */
+const SPACING_OPTIONS = { inconsolata: ["mono", "narrow", "mono,narrow"], zi4: ["mono", "narrow", "mono,narrow"], newtxtext: ["tighter", "looser"] };
+/** newtxtext's figure families: the options that select each (\rmdefault at the end of the preamble). */
+const FIGURE_OPTIONS = { tlf: "", lf: "p", tosf: "osf", osf: "osf,p" };
 /** Combinations whose defaults are probed too, to check that they compose as the scanner assumes. */
 const COMBINATIONS = {
   "times+helvet": String.raw`\usepackage{times}\usepackage{helvet}`,
@@ -50,8 +64,27 @@ const COMBINATIONS = {
   "mathptmx+helvet[scaled=.9]+courier": String.raw`\usepackage{mathptmx}\usepackage[scaled=.9]{helvet}\usepackage{courier}`,
   "times+inconsolata": String.raw`\usepackage{times}\usepackage{inconsolata}`,
 };
-/** Scale factors the `scaled` keys are checked with (TeX's arithmetic, `texScaledSize` below). */
+/**
+ * The defaults options leave, as tex-file-faces.ts composes them: newtxtext's
+ * figure options choose \rmdefault (FIGURE_OPTIONS), `nohelv` and `nott`
+ * leave \sfdefault and \ttdefault the class's, and inconsolata's `nott` sets
+ * \rmdefault instead of \ttdefault; a hand-set \rmdefault before newtxtext's
+ * end of preamble is newtxtext's again, and its \familydefault is \rmdefault
+ * unless it names \sfdefault or \ttdefault then.
+ */
+const OPTION_DEFAULTS = [
+  ["article", String.raw`\usepackage[nohelv,nott]{newtxtext}`, { rm: "ntxtlf", sf: "cmss", tt: "cmtt", family: "ntxtlf" }],
+  ["article", String.raw`\usepackage[nott]{inconsolata}`, { rm: "zi4", sf: "cmss", tt: "cmtt" }],
+  ["article", String.raw`\usepackage{newtxtext}\renewcommand{\rmdefault}{ptm}`, { rm: "ntxtlf", family: "ntxtlf" }],
+  ["article", String.raw`\renewcommand{\familydefault}{\sfdefault}\usepackage{newtxtext}`, { family: "ntxtlf" }],
+  ["article", String.raw`\usepackage{newtxtext}\renewcommand{\familydefault}{\sfdefault}`, { family: "qhv" }],
+  ["article", String.raw`\usepackage{newtxtext}\renewcommand{\familydefault}{\ttdefault}`, { family: "ntxtt" }],
+  ["beamer", String.raw`\usepackage{newtxtext}`, { family: "ntxtlf" }],
+  ["article", String.raw`\renewcommand{\rmdefault}{ptm}\renewcommand{\sfdefault}{phv}\renewcommand{\ttdefault}{pcr}`, { rm: "ptm", sf: "phv", tt: "pcr", family: "ptm" }],
+];
+/** Scale factors the `scaled` keys are checked with (TeX's arithmetic, `texScaledSize` below), and newtxtext's helvratio. */
 const SCALES = ["0.9", "0.92", ".95", "0.85", "1.05", "0.8333"];
+const HELVRATIOS = ["0.9", ".94", "1"];
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...options });
@@ -144,6 +177,36 @@ function familyScale(probes, candidates) {
   return factor;
 }
 
+
+/** The defaults an article leaves after a preamble, read in the document. */
+function probeArticleDefaults(preamble) {
+  const log = pdflatex("article", preamble, String.raw`\message{DEFAULTS rm=\rmdefault;sf=\sfdefault;tt=\ttdefault;family=\familydefault;=END}`);
+  const match = /DEFAULTS (?<body>.*?);=END/u.exec(log);
+  if (!match?.groups) throw new Error(`No defaults for ${preamble}`);
+  return Object.fromEntries(match.groups.body.split(";").map((pair) => pair.split("=")));
+}
+
+/** \strip@pt of a dimension in sp: \the's digits without "pt" and a trailing ".0". */
+function stripPt(sp) {
+  return String(printScaled(sp)).replace(/\.0$/u, "");
+}
+
+/** The factor newtxtext loads qhv at: \@tempdima=<scale>\p@ \@tempdima=<helvratio>\@tempdima, \strip@pt (tex-file-faces.ts does the same). */
+function qhvFactor(scale, helvratio) {
+  return stripPt(texScaledSizeSp(texScaledSizeSp(1, scale) / 65536, helvratio));
+}
+
+const sameFace = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const shapeFaces = (probes, series, shape) => {
+  const sized = probes.filter((probe) => probe.series === series && probe.shape === shape);
+  const faces = [...new Set(sized.map((probe) => probe.face))];
+  // Scalable faces (every .fd these packages use): one face for all sizes.
+  return faces.length === 1 ? faces[0] : sized.map((probe) => [probe.size, probe.face]);
+};
+/** An object literal with an entry per line. */
+const compact = (object) => `{\n${Object.entries(object).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)},`).join("\n")}\n}`;
+const applyRules = (face, rules) => rules.reduce((name, [pattern, replacement]) => name.replace(new RegExp(pattern, "u"), replacement), face);
+
 function main() {
   const defaults = {};
   for (const [name, usepackage] of Object.entries({ ...PACKAGES, ...COMBINATIONS, none: "" })) {
@@ -158,8 +221,15 @@ function main() {
   const packages = {};
   const shapes = {};
   const scales = {};
-  const fontdimens = {};
+  const bare = {};
   const familyPackage = {};
+  /** Each package's probes of a family, by encoding. */
+  const packageProbes = {};
+  const bareCache = new Map();
+  const bareProbesOf = (encoding, family) => {
+    if (!bareCache.has(`${encoding}/${family}`)) bareCache.set(`${encoding}/${family}`, probeFaces("", encoding, family));
+    return bareCache.get(`${encoding}/${family}`);
+  };
   for (const [name, usepackage] of Object.entries(PACKAGES)) {
     const entry = {};
     for (const role of ["rm", "sf", "tt"]) {
@@ -176,53 +246,103 @@ function main() {
     packages[name] = entry;
     for (const role of ["rm", "sf", "tt"]) {
       const nfssFamily = entry[role];
-      if (!nfssFamily || familyPackage[nfssFamily]) continue;
-      familyPackage[nfssFamily] = name;
+      if (!nfssFamily) continue;
       for (const encoding of ENCODINGS) {
         const probes = probeFaces(usepackage, encoding, nfssFamily);
+        (packageProbes[`${name}/${nfssFamily}`] ??= {})[encoding] = probes;
         const factor = familyScale(probes, ["0.94", "0.95", "0.9", "0.92"]);
-        if (factor) scales[nfssFamily] = factor;
-        for (const series of SERIES) {
-          for (const shape of SHAPES) {
-            const sized = probes.filter((probe) => probe.series === series && probe.shape === shape);
-            const faces = [...new Set(sized.map((probe) => probe.face))];
-            // Scalable faces (every .fd these packages use): one face for all sizes.
-            shapes[`${encoding}/${nfssFamily}/${series}/${shape}`] = faces.length === 1 ? faces[0] : sized.map((probe) => [probe.size, probe.face]);
-          }
-        }
         const hyphenchars = new Set(probes.map((probe) => probe.hyphenchar));
         if (hyphenchars.size !== 1) throw new Error(`${encoding}/${nfssFamily}: hyphenchar differs between faces`);
         const hyphenchar = [...hyphenchars][0];
-        console.log(`${encoding}/${nfssFamily}: ${new Set(probes.map((probe) => probe.face)).size} faces, scale ${factor ?? 1}, hyphenchar ${hyphenchar}`);
-        if (hyphenchar < 0) (entry.noHyphenation ??= []).includes(nfssFamily) || entry.noHyphenation.push(nfssFamily);
         // A family's load code may change a face's spacing (\fontdimen): the
-        // values it sets are recorded, every other one must be the TFM's.
+        // values it sets with the package's options are recorded; every
+        // other one must be the TFM's.
         const overrides = familyFontdimens(probes, nfssFamily, encoding);
         if (Object.keys(overrides).length > 0) {
-          if (fontdimens[nfssFamily] && JSON.stringify(fontdimens[nfssFamily]) !== JSON.stringify(overrides)) throw new Error(`${nfssFamily}: \\fontdimen overrides differ between encodings`);
-          fontdimens[nfssFamily] = overrides;
-          console.log(`${encoding}/${nfssFamily}: sets ${JSON.stringify(overrides)}`);
+          const spacing = entry.spacing ??= { families: [], options: {} };
+          if (spacing.options[""] && !sameFace(spacing.options[""], overrides)) throw new Error(`${name}/${nfssFamily}: \\fontdimen overrides differ between encodings or families`);
+          spacing.options[""] = overrides;
+          if (!spacing.families.includes(nfssFamily)) spacing.families.push(nfssFamily);
+          console.log(`${name} ${encoding}/${nfssFamily}: sets ${JSON.stringify(overrides)}`);
+        }
+        if (hyphenchar < 0) (entry.noHyphenation ??= []).includes(nfssFamily) || entry.noHyphenation.push(nfssFamily);
+        // The family named by hand, without the package: its .fd file alone.
+        const bareProbes = bareProbesOf(encoding, nfssFamily);
+        const bareFactor = familyScale(bareProbes, ["0.94", "0.95", "0.9", "0.92"]);
+        if (bareFactor && (scales[nfssFamily] ?? bareFactor) !== bareFactor) throw new Error(`${nfssFamily}: scale differs between encodings`);
+        if (bareFactor) scales[nfssFamily] = bareFactor;
+        if ((factor ?? "1") !== (bareFactor ?? "1")) (entry.scales ??= {})[nfssFamily] = factor ?? "1";
+        if (new Set(bareProbes.map((probe) => probe.hyphenchar)).size !== 1 || bareProbes[0].hyphenchar !== hyphenchar) throw new Error(`${encoding}/${nfssFamily}: hyphenchar without ${name} differs`);
+        if (Object.keys(familyFontdimens(bareProbes, nfssFamily, encoding)).length > 0) throw new Error(`${encoding}/${nfssFamily}: its .fd alone changes \\fontdimen values`);
+        console.log(`${name} ${encoding}/${nfssFamily}: ${new Set(probes.map((probe) => probe.face)).size} faces, scale ${factor ?? 1} (${bareFactor ?? 1} by hand), hyphenchar ${hyphenchar}`);
+        if (familyPackage[nfssFamily] && familyPackage[nfssFamily] !== name) {
+          for (const series of SERIES) for (const shape of SHAPES) {
+            if (!sameFace(shapes[`${encoding}/${nfssFamily}/${series}/${shape}`], shapeFaces(probes, series, shape))) throw new Error(`${name}: ${encoding}/${nfssFamily}/${series}/${shape} differs from ${familyPackage[nfssFamily]}'s`);
+          }
+          continue;
+        }
+        for (const series of SERIES) {
+          for (const shape of SHAPES) {
+            const key = `${encoding}/${nfssFamily}/${series}/${shape}`;
+            shapes[key] = shapeFaces(probes, series, shape);
+            const byHand = shapeFaces(bareProbes, series, shape);
+            if (!sameFace(byHand, shapes[key])) bare[key] = byHand;
+          }
         }
       }
+      familyPackage[nfssFamily] ??= name;
     }
   }
 
-  // The `scaled` keys: every factor gives NFSS's sizes by texScaledSizeSp,
-  // and `scaled` alone is a factor of its own (helvet's .95) or none.
-  for (const [name, family] of Object.entries(SCALE_OPTIONS)) {
+  // The `scaled` keys: every factor gives NFSS's sizes by texScaledSizeSp
+  // (but for a shape the .fd substitutes from another family's, which stays
+  // unscaled), and `scaled` alone is a factor of its own (helvet's .95) or none.
+  for (const [name, families] of Object.entries(SCALE_OPTIONS)) {
+    const unscaled = {};
     for (const factor of SCALES) {
       for (const encoding of ENCODINGS) {
-        const probes = probeFaces(String.raw`\usepackage[scaled=${factor}]{${name}}`, encoding, family).filter((probe) => probe.series === "m" && probe.shape === "n");
-        for (const probe of probes) {
-          const expected = printScaled(texScaledSizeSp(probe.size, factor));
-          if (probe.at !== expected) throw new Error(`${name} scaled=${factor}: ${probe.size}pt is at ${probe.at}pt, not ${expected}pt`);
+        for (const family of families) {
+          const probes = probeFaces(String.raw`\usepackage[scaled=${factor}]{${name}}`, encoding, family).filter((probe) => SIZES.indexOf(probe.size) % 3 === 0);
+          const keys = new Set();
+          for (const probe of probes) {
+            const expected = printScaled(texScaledSizeSp(probe.size, factor));
+            const at = probe.at ?? probe.size;
+            if (at === probe.size && at !== expected) keys.add(`${probe.series}/${probe.shape}`);
+            else if (at !== expected) throw new Error(`${name} scaled=${factor}: ${family}/${probe.series}/${probe.shape} ${probe.size}pt is at ${probe.at}pt, not ${expected}pt`);
+          }
+          const list = [...keys].sort();
+          const key = `${encoding}/${family}`;
+          if (unscaled[key] && !sameFace(unscaled[key], list)) throw new Error(`${name} scaled: ${key}'s unscaled shapes differ (${list}, ${unscaled[key]})`);
+          unscaled[key] = list;
         }
       }
     }
-    const bare = familyScale(probeFaces(String.raw`\usepackage[scaled]{${name}}`, "OT1", family), [".95", "0.95", "0.9", "0.92"]);
-    packages[name].scaled = { family, ...(bare ? { bare } : {}) };
-    console.log(`${name} scaled: sizes agree; \`scaled\` alone is ${bare ?? 1}`);
+    const scaled = { families };
+    const nonEmpty = Object.fromEntries(Object.entries(unscaled).filter(([, list]) => list.length > 0));
+    if (Object.keys(nonEmpty).length > 0) scaled.unscaled = nonEmpty;
+    if (name !== "newtxtext") {
+      // newtxtext's `scaled` takes a value.
+      const bareFactor = familyScale(probeFaces(String.raw`\usepackage[scaled]{${name}}`, "OT1", families[0]), [".95", "0.95", "0.9", "0.92"]);
+      if (bareFactor) scaled.bare = bareFactor;
+    }
+    packages[name].scaled = scaled;
+    console.log(`${name} scaled: sizes agree; \`scaled\` alone is ${scaled.bare ?? 1}; unscaled ${JSON.stringify(nonEmpty)}`);
   }
+
+  // newtxtext's helvratio: qhv is loaded at helvratio times `scaled`, in TeX's arithmetic (qhvFactor).
+  for (const scale of ["1", ...SCALES.slice(0, 3)]) {
+    for (const ratio of HELVRATIOS) {
+      const factor = qhvFactor(scale, ratio);
+      const probes = probeFaces(String.raw`\usepackage[scaled=${scale},helvratio=${ratio}]{newtxtext}`, "T1", "qhv").filter((probe) => probe.series === "m" && probe.shape === "n");
+      for (const probe of probes) {
+        const expected = printScaled(texScaledSizeSp(probe.size, factor));
+        if ((probe.at ?? probe.size) !== expected) throw new Error(`newtxtext scaled=${scale},helvratio=${ratio}: qhv ${probe.size}pt is at ${probe.at}pt, not ${expected}pt (${factor})`);
+      }
+    }
+  }
+  if (packages.newtxtext.scales?.qhv !== qhvFactor("1", "0.94")) throw new Error(`newtxtext: qhv's factor ${packages.newtxtext.scales?.qhv} is not helvratio's .94`);
+  packages.newtxtext.helvratio = { family: "qhv", ratio: packages.newtxtext.scales.qhv };
+  console.log("newtxtext helvratio: qhv's sizes agree");
 
   // Variant options: the faces' names end in the sum of the options' numbers.
   for (const [name, options] of Object.entries(VARIANT_OPTIONS)) {
@@ -248,18 +368,123 @@ function main() {
     console.log(`${name} variants: ${JSON.stringify(variants)}`);
   }
 
+  // newtxtext's figure families: the options select \rmdefault, whose faces
+  // are ntxtlf's renamed (derived), its theorem font's (sl) by their own rule.
+  const derived = {};
+  const figures = {};
+  for (const [figure, options] of Object.entries(FIGURE_OPTIONS)) {
+    const usepackage = String.raw`\usepackage[${options}]{newtxtext}`;
+    const { rm } = probeArticleDefaults(usepackage);
+    figures[figure] = rm;
+    if (rm === packages.newtxtext.rm) continue;
+    // Each encoding's theorem font (sl) follows its own figure style.
+    const found = [[`^(ntx-.+)-tlf-`, `$1-${figure}-`]];
+    for (const encoding of ENCODINGS) {
+      const probes = probeFaces(String.raw`\usepackage{newtxtext}`, encoding, rm);
+      const suffix = encoding.toLowerCase();
+      const theorem = ["tlf", "osf", "lf", "tosf"].find((candidate) => {
+        const rules = [...found, ...(candidate === "tlf" ? [] : [[`^(ntxth-.+)-tlf-${suffix}$`, `$1-${candidate}-${suffix}`]])];
+        return SERIES.every((series) => SHAPES.every((shape) => {
+          const base = shapes[`${encoding}/${packages.newtxtext.rm}/${series}/${shape}`];
+          return typeof base === "string" && shapeFaces(probes, series, shape) === applyRules(base, rules);
+        }));
+      });
+      if (theorem === undefined) throw new Error(`newtxtext[${options}]: ${encoding}/${rm}'s faces are not ${packages.newtxtext.rm}'s renamed`);
+      if (theorem !== "tlf") found.push([`^(ntxth-.+)-tlf-${suffix}$`, `$1-${theorem}-${suffix}`]);
+    }
+    derived[rm] = { from: packages.newtxtext.rm, rules: found };
+    console.log(`newtxtext[${options}]: ${rm} is ${packages.newtxtext.rm} by ${JSON.stringify(found)}`);
+  }
+  packages.newtxtext.figures = figures;
+
+  // Rename options: every face of the families is the rule's renaming of the
+  // package's, and the package's other families keep theirs.
+  for (const [name, options] of Object.entries(RENAME_OPTIONS)) {
+    for (const [option, { families, rules }] of Object.entries(options)) {
+      for (const encoding of ENCODINGS) {
+        for (const family of [...new Set([packages[name].rm, packages[name].sf, packages[name].tt, ...families])].filter(Boolean)) {
+          const probes = probeFaces(String.raw`\usepackage[${option}]{${name}}`, encoding, family);
+          const base = derived[family] ? null : packageProbes[`${name}/${family}`]?.[encoding];
+          for (const series of SERIES) for (const shape of SHAPES) {
+            const original = derived[family]
+              ? applyRules(shapes[`${encoding}/${derived[family].from}/${series}/${shape}`], derived[family].rules)
+              : shapeFaces(base, series, shape);
+            const expected = families.includes(family) ? applyRules(original, rules) : original;
+            if (shapeFaces(probes, series, shape) !== expected) throw new Error(`${name}[${option}] ${encoding}/${family}/${series}/${shape}: ${shapeFaces(probes, series, shape)}, not ${expected}`);
+          }
+        }
+      }
+      (packages[name].renames ??= {})[option] = { families, rules };
+      console.log(`${name}[${option}] renames ${families.join(", ")}'s faces`);
+    }
+  }
+
+  // Spacing options: the \fontdimen values each sets (alone or combined), on every face of the package's spaced families.
+  for (const [name, options] of Object.entries(SPACING_OPTIONS)) {
+    const spacing = packages[name].spacing ??= { families: [packages[name].rm], options: {} };
+    for (const option of options) {
+      let common = null;
+      for (const encoding of ENCODINGS) {
+        for (const family of [packages[name].rm, packages[name].sf, packages[name].tt].filter(Boolean)) {
+          const overrides = familyFontdimens(probeFaces(String.raw`\usepackage[${option}]{${name}}`, encoding, family), family, encoding);
+          if (!spacing.families.includes(family)) {
+            if (Object.keys(overrides).length > 0) throw new Error(`${name}[${option}]: ${family} is spaced too`);
+            continue;
+          }
+          if (common !== null && !sameFace(common, overrides)) throw new Error(`${name}[${option}]: \\fontdimen overrides differ between encodings`);
+          common = overrides;
+        }
+      }
+      spacing.options[option] = common;
+      console.log(`${name}[${option}] sets ${JSON.stringify(common)}`);
+    }
+    // newtxtext's figure families are spaced as its default one.
+    if (name === "newtxtext") {
+      for (const family of Object.keys(derived)) {
+        const overrides = familyFontdimens(probeFaces(String.raw`\usepackage[tighter]{newtxtext}`, "T1", family), family, "T1");
+        if (!sameFace(overrides, spacing.options.tighter)) throw new Error(`newtxtext[tighter]: ${family} is spaced differently`);
+        spacing.families.push(family);
+      }
+    }
+  }
+
+  // inconsolata's `nott` (\rmdefault, and its faces hyphenate) and
+  // `hyphenate` keep the spacing of no option.
+  for (const [option, family] of [["nott", "zi4"], ["hyphenate", "zi4"]]) {
+    for (const encoding of ENCODINGS) {
+      const probes = probeFaces(String.raw`\usepackage[${option}]{inconsolata}`, encoding, family);
+      if (probes.some((probe) => probe.hyphenchar !== 45)) throw new Error(`inconsolata[${option}]: ${family} does not hyphenate`);
+      if (!sameFace(familyFontdimens(probes, family, encoding), packages.inconsolata.spacing.options[""])) throw new Error(`inconsolata[${option}]: ${family} is spaced differently`);
+    }
+  }
+  for (const [documentClass, preamble, expected] of OPTION_DEFAULTS) {
+    const found = documentClass === "beamer" ? probeDefaults(preamble, "OT1") : probeArticleDefaults(preamble);
+    for (const [key, value] of Object.entries(expected)) {
+      if (found[key] !== value) throw new Error(`${preamble} (${documentClass}): ${key} is ${found[key]}, not ${value}`);
+    }
+  }
+  console.log("option defaults agree");
+
   writeFileSync(OUT, `${HEADER}// What pdfLaTeX's NFSS loads for the font packages times, helvet, newtxtext,
 // courier, mathptmx, txfonts and inconsolata (TeX Live 2023), probed with
-// \\fontname\\font. Faces are read from the TeX installation by
-// tex-file-fonts.ts.
+// \\fontname\\font, and for their families named by hand. Faces are read from
+// the TeX installation by tex-file-fonts.ts.
+
+/** Rules that rename a family's faces: a pattern and its replacement, applied to each face's name in order. */
+export type TexFileFontRenameRules = readonly (readonly [string, string])[];
 
 /**
  * The families a package sets (\\rmdefault, \\sfdefault, \\ttdefault, unless
  * the class's), the family \\familydefault names in a Beamer deck when not
  * \\sfdefault (Beamer's), \\bfdefault when changed, families whose faces
- * have \\hyphenchar -1, the family a \`scaled\` key scales (and the factor of
- * \`scaled\` alone), and options that select a variant of the faces (their
- * names end in the sum of the options' numbers instead of 0).
+ * have \\hyphenchar -1, the factor its .fd files load a family at when not
+ * that of the family named by hand, the families a \`scaled\` key scales (the
+ * factor of \`scaled\` alone; shapes substituted from another family stay
+ * unscaled), options that select a variant of the faces (their names end in
+ * the sum of the options' numbers instead of 0), options that rename faces,
+ * the \\fontdimen values its families are loaded with by spacing option
+ * ("" without one; factors of the face's quad, where they differ from the
+ * TFM's), and newtxtext's figure families and the ratio of qhv to its scale.
  */
 export const TEX_FILE_FONT_PACKAGES: Readonly<Record<string, {
   readonly rm?: string;
@@ -268,19 +493,23 @@ export const TEX_FILE_FONT_PACKAGES: Readonly<Record<string, {
   readonly familyDefault?: "rm" | "tt";
   readonly bf?: string;
   readonly noHyphenation?: readonly string[];
-  readonly scaled?: { readonly family: string; readonly bare?: string };
+  readonly scales?: Readonly<Record<string, string>>;
+  readonly scaled?: { readonly families: readonly string[]; readonly bare?: string; readonly unscaled?: Readonly<Record<string, readonly string[]>> };
   readonly variants?: Readonly<Record<string, number>>;
-}>> = ${JSON.stringify(packages, null, 2)};
+  readonly renames?: Readonly<Record<string, { readonly families: readonly string[]; readonly rules: TexFileFontRenameRules }>>;
+  readonly spacing?: { readonly families: readonly string[]; readonly options: Readonly<Record<string, Readonly<Record<string, number>>>> };
+  readonly figures?: Readonly<Record<string, string>>;
+  readonly helvratio?: { readonly family: string; readonly ratio: string };
+}>> = ${compact(packages)};
 
-/** The factor NFSS scales a family's sizes by (\`s*[factor]\`), unless a package's \`scaled\` key sets it. */
-export const TEX_FILE_FONT_SCALES: Readonly<Record<string, string>> = ${JSON.stringify(scales, null, 2)};
+/** The factor a family's .fd file scales its sizes by (\`s*[factor]\`), unless a package sets it. */
+export const TEX_FILE_FONT_SCALES: Readonly<Record<string, string>> = ${compact(scales)};
 
-/**
- * The \\fontdimen values a family's load code sets on every face it loads
- * (\\fontdimen2 \`space\`, 3 \`stretch\`, 4 \`shrink\`, 7 \`extraspace\`), as
- * factors of the face's quad; every other value is the TFM's.
- */
-export const TEX_FILE_FONT_DIMENS: Readonly<Record<string, Readonly<Record<string, number>>>> = ${JSON.stringify(fontdimens, null, 2)};
+/** Families whose faces are another's renamed (newtxtext's figure families: \`from\`'s faces by \`rules\`). */
+export const TEX_FILE_FONT_DERIVED: Readonly<Record<string, { readonly from: string; readonly rules: TexFileFontRenameRules }>> = ${compact(derived)};
+
+/** The faces that differ when a family is named by hand, without the package that sets it (its .fd file's defaults). */
+export const TEX_FILE_FONT_BARE: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = ${compact(bare)};
 
 /** The face NFSS loads for \`encoding/family/series/shape\`: one TFM for every size, or [size, face] pairs. */
 export const TEX_FILE_FONT_SHAPES: Readonly<Record<string, string | readonly (readonly [number, string])[]>> = {

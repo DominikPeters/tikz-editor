@@ -2,7 +2,24 @@ import type { Span } from "../../../ast/types.js";
 import { readTexBalancedDelimited, readTexControlSequence, skipTexComment, skipTexWhitespaceAndComments } from "../../../parser/tex-lexical.js";
 import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
 import type { TexMathFontPackageUse } from "../math/package-fonts.js";
-import { isTexFileFontPackage, texFileFontPackageUse, texFileFontSetup, type TexFileFontPackageUse, type TexFileFontSetup } from "./tex-file-faces.js";
+import {
+  isTexFileFontPackage,
+  texFileFontPackageUse,
+  texFileFontSetup,
+  type TexFileFontFamilyDefault,
+  texFileFontFamilyFilesMissingMessage,
+  texFileFontFamilyKind,
+  texFileFontFamilyUnavailableMessage,
+  texFileFontFamilyUnknownMessage,
+  texFileFontFilesMissingMessage,
+  texFileFontOptionIgnoredMessage,
+  texFileFontPackageOfRole,
+  texFileFontUnavailableMessage,
+  type TexFileFontPackageUse,
+  type TexFileFontRole,
+  type TexFileFontSetup,
+  type TexFileFontStep,
+} from "./tex-file-faces.js";
 
 /**
  * What a LaTeX preamble's package loads mean for its text fonts: the engine
@@ -31,6 +48,44 @@ export interface TexPreambleScan {
   readonly directlua: boolean;
   /** The family \familydefault names: \rmdefault unless a literal `\renewcommand{\familydefault}{\sfdefault}` (or \ttdefault) changes it. */
   readonly familyDefault: "rm" | "sf" | "tt";
+  /** The families it names by hand (\rmdefault, \sfdefault, \ttdefault and \familydefault), in order. */
+  readonly defaults: readonly TexFamilyDefaultLoad[];
+}
+
+/**
+ * A family named by hand, `\renewcommand{\rmdefault}{ptm}` (or \def), with
+ * the command it sets (`\rmdefault`) and its span; for \familydefault,
+ * `family` is the role its value names (`\sfdefault`: sf).
+ */
+export type TexFamilyDefaultLoad = TexFileFontFamilyDefault & { readonly command: string; readonly span: Span };
+
+const FAMILY_DEFAULT_ROLES: Readonly<Record<string, TexFamilyDefaultLoad["role"]>> = {
+  "\\rmdefault": "rm",
+  "\\sfdefault": "sf",
+  "\\ttdefault": "tt",
+  "\\familydefault": "family",
+};
+
+const RENEWED_FAMILY_DEFAULT = /^\*?\s*(?:\{\s*(\\(?:rm|sf|tt|family)default)\s*\}|(\\(?:rm|sf|tt|family)default))\s*\{\s*([A-Za-z0-9]+|\\(?:rm|sf|tt)default)\s*\}/u;
+const DEFINED_FAMILY_DEFAULT = /^\s*(\\(?:rm|sf|tt|family)default)\s*\{\s*([A-Za-z0-9]+|\\(?:rm|sf|tt)default)\s*\}/u;
+
+/**
+ * The family default a \renewcommand or \def (ending at `cursor`) sets,
+ * when its value is literal: a family name for \rmdefault, \sfdefault and
+ * \ttdefault, \rmdefault, \sfdefault or \ttdefault for \familydefault.
+ */
+function readTexFamilyDefault(text: string, command: { readonly from: number; readonly raw: string }, cursor: number): TexFamilyDefaultLoad | null {
+  const head = text.slice(cursor, cursor + 80);
+  const defined = command.raw === "\\def" ? DEFINED_FAMILY_DEFAULT.exec(head) : null;
+  const renewed = command.raw === "\\def" ? null : RENEWED_FAMILY_DEFAULT.exec(head);
+  const match = defined ?? renewed;
+  const name = defined ? defined[1] : renewed ? renewed[1] ?? renewed[2] : undefined;
+  const value = defined ? defined[2] : renewed?.[3];
+  const role = name !== undefined && Object.hasOwn(FAMILY_DEFAULT_ROLES, name) ? FAMILY_DEFAULT_ROLES[name] : undefined;
+  if (!match || !name || !value || !role) return null;
+  const reference = /^\\(rm|sf|tt)default$/u.exec(value)?.[1];
+  if ((role === "family") !== (reference !== undefined)) return null;
+  return { role, family: reference ?? value, command: name, span: { from: command.from, to: cursor + match[0].length } };
 }
 
 /**
@@ -44,6 +99,7 @@ export function scanTexPreamble(text: string): TexPreambleScan {
   const loads: TexPackageLoad[] = [];
   let directlua = false;
   let familyDefault: TexPreambleScan["familyDefault"] = "rm";
+  const defaults: TexFamilyDefaultLoad[] = [];
   const list = (span: Span) => text.slice(span.from + 1, span.to - 1).replace(/%[^\n]*/gu, "").split(",").map(part => part.trim()).filter(Boolean);
   let cursor = 0;
   while (cursor < text.length) {
@@ -60,12 +116,16 @@ export function scanTexPreamble(text: string): TexPreambleScan {
     if (!command) break;
     cursor = command.to;
     if (command.raw === "\\begin" && text.startsWith("{document}", skipTexWhitespaceAndComments(text, cursor))) {
-      return { preamble: text.slice(0, command.from), beginDocument: true, documentClass, loads, directlua, familyDefault };
+      return { preamble: text.slice(0, command.from), beginDocument: true, documentClass, loads, directlua, familyDefault, defaults };
     }
     if (command.raw === "\\directlua") directlua = true;
-    if (command.raw === "\\renewcommand") {
-      const family = /^\*?\s*(?:\{\s*\\familydefault\s*\}|\\familydefault)\s*\{\s*\\(rm|sf|tt)default\s*\}/u.exec(text.slice(cursor, cursor + 64))?.[1];
-      if (family === "rm" || family === "sf" || family === "tt") familyDefault = family;
+    if (command.raw === "\\renewcommand" || command.raw === "\\def") {
+      const set = readTexFamilyDefault(text, command, cursor);
+      if (set) {
+        defaults.push(set);
+        if (set.role === "family" && (set.family === "rm" || set.family === "sf" || set.family === "tt")) familyDefault = set.family;
+        cursor = set.span.to;
+      }
       continue;
     }
     if (command.raw !== "\\usepackage" && command.raw !== "\\RequirePackage" && command.raw !== "\\documentclass") continue;
@@ -83,7 +143,7 @@ export function scanTexPreamble(text: string): TexPreambleScan {
     const span = { from: command.from, to: required.to };
     for (const name of list(required)) loads.push({ name, options, span });
   }
-  return { preamble: text, beginDocument: false, documentClass, loads, directlua, familyDefault };
+  return { preamble: text, beginDocument: false, documentClass, loads, directlua, familyDefault, defaults };
 }
 
 const UNICODE_PACKAGES = new Set(["fontspec", "unicode-math", "polyglossia", "xeCJK", "xltxtra", "mathspec"]);
@@ -189,6 +249,10 @@ export interface TexPreambleFontPackages {
   /** The families the packages set, under the preamble's encoding (OT1 or T1). */
   readonly setup: TexFileFontSetup;
   readonly uses: readonly TexFontPackageLoad[];
+  /** The families named by hand (\rmdefault, \sfdefault, \ttdefault, \familydefault). */
+  readonly defaults: readonly TexFamilyDefaultLoad[];
+  /** The package loads and families named by hand, in order. */
+  readonly steps: readonly (TexFontPackageLoad | TexFamilyDefaultLoad)[];
 }
 
 /** Whether a preamble's text may load one of the symbol-font packages (a quick test before scanning it). */
@@ -202,32 +266,122 @@ export function texPreambleMathFontPackageUses(loads: readonly TexPackageLoad[])
     ? [{ name, options, from: span.from, to: span.to }] : []);
 }
 
-/** Whether a preamble's text may load one of the font packages (a quick test before scanning it). */
+/** Whether a preamble's text may load one of the font packages or name a family by hand (a quick test before scanning it). */
 export function mayLoadTexFontPackage(preamble: string): boolean {
-  return /times|helvet|newtxtext|courier|mathptmx|txfonts|inconsolata|zi4/u.test(preamble);
+  return /times|helvet|newtxtext|courier|mathptmx|txfonts|inconsolata|zi4|\\(?:rm|sf|tt|family)default/u.test(preamble);
 }
 
 /**
  * The pdfLaTeX font packages whose faces the preview reads from a TeX
- * installation, as literal \usepackage lines load them, in order: each sets
- * the families it names (times \rmdefault, \sfdefault and \ttdefault,
- * helvet \sfdefault, newtxtext all three and \familydefault, …), and
- * lmodern, which sets all three, undoes those before it. Only pdfLaTeX
- * documents in OT1 (no fontenc) or T1 use these fonts: under LuaLaTeX and
- * XeLaTeX the packages name families TU has no faces of, and NFSS
- * substitutes Latin Modern; T2A has no Times or Helvetica either.
+ * installation, as literal \usepackage lines load them, and the families
+ * the preamble names by hand (`defaults`, \renewcommand{\rmdefault}{ptm}),
+ * in order: each sets the families it names (times \rmdefault, \sfdefault
+ * and \ttdefault, helvet \sfdefault, newtxtext all three and
+ * \familydefault, …), and lmodern, which sets all three, undoes those before
+ * it. Only pdfLaTeX documents in OT1 (no fontenc) or T1 use these fonts:
+ * under LuaLaTeX and XeLaTeX the packages name families TU has no faces of,
+ * and NFSS substitutes Latin Modern; T2A has no Times or Helvetica either.
+ * Null when neither a package nor a family named by hand sets a family.
  */
-export function texPreambleFontPackages(loads: readonly TexPackageLoad[], engine: () => TexEngineName): TexPreambleFontPackages | null {
-  let uses: TexFontPackageLoad[] = [];
+export function texPreambleFontPackages(loads: readonly TexPackageLoad[], engine: () => TexEngineName, defaults: readonly TexFamilyDefaultLoad[] = []): TexPreambleFontPackages | null {
+  let steps: (TexFontPackageLoad | TexFamilyDefaultLoad)[] = [];
   let encoding = "OT1";
-  for (const load of loads) {
+  const at = (item: { readonly load: TexPackageLoad } | { readonly set: TexFamilyDefaultLoad }) => "load" in item ? item.load.span.from : item.set.span.from;
+  const ordered = [...loads.map(load => ({ load })), ...defaults.map(set => ({ set }))].sort((left, right) => at(left) - at(right));
+  for (const item of ordered) {
+    if ("set" in item) {
+      steps.push(item.set);
+      continue;
+    }
+    const { load } = item;
     if (load.name === "fontenc") encoding = load.options.at(-1) ?? encoding;
-    if (load.name === "lmodern") uses = [];
+    if (load.name === "lmodern") steps = [];
     if (!isTexFileFontPackage(load.name)) continue;
-    uses.push({ ...texFileFontPackageUse(load.name, load.options), span: load.span });
+    steps.push({ ...texFileFontPackageUse(load.name, load.options), span: load.span });
   }
-  if (uses.length === 0 || (encoding !== "OT1" && encoding !== "T1")) return null;
+  const uses = steps.filter((step): step is TexFontPackageLoad => !("role" in step));
+  const families = steps.filter((step): step is TexFamilyDefaultLoad => "role" in step);
+  if (steps.length === 0 || (encoding !== "OT1" && encoding !== "T1")) return null;
   if (engine() !== "pdflatex") return null;
-  const setup = texFileFontSetup(uses, encoding);
-  return setup ? { setup, uses } : null;
+  const setup = texFileFontSetup(steps.map((step): TexFileFontStep => step), encoding);
+  return setup ? { setup, uses, defaults: families, steps } : null;
+}
+
+/**
+ * The package or \renewcommand that set a role's family (the last one
+ * naming it; newtxtext sets \rmdefault at the end of the preamble), where a
+ * problem with that family's faces is reported.
+ */
+export function texPreambleFontFamilySetter(packages: TexPreambleFontPackages, role: TexFileFontRole): TexFontPackageLoad | TexFamilyDefaultLoad | undefined {
+  if (role === "rm") {
+    const newtxtext = [...packages.uses].reverse().find(use => use.name === "newtxtext");
+    if (newtxtext) return newtxtext;
+  }
+  for (const step of [...packages.steps].reverse()) {
+    if ("role" in step) {
+      if (step.role === role) return step;
+    } else if (texFileFontPackageOfRole([step], role)) return step;
+  }
+  return undefined;
+}
+
+/** A problem with a preamble's text font packages or the families it names by hand, at the \usepackage or \renewcommand. */
+export interface TexPreambleFontWarning {
+  /** An option the preview does not apply; fonts it cannot read (no TeX installation); a family it has no faces of; a face the installation lacks. */
+  readonly kind: "option-ignored" | "unavailable" | "family-unknown" | "files-missing";
+  readonly span: Span;
+  readonly message: string;
+}
+
+/**
+ * What a preview says about a preamble's font packages before it loads a
+ * face: options it does not apply, at each \usepackage; without a TeX
+ * installation, each package and each family named by hand whose faces it
+ * would read from one; a family named by hand that it has no faces of (the
+ * current fonts set its text).
+ */
+export function texPreambleFontWarnings(packages: TexPreambleFontPackages, available: boolean): TexPreambleFontWarning[] {
+  const warnings: TexPreambleFontWarning[] = [];
+  for (const use of packages.uses) {
+    for (const option of use.ignored ?? []) warnings.push({ kind: "option-ignored", span: use.span, message: texFileFontOptionIgnoredMessage(use.name, option) });
+  }
+  if (!available) for (const use of packages.uses) warnings.push({ kind: "unavailable", span: use.span, message: texFileFontUnavailableMessage(use.name) });
+  for (const set of packages.defaults) {
+    // Only the family each role ends up with is set.
+    if (set.role === "family" || texPreambleFontFamilySetter(packages, set.role) !== set) continue;
+    const kind = texFileFontFamilyKind(packages.setup, set.family);
+    if (kind === null) warnings.push({ kind: "family-unknown", span: set.span, message: texFileFontFamilyUnknownMessage(set.command, set.family) });
+    else if (kind === "tex-file" && !available) warnings.push({ kind: "unavailable", span: set.span, message: texFileFontFamilyUnavailableMessage(set.command, set.family) });
+  }
+  return warnings.sort((left, right) => left.span.from - right.span.from);
+}
+
+/**
+ * Warnings at the package or \renewcommand that set a family whose face the
+ * TeX installation lacks (a missing TFM or Type 1 file), once a load has
+ * tried it: `faces` are the faces asked for, with the role each is of.
+ */
+export function texPreambleFontFileWarnings(
+  packages: TexPreambleFontPackages,
+  faces: Iterable<readonly [string, TexFileFontRole]>,
+  failure: (id: string) => string | undefined,
+  source: string
+): TexPreambleFontWarning[] {
+  const warnings: TexPreambleFontWarning[] = [];
+  const reported = new Set<string>();
+  for (const [id, role] of faces) {
+    const missing = failure(id);
+    if (missing === undefined) continue;
+    const setter = texPreambleFontFamilySetter(packages, role);
+    if (!setter || reported.has(`${setter.span.from}:${missing}`)) continue;
+    reported.add(`${setter.span.from}:${missing}`);
+    warnings.push({
+      kind: "files-missing",
+      span: setter.span,
+      message: "role" in setter
+        ? texFileFontFamilyFilesMissingMessage(setter.command, setter.family, missing, source)
+        : texFileFontFilesMissingMessage(setter.name, missing, source),
+    });
+  }
+  return warnings;
 }

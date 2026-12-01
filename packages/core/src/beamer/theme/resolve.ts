@@ -16,7 +16,7 @@ import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./te
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
 import { scanBeamerFontPackages, scanBeamerLanguageSetup } from "./fontenc.js";
 import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
-import { texFileFontUnavailableMessage } from "../../text/tex/fonts/tex-file-faces.js";
+import { texPreambleFontWarnings } from "../../text/tex/fonts/preamble-fonts.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
 import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "../project-files.js";
@@ -616,19 +616,25 @@ function executingThemeUseList(document: BeamerDocumentModel): BeamerThemeUse[] 
  * become serif, while math letters and digits, which Beamer takes from
  * \sfdefault, stay sans.
  */
+const BEAMER_FONT_WARNING_CODES = {
+  "option-ignored": "beamer-font-option-ignored",
+  unavailable: "beamer-font-unavailable",
+  "family-unknown": "beamer-font-family-unknown",
+  "files-missing": "beamer-font-files-missing",
+} as const;
+
 function applyBeamerFontPackages(state: MutableTheme, preamble: BeamerDocumentModel, t2a: boolean): void {
   const packages = scanBeamerFontPackages(preamble);
   if (!packages || t2a) return;
-  if (!texFileFontsAvailable()) {
-    for (const use of packages.uses) {
-      state.diagnostics.push({ severity: "warning", code: "beamer-font-unavailable", span: use.span,
-        message: texFileFontUnavailableMessage(use.name) });
-    }
-    return;
+  const available = texFileFontsAvailable();
+  for (const warning of texPreambleFontWarnings(packages, available)) {
+    state.diagnostics.push({ severity: "warning", code: BEAMER_FONT_WARNING_CODES[warning.kind], span: warning.span, message: warning.message });
   }
+  // Without the packages' faces the deck keeps its fonts.
+  if (!available && packages.uses.length > 0) return;
   const setup = Object.freeze({ ...packages.setup, families: Object.freeze({ ...packages.setup.families }), scales: Object.freeze({ ...packages.setup.scales }) });
   for (const font of Object.values(state.fonts)) {
-    font.textPackages = setup;
+    if (available) font.textPackages = setup;
     if (setup.familyDefault === "rm" && font.family === "sans" && font.typeface === undefined) {
       font.family = "serif";
       font.mathFamily ??= "sans";
