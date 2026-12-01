@@ -5,6 +5,7 @@ mod presentation;
 mod update_preferences;
 mod portable;
 mod snap_layout;
+mod tex_font_files;
 mod windows_accent;
 
 use assistant::{
@@ -2378,8 +2379,7 @@ fn find_system_font(name: &str) -> Option<PathBuf> {
 }
 
 fn find_tex_font(name: &str) -> Option<PathBuf> {
-    let kpsewhich = find_executable_base("kpsewhich")?;
-    let output = std::process::Command::new(kpsewhich).arg(name).output().ok()?;
+    let output = tex_font_files::kpsewhich_command()?.arg(name).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -3368,6 +3368,7 @@ pub fn run() {
             desktop_read_linked_text,
             desktop_read_local_asset,
             desktop_find_font,
+            tex_font_files::desktop_read_tex_font_files,
             desktop_write_linked_text,
             desktop_sync_linked_file_watches,
             desktop_sync_local_asset_watches,
