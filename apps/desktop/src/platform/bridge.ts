@@ -15,6 +15,7 @@ import type {
 } from "@tikz-editor/app/platform/types";
 import type { FileRevision } from "@tikz-editor/app/store/types";
 import type { Update } from "@tauri-apps/plugin-updater";
+import { readTexFontFilesFromShell } from "./tex-font-files";
 
 export type DesktopOpenTextResult = {
   /** One-based source line requested by another local editor. */
@@ -84,6 +85,8 @@ export type DesktopBridge = {
   readLinkedText?: (path: string) => Promise<DesktopLinkedTextReadResult>;
   readLocalAsset?: (path: string) => Promise<DesktopLocalAssetReadResult>;
   findFont?: (names: readonly string[], byFileName: boolean) => Promise<string | null>;
+  /** TeX font files by kpsewhich name, in order; null when not found. */
+  readTexFontFiles?: (names: readonly string[]) => Promise<(Uint8Array | null)[]>;
   listGraphicsFiles?: (directory: string) => Promise<GraphicsFileListing>;
   writeGraphicsFile?: (path: string, bytesBase64: string) => Promise<GraphicsFileWriteResult>;
   moveGraphicsFile?: (from: string, to: string) => Promise<GraphicsFileWriteResult>;
@@ -241,6 +244,7 @@ export function createDefaultBridge(): DesktopBridge {
     readLinkedText: async (path) => await invoke<DesktopLinkedTextReadResult>("desktop_read_linked_text", { path }),
     readLocalAsset: async (path) => await invoke<DesktopLocalAssetReadResult>("desktop_read_local_asset", { path }),
     findFont: async (names, byFileName) => await invoke<string | null>("desktop_find_font", { names, byFileName }),
+    readTexFontFiles: readTexFontFilesFromShell,
     listGraphicsFiles: async (directory) => await invoke<GraphicsFileListing>("desktop_list_graphics_files", { directory }),
     writeGraphicsFile: async (path, bytesBase64) => await invoke<GraphicsFileWriteResult>("desktop_write_graphics_file", { path, bytesBase64 }),
     moveGraphicsFile: async (from, to) => await invoke<GraphicsFileWriteResult>("desktop_move_graphics_file", { from, to }),

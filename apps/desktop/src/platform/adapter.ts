@@ -15,6 +15,7 @@ import {
   createNativeDesktopMenuManager,
   serializeDesktopContextMenuItems
 } from "./native-menu";
+import { createDesktopTexFontFiles } from "./tex-font-files";
 import { createWindowFrame } from "./window-frame";
 
 export type DesktopPlatformEnvironment = {
@@ -251,6 +252,10 @@ export function createDesktopPlatformAdapter(env: DesktopPlatformEnvironment = {
   return {
     id: "desktop-tauri",
     presentation: createDesktopPresentationApi(),
+    texFontFiles: createDesktopTexFontFiles(async (names) => {
+      const read = getBridge().readTexFontFiles;
+      return read ? await read(names) : names.map(() => null);
+    }),
     persistence: {
       load: (key) => storage.getItem(key),
       save: (key, value) => {

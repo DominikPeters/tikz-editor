@@ -3,11 +3,14 @@ import type { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { BackgroundThrottlingPolicy, Monitor } from "@tauri-apps/api/window";
 import type { EditorPlatform } from "@tikz-editor/app/platform/types";
 import { resolvePlatformStorage } from "@tikz-editor/app/platform/storage";
+import { createDesktopTexFontFiles, readTexFontFilesFromShell } from "./tex-font-files";
 
 /** Auxiliary windows do not consume file-open queues, initialize the assistant, or own app menus. */
 export function createDesktopPresentationWindowPlatform(): EditorPlatform {
   const storage = resolvePlatformStorage();
-  return { id: "desktop-tauri", persistence: { load: key => storage.getItem(key), save: (key, value) => { storage.setItem(key, value); } }, presentation: createDesktopPresentationApi() };
+  return { id: "desktop-tauri", persistence: { load: key => storage.getItem(key), save: (key, value) => { storage.setItem(key, value); } }, presentation: createDesktopPresentationApi(),
+    // Slides set in the editor's fonts look the same on the audience screen.
+    texFontFiles: createDesktopTexFontFiles(readTexFontFilesFromShell) };
 }
 
 function displayId(monitor: Monitor, all: Monitor[]): string {
