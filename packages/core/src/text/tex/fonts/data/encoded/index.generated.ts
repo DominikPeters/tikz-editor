@@ -84,6 +84,9 @@ export const ENCODED_TEX_FONT_FACES: Readonly<Record<string, readonly [EncodedTe
   "ecrm2488": ["T1", "t1-cmr", "rm", "ecrm1000"],
   "ecrm2986": ["T1", "t1-cmr", "rm", "ecrm1000"],
   "ecrm3583": ["T1", "t1-cmr", "rm", "ecrm1000"],
+  "ecsi0500": ["T1", "t1-cmss", "ss", "ecss1000"],
+  "ecsi0600": ["T1", "t1-cmss", "ss", "ecss1000"],
+  "ecsi0700": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecsi0800": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecsi0900": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecsi1000": ["T1", "t1-cmss", "ss", "ecss1000"],
@@ -109,6 +112,9 @@ export const ENCODED_TEX_FONT_FACES: Readonly<Record<string, readonly [EncodedTe
   "ecsl2488": ["T1", "t1-cmr", "rm", "ecrm1000"],
   "ecsl2986": ["T1", "t1-cmr", "rm", "ecrm1000"],
   "ecsl3583": ["T1", "t1-cmr", "rm", "ecrm1000"],
+  "ecso0500": ["T1", "t1-cmss", "sx", "ecsx1000"],
+  "ecso0600": ["T1", "t1-cmss", "sx", "ecsx1000"],
+  "ecso0700": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecso0800": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecso0900": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecso1000": ["T1", "t1-cmss", "sx", "ecsx1000"],
@@ -120,6 +126,9 @@ export const ENCODED_TEX_FONT_FACES: Readonly<Record<string, readonly [EncodedTe
   "ecso2488": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecso2986": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecso3583": ["T1", "t1-cmss", "sx", "ecsx1000"],
+  "ecss0500": ["T1", "t1-cmss", "ss", "ecss1000"],
+  "ecss0600": ["T1", "t1-cmss", "ss", "ecss1000"],
+  "ecss0700": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecss0800": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecss0900": ["T1", "t1-cmss", "ss", "ecss1000"],
   "ecss1000": ["T1", "t1-cmss", "ss", "ecss1000"],
@@ -142,6 +151,9 @@ export const ENCODED_TEX_FONT_FACES: Readonly<Record<string, readonly [EncodedTe
   "ecst2488": ["T1", "t1-cmtt", "tt", "ectt1000"],
   "ecst2986": ["T1", "t1-cmtt", "tt", "ectt1000"],
   "ecst3583": ["T1", "t1-cmtt", "tt", "ectt1000"],
+  "ecsx0500": ["T1", "t1-cmss", "sx", "ecsx1000"],
+  "ecsx0600": ["T1", "t1-cmss", "sx", "ecsx1000"],
+  "ecsx0700": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecsx0800": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecsx0900": ["T1", "t1-cmss", "sx", "ecsx1000"],
   "ecsx1000": ["T1", "t1-cmss", "sx", "ecsx1000"],
@@ -495,4 +507,20 @@ export const ENCODED_TEX_FONT_SHAPES: Readonly<Record<string, readonly (readonly
   "T2A/cmtt/bx/it": [[5,"lait0800"],[6,"lait0800"],[7,"lait0800"],[8,"lait0800"],[9,"lait0900"],[10,"lait1000"],[10.95,"lait1095"],[12,"lait1200"],[14.4,"lait1440"],[17.28,"lait1728"],[20.74,"lait2074"],[24.88,"lait2488"],[29.86,"lait2986"],[35.83,"lait3583"]],
   "T2A/cmtt/bx/sl": [[5,"latt0800"],[6,"latt0800"],[7,"latt0800"],[8,"latt0800"],[9,"latt0900"],[10,"latt1000"],[10.95,"latt1095"],[12,"latt1200"],[14.4,"latt1440"],[17.28,"latt1728"],[20.74,"latt2074"],[24.88,"latt2488"],[29.86,"latt2986"],[35.83,"latt3583"]],
   "T2A/cmtt/bx/sc": [[5,"latt0800"],[6,"latt0800"],[7,"latt0800"],[8,"latt0800"],[9,"latt0900"],[10,"latt1000"],[10.95,"latt1095"],[12,"latt1200"],[14.4,"latt1440"],[17.28,"latt1728"],[20.74,"latt2074"],[24.88,"latt2488"],[29.86,"latt2986"],[35.83,"latt3583"]],
+};
+
+/**
+ * Beamer's faces for the shapes where they differ from the table above:
+ * beamerbasefont.sty declares its own T1/cmr and T1/cmss shapes, every size
+ * in its own face (t1cmss.fd sets 5–8pt in ecss0800) and no T1/cmss small caps.
+ */
+export const ENCODED_TEX_FONT_BEAMER_SHAPES: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
+  "T1/cmss/m/n": [[5,"ecss0500"],[6,"ecss0600"],[7,"ecss0700"],[8,"ecss0800"],[9,"ecss0900"],[10,"ecss1000"],[10.95,"ecss1095"],[12,"ecss1200"],[14.4,"ecss1440"],[17.28,"ecss1728"],[20.74,"ecss2074"],[24.88,"ecss2488"],[29.86,"ecss2986"],[35.83,"ecss3583"]],
+  "T1/cmss/m/it": [[5,"ecsi0500"],[6,"ecsi0600"],[7,"ecsi0700"],[8,"ecsi0800"],[9,"ecsi0900"],[10,"ecsi1000"],[10.95,"ecsi1095"],[12,"ecsi1200"],[14.4,"ecsi1440"],[17.28,"ecsi1728"],[20.74,"ecsi2074"],[24.88,"ecsi2488"],[29.86,"ecsi2986"],[35.83,"ecsi3583"]],
+  "T1/cmss/m/sl": [[5,"ecsi0500"],[6,"ecsi0600"],[7,"ecsi0700"],[8,"ecsi0800"],[9,"ecsi0900"],[10,"ecsi1000"],[10.95,"ecsi1095"],[12,"ecsi1200"],[14.4,"ecsi1440"],[17.28,"ecsi1728"],[20.74,"ecsi2074"],[24.88,"ecsi2488"],[29.86,"ecsi2986"],[35.83,"ecsi3583"]],
+  "T1/cmss/m/sc": [[5,"ecss0500"],[6,"ecss0600"],[7,"ecss0700"],[8,"ecss0800"],[9,"ecss0900"],[10,"ecss1000"],[10.95,"ecss1095"],[12,"ecss1200"],[14.4,"ecss1440"],[17.28,"ecss1728"],[20.74,"ecss2074"],[24.88,"ecss2488"],[29.86,"ecss2986"],[35.83,"ecss3583"]],
+  "T1/cmss/bx/n": [[5,"ecsx0500"],[6,"ecsx0600"],[7,"ecsx0700"],[8,"ecsx0800"],[9,"ecsx0900"],[10,"ecsx1000"],[10.95,"ecsx1095"],[12,"ecsx1200"],[14.4,"ecsx1440"],[17.28,"ecsx1728"],[20.74,"ecsx2074"],[24.88,"ecsx2488"],[29.86,"ecsx2986"],[35.83,"ecsx3583"]],
+  "T1/cmss/bx/it": [[5,"ecso0500"],[6,"ecso0600"],[7,"ecso0700"],[8,"ecso0800"],[9,"ecso0900"],[10,"ecso1000"],[10.95,"ecso1095"],[12,"ecso1200"],[14.4,"ecso1440"],[17.28,"ecso1728"],[20.74,"ecso2074"],[24.88,"ecso2488"],[29.86,"ecso2986"],[35.83,"ecso3583"]],
+  "T1/cmss/bx/sl": [[5,"ecso0500"],[6,"ecso0600"],[7,"ecso0700"],[8,"ecso0800"],[9,"ecso0900"],[10,"ecso1000"],[10.95,"ecso1095"],[12,"ecso1200"],[14.4,"ecso1440"],[17.28,"ecso1728"],[20.74,"ecso2074"],[24.88,"ecso2488"],[29.86,"ecso2986"],[35.83,"ecso3583"]],
+  "T1/cmss/bx/sc": [[5,"ecsx0500"],[6,"ecsx0600"],[7,"ecsx0700"],[8,"ecsx0800"],[9,"ecsx0900"],[10,"ecsx1000"],[10.95,"ecsx1095"],[12,"ecsx1200"],[14.4,"ecsx1440"],[17.28,"ecsx1728"],[20.74,"ecsx2074"],[24.88,"ecsx2488"],[29.86,"ecsx2986"],[35.83,"ecsx3583"]],
 };

@@ -1,4 +1,5 @@
 import {
+  ENCODED_TEX_FONT_BEAMER_SHAPES,
   ENCODED_TEX_FONT_FACES,
   ENCODED_TEX_FONT_FAMILY_LOADERS,
   ENCODED_TEX_FONT_OUTLINE_LOADERS,
@@ -112,17 +113,22 @@ export type EncodedTexFontShape = "n" | "it" | "sl" | "sc";
 /**
  * The face pdfLaTeX loads for an NFSS font: its table of sizes, and for a
  * size the table lacks the nearest size it has (as NFSS substitutes, with a
- * "Size substitution" warning).
+ * "Size substitution" warning). `documentClass` "beamer" takes the shapes
+ * beamerbasefont.sty declares itself (T1/cmss: ecss0600 at 6pt, where the
+ * standard classes load ecss0800).
  */
 export function encodedTexFontFace(
   encoding: EncodedTexFontEncoding,
   family: "cmr" | "cmss" | "cmtt",
   series: EncodedTexFontSeries,
   shape: EncodedTexFontShape,
-  atPt: number
+  atPt: number,
+  documentClass: "standard" | "beamer" = "standard"
 ): EncodedTexFontId | undefined {
   const key = `${encoding}/${family}/${series}/${shape}`;
-  const sizes = Object.hasOwn(ENCODED_TEX_FONT_SHAPES, key) ? ENCODED_TEX_FONT_SHAPES[key] : undefined;
+  const sizes = documentClass === "beamer" && Object.hasOwn(ENCODED_TEX_FONT_BEAMER_SHAPES, key)
+    ? ENCODED_TEX_FONT_BEAMER_SHAPES[key]
+    : Object.hasOwn(ENCODED_TEX_FONT_SHAPES, key) ? ENCODED_TEX_FONT_SHAPES[key] : undefined;
   let best: readonly [number, string] | undefined;
   for (const entry of sizes ?? []) {
     if (!best || Math.abs(entry[0] - atPt) < Math.abs(best[0] - atPt)) best = entry;

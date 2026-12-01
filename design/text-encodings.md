@@ -27,6 +27,22 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
   `cyryoal`, read through T2A, 2/2 minima); LuaTeX and XeTeX with `hyph-ru`.
 - Beamer's frame title ends with `\vskip0.25em` in `\normalsize`: an em is
   the font's quad, 0.99361 of the size for the EC/LH fonts at 10.95pt.
+- beamerbasefont.sty declares its own T1/cmr and T1/cmss shapes (its
+  `\EC@family`, which t2acmr.fd and t2acmss.fd also take): every size has its
+  own face, so `\tiny` (6pt) is `ecss0600` and 5pt `ecss0500`, where
+  t1cmss.fd, which the standard classes load, sets 5–8pt in `ecss0800`.
+  T1/cmss has no small caps there ("Font shape `T1/cmss/m/sc` undefined"):
+  `\textsc` in a sans deck is upright `ecss`, `\bfseries\scshape` `ecsx`.
+- Beamer's math alphabets (beamerbasefont.sty, unless the serif theme under
+  pdfLaTeX suppresses its replacements) are in `\encodingdefault`: `\mathit`
+  is `\mathfamilydefault`/m/it (`ecsi1095`, `ecsi0800`, `ecsi0600` at text,
+  script and scriptscript size of 10.95pt; LH's `lasi`; Latin Modern's
+  `lmsans10-oblique`, or `lmroman10-italic` with the serif theme under
+  LuaLaTeX), `\mathsf` `\sfdefault`/m/n, `\mathtt` `\ttdefault`/m/n, `\mathrm`
+  `\rmdefault`/m/n. `\mathbf` is `\mathfamilydefault`/b/n with
+  `\bfdefault` b, and math alphabets get no fallback from b to bx: T1 and
+  T2A cmss have no b, so `\mathbf` is `ecss`/`lass` (medium); TU/lmr/b/n is
+  `lmromandemi10-regular` at every size; TU/lmss/b/n is `lmsans10-bold`.
 
 ## Implementation
 
@@ -35,8 +51,15 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
   which slot each Unicode character takes (`\showbox` under utf8 inputenc,
   in batches under TeX's 100-error limit). TFMs are re-keyed from slots to
   code points, so the shaper stays Unicode-native, and stored as TFM-style
-  tables (fix_words, small value tables, pooled index arrays): all 412 faces
-  in six family modules.
+  tables (fix_words, small value tables, pooled index arrays): all 424 faces
+  in six family modules. The faces are probed in article and in beamer;
+  `ENCODED_TEX_FONT_BEAMER_SHAPES` holds Beamer's tables where they differ
+  (T1/cmss), and `encodedTexFontFace(…, "beamer")` reads them.
+- **Math alphabets** (`createBeamerTexMathFontProfile`, beamer/theme/font.ts):
+  `\mathit`, `\mathsf` and `\mathtt` resolve through the deck's text font
+  profile (EC/LH faces, font packages, Latin Modern), at the math style's
+  size; `\mathbf` is medium under T1/T2A cmss and `lmromandemi10` for Latin
+  Modern serif math. A fontspec family or Fira keeps the standard alphabets.
 - **Outlines**: one 10pt design per shape (rm, ti, cc, bx, bi, ss, sx, tt),
   shared by T1 and T2A (a `T2A:171` key where an encoding draws a glyph
   differently, as T2A's guillemets). Every other face draws its master's
@@ -60,7 +83,7 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
 
 | | gzip |
 |---|---|
-| Family metrics (6 modules, 412 faces) | 219 KB |
+| Family metrics (6 modules, 424 faces) | 229 KB |
 | Outline designs (8) | 516 KB |
 | Face index (loaded at startup) | 4 KB |
 | Russian patterns (pdfTeX, LuaTeX) | 18 + 24 KB |
@@ -70,7 +93,9 @@ modules import nothing (their loaders parse them), so the app's and the
 thumbnail worker's builds emit identical chunks and each is written once;
 the startup metric table is its own `tex-fonts` chunk in both builds
 (`apps/tex-font-chunks.ts`). With that, the frontend is 9.80 MB gzipped,
-T1/T2A included. A deck downloads only what it uses: a T2A sans deck about 46 KB of metrics,
+T1/T2A included. Beamer's 5–7pt T1 sans faces (12) added 10 KB to the
+T1 sans module (37.6 KB) and 0.1 KB to the minified startup index. A deck
+downloads only what it uses: a T2A sans deck about 46 KB of metrics,
 33–62 KB per design it shows, and 18 KB of patterns.
 
 ## Not implemented
@@ -79,7 +104,11 @@ TS1 symbols (`\texteuro` and the like keep the Latin Modern faces), other
 encodings (T2B/T2C, LGR, T5, …), patterns for Cyrillic languages other than
 Russian, `\accent` composites (é under T2A), ruhyphen's compound-word hyphen
 patterns and display-size outline designs. TikZ documents' encodings: see
-"TikZ text" below.
+"TikZ text" below. Math alphabets under `\boldmath` (TeX: `\mathit` and
+`\mathbf` are `ecss` in T1, `\mathrm` `ecrb`), and the serif theme's
+pdfLaTeX alphabets at Beamer's script sizes (TeX: `cmti8`, `cmr8`, `cmbx8`
+at 8pt, which the vendored Computer Modern metrics lack; the preview keeps
+the 7pt designs).
 
 # Font packages: times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata
 

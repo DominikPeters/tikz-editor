@@ -149,6 +149,81 @@ describe("a T1 Beamer frame with quotes and math", () => {
   });
 });
 
+describe("Beamer's math alphabets and small sizes", () => {
+  beforeAll(async () => {
+    await Promise.all([loadAllEncodedTexFonts(), loadAllTexGlyphOutlines()]);
+  });
+
+  const glyphsOf = async (preamble: string, body: string) => {
+    const prepared = prepareBeamerDocument(String.raw`\documentclass{beamer}
+${preamble}
+\begin{document}
+\begin{frame}${body}\end{frame}
+\end{document}`);
+    const render = await withTexGlyphOutlines(() => prepared.renderFrame({ frameIndex: 0 }));
+    expect(render.diagnostics).toEqual([]);
+    return buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs);
+  };
+
+  it("sets T1 alphabets in the EC faces and \\tiny in ecss0600, where pdfLaTeX does", async () => {
+    // beamerbasefont.sty: \mathit is \encodingdefault/\mathfamilydefault/m/it
+    // (ecsi, with its ff ligature), \mathbf T1/cmss/b/n, which T1 lacks
+    // (ecss), \mathsf and \mathtt the sans and typewriter families; its
+    // T1/cmss shapes have a face per size (ecss0600 for \tiny, ecss0500 at
+    // 5pt). The preview used cmti10, ecsx, cmss10, cmtt8 and ecss0800, 1.0pt
+    // short after \mathit{diff} and 3.9pt after the \tiny line.
+    const glyphs = await glyphsOf(String.raw`\usepackage[T1]{fontenc}`, String.raw`{Title}
+  Text $\mathit{diff}+\mathrm{d}x_{\mathit{ab}_{\mathit{cd}}}+\mathbf{v}+\mathsf{A}_{\mathtt{t}}$ end.
+
+  {\tiny Tiny $x^{2^{3}}$ text.}
+`);
+    expect(glyphs).toHaveLength(40);
+    // latex + dvitype: font, character, and position in pt from the page's
+    // top left (the trace numbers the ff ligature 11, as OT1 does).
+    const tex = [
+      ["ecsi1095", "d", 52.35284, 123.81697], ["ecsi1095", "\u000b", 60.51266, 123.81697],
+      ["cmss10", "+", 71.74678, 123.81697], ["ecrm1095", "d", 82.69676, 123.81697],
+      ["ecsi0800", "a", 93.79432, 125.73837], ["ecsi0600", "c", 102.5178, 127.32943],
+      ["ecss1095", "v", 124.27151, 123.81697], ["ecss1095", "A", 142.79246, 123.81697],
+      ["ectt0800", "t", 150.00619, 125.45945], ["ecss1095", ".", 174.39944, 123.81697],
+      ["ecss0600", "T", 28.45275, 137.41697], ["mathkerncmssi8", "x", 44.20457, 137.41697],
+      ["ecss0500", "2", 47.6912, 134.89917], ["ecss0500", "3", 50.89331, 132.8814],
+      ["ecss0600", ".", 68.92248, 137.41697],
+    ] as const;
+    for (const [font, char, x, y] of tex) {
+      const glyph = glyphs.find(candidate => candidate.fontName === font && String.fromCodePoint(candidate.code) === char);
+      expect(glyph, `${char} in ${font}`).toBeDefined();
+      expect(Math.abs((glyph?.x ?? 0) - x)).toBeLessThan(1e-3);
+      expect(Math.abs((glyph?.y ?? 0) - y)).toBeLessThan(1e-3);
+    }
+  });
+
+  const alphabets = String.raw`$\mathit{ab}_{\mathit{c}_{\mathit{d}}}\mathsf{e}_{\mathsf{g}_{\mathsf{h}}}\mathtt{k}_{\mathtt{m}}\mathbf{n}_{\mathbf{p}}$`;
+  // Each character's font and size: latex + dvitype for T2A, lualatex's
+  // \showbox and its DVI's font definitions for Latin Modern (TU/lmss/m/it is
+  // lmss/m/sl, TU/lmr/b/n lmromandemi10, one design at every size).
+  it.each([
+    { setup: "T2A", preamble: String.raw`\usepackage[T2A]{fontenc}`, tex: [
+      ["a", "lasi1095", 10.95], ["c", "lasi0800", 8], ["d", "lasi0600", 6], ["e", "lass1095", 10.95], ["g", "lass0800", 8], ["h", "lass0600", 6],
+      ["k", "latt1095", 10.95], ["m", "latt0800", 8], ["n", "lass1095", 10.95], ["p", "lass0800", 8],
+    ] },
+    { setup: "Latin Modern", preamble: "", tex: [
+      ["a", "lmsans10-oblique", 10.95], ["c", "lmsans8-oblique", 8], ["d", "lmsans8-oblique", 6], ["e", "lmsans10-regular", 10.95], ["g", "lmsans8-regular", 8],
+      ["h", "lmsans8-regular", 6], ["k", "lmmono10-regular", 10.95], ["m", "lmmono8-regular", 8], ["n", "lmsans10-bold", 10.95], ["p", "lmsans10-bold", 8],
+    ] },
+    { setup: "Latin Modern, serif theme", preamble: String.raw`\usefonttheme{serif}`, tex: [
+      ["a", "lmroman10-italic", 10.95], ["c", "lmroman8-italic", 8], ["d", "lmroman7-italic", 6], ["e", "lmsans10-regular", 10.95], ["g", "lmsans8-regular", 8],
+      ["h", "lmsans8-regular", 6], ["k", "lmmono10-regular", 10.95], ["m", "lmmono8-regular", 8], ["n", "lmromandemi10-regular", 10.95], ["p", "lmromandemi10-regular", 8],
+    ] },
+  ] as const)("sets \\mathit, \\mathsf, \\mathtt and \\mathbf in Beamer's alphabets ($setup)", async ({ preamble, tex }) => {
+    const glyphs = await glyphsOf(preamble, alphabets);
+    expect(tex.map(([char]) => {
+      const glyph = glyphs.find(candidate => String.fromCodePoint(candidate.code) === char);
+      return [char, glyph?.fontName, glyph?.fontSize];
+    })).toEqual(tex);
+  });
+});
+
 describe("Russian hyphenation", () => {
   beforeAll(() => Promise.all([loadTexLanguageHyphenation("ru-t2a"), loadTexLanguageHyphenation("ru")]));
 
