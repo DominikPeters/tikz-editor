@@ -320,4 +320,19 @@ describe("native TeX node text engine", () => {
     // The editor's glyph heights are rounded to .01pt.
     expect(halfHeights).toEqual([17.31377, 26.55474].map(bp => expect.closeTo(bp * 72.27 / 72, 2)));
   });
+
+  it("sizes a node box by Latin Modern's own glyph heights, as LuaLaTeX does", async () => {
+    // A is 7.16pt high in lmroman10 (OpenType) but 6.83pt in pdfLaTeX's cmr10
+    // TFM, so this box is LuaLaTeX's 18.84256bp half height (the PDF through
+    // mutool), and its lines 0.165pt above pdfLaTeX's (18.67982bp).
+    const result = await renderTikzToSvgAsync(String.raw`\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}
+\node[text width=3cm, draw] at (0,0) {Ax\\Ax\\Ax};
+\end{tikzpicture}
+\end{document}`);
+    const corners = /<path data-source-id="path:0" d="M [-\d.]+ ([-\d.]+) L [-\d.]+ [-\d.]+ L [-\d.]+ ([-\d.]+)/u.exec(result.svg.svg);
+    expect(Math.abs(Number(corners?.[1]) - Number(corners?.[2])) / 2).toBeCloseTo(18.84256 * 72.27 / 72, 3);
+  });
 });

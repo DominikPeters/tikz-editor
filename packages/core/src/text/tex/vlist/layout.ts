@@ -340,20 +340,18 @@ export function offsetPositionedTexVListItems(
   }));
 }
 
-export interface TexVListGlueSetOptions {
-  /**
-   * Count the horizontal-mode `\vspace` glue of paragraphs in this list
-   * (TeX's `\vadjust`): it reaches the vertical list after its line and is
-   * set with the list's other glue.
-   */
-  readonly paragraphAdjustments?: boolean;
-}
-
 export function texVListGlueSetForTargetHeight(
   items: readonly TexVListItem[],
   naturalHeight: TexLength,
   targetHeight: TexLength | undefined,
-  options: TexVListGlueSetOptions = {}
+  options: {
+    /**
+     * Count the horizontal-mode `\vspace` glue of paragraphs in this list
+     * (TeX's `\vadjust`): it reaches the vertical list after its line and is
+     * set with the list's other glue.
+     */
+    readonly paragraphAdjustments?: boolean;
+  } = {}
 ): TexVListGlueSet | null {
   if (!Number.isFinite(targetHeight) || targetHeight === undefined) {
     return null;

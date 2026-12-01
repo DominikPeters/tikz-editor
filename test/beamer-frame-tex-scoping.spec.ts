@@ -289,8 +289,8 @@ left\vspace*{\fill} foot
     for (const font of ["ecss1095", "ecss1000"]) {
       const ys = starts.filter(start => start?.fontName === font).map(start => start?.y ?? 0).sort((a, b) => a - b);
       const skip = font === "ecss1095" ? 13.6 : 12;
-      expect(ys[1]! - ys[0]!).toBeCloseTo(skip, 4);
-      expect(ys[2]! - ys[1]!).toBeCloseTo(skip, 4);
+      expect(ys[1] - ys[0]).toBeCloseTo(skip, 4);
+      expect(ys[2] - ys[1]).toBeCloseTo(skip, 4);
     }
   });
 });

@@ -238,9 +238,21 @@ T1 Beamer frame with times and inconsolata: all fonts match, x within lines
 within 0.0003pt, line origins within 0.0013pt. Also matched (not in the
 spec): times, txfonts, newtxtext, T1 alone and T1 + inconsolata documents
 (115 glyphs each). Seen while comparing, not caused by fonts: a ragged
-`text width` node in EC faces spaces words up to 0.0034pt differently;
-multi-line `text width` nodes in a frame use 1.2 × size as baseline skip
-(13.14pt at 10.95pt) where TeX uses the frame's \baselineskip (13.6pt).
+`text width` node in EC faces spaces words up to 0.0034pt differently.
+Node lines are spaced by the \baselineskip of their size (the frame's
+13.6pt at Beamer's 11pt \normalsize) or of the node font's explicit
+`\fontsize{size}{skip}`.
+
+A TikZ document without font packages keeps Latin Modern as LuaLaTeX sets
+it (TU, the OpenType faces), whose glyph heights and depths are their
+outlines' (A is 7.16pt high at 10pt, round letters reach 0.11pt below the
+baseline), where pdfLaTeX's cmr10 has its TFM's (A 6.83pt, no depth). A
+node box's height follows its first line's height and its last line's
+depth, so a centred node's lines sit up to (Δdepth − Δheight)/2 from
+pdfLaTeX's (0.165pt for `Ax\\Ax\\Ax` at 10pt in a `text width` node) and
+exactly where LuaLaTeX puts them. Node lengths in em and ex use the quad
+and x-height of the document's own text fonts (EC's quad is .99361 of its
+size); with the default fonts em is the size and ex cmr10's x-height.
 
 Not implemented: package options other than helvet's and inconsolata's
 `scaled` and inconsolata's `varl`/`varqu` (newtxtext's osf, scaled,
