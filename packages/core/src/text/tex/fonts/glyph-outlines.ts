@@ -96,6 +96,16 @@ export function registerTexGlyphOutlineLoader(fontId: string, loader: () => Prom
   generation += 1;
 }
 
+/**
+ * Drops the outlines of fonts whose data changed (fonts read from a TeX
+ * installation, when the platform's file source changes) and makes every
+ * render stale, so that layout and painting read the fonts afresh.
+ */
+export function invalidateTexFontData(fontIds: (fontId: string) => boolean): void {
+  for (const fontId of loaded.keys()) if (fontIds(fontId)) loaded.delete(fontId);
+  generation += 1;
+}
+
 /** Resolves once every outline load that is under way has finished. */
 export async function settleTexGlyphOutlineLoads(): Promise<void> {
   while (pending.size > 0) await Promise.all(pending.values());

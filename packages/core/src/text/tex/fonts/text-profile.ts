@@ -9,13 +9,14 @@ import type {
 } from "./types.js";
 import { texLength, type TexLength } from "../coordinates.js";
 import type { EncodedTexFontId } from "./encoded-fonts.js";
+import type { TexFileFontId } from "./tex-file-fonts.js";
 import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
 
 /**
  * A generated text font, a runtime OpenType font (runtime-registry.ts), or a
  * T1/T2A face (encoded-fonts.ts: EC `ec…` and LH `la…` names).
  */
-export type TexTextFontId = DefaultComputerModernTextFont | `otf:${string}` | EncodedTexFontId;
+export type TexTextFontId = DefaultComputerModernTextFont | `otf:${string}` | EncodedTexFontId | TexFileFontId;
 
 export interface TexTextFontProfile {
   readonly id: string;

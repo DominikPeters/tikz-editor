@@ -1,0 +1,167 @@
+import { registerTexFontDataProvider, trackTexFontDataLoad, invalidateTexFontData } from "./glyph-outlines.js";
+import { texEncodingSlotCodes, type TexTextEncoding } from "./tex-files/encodings.js";
+import { withOt1Accents } from "./tex-files/accents.js";
+import { loadTexFontFromFiles, type TexFileFont, type TexFontFileSource } from "./tex-files/resolve.js";
+import { onTexFontFileSourceChange, texFontFileSource } from "./tex-files/source.js";
+import type { GeneratedTexFont } from "./types.js";
+
+/**
+ * Fonts read from the TeX installation the platform's file source reads
+ * (tex-files/source.ts), by TFM name: the faces of pdfLaTeX font packages
+ * such as times, whose fonts are not vendored. A font is keyed by Unicode
+ * through its encoding's slot table, as the vendored faces are, and loads
+ * the first time a document asks for it; until it has loaded, or when there
+ * is no source or the font cannot be read, its stand-in (a Latin Modern
+ * face the caller names) sets the text, and `withTexGlyphOutlines` renders
+ * again once it has loaded. Fonts are cached per source: a new source drops
+ * them and makes every render stale.
+ */
+export type TexFileFontId = `tex:${string}`;
+
+interface Declared {
+  readonly tfm: string;
+  readonly encoding: TexTextEncoding;
+  readonly standIn: string;
+  readonly hyphenates: boolean;
+}
+
+const declared = new Map<string, Declared>();
+const fonts = new Map<string, TexFileFont>();
+const loads = new Map<string, Promise<TexFileFont | null>>();
+/** Fonts that could not be read from this source (missing files). */
+const failed = new Set<string>();
+/** Fonts a render asked for before they had loaded: it used the stand-in. */
+const missed = new Set<string>();
+/** Each source's files, read once (tex-files/resolve.ts parses each once). */
+let cachedSource: { readonly source: TexFontFileSource; readonly files: TexFontFileSource } | null = null;
+let epoch = 0;
+
+export function isTexFileFontId(id: string): id is TexFileFontId {
+  return id.startsWith("tex:");
+}
+
+/**
+ * The id under which the font `tfm` (a TFM name, as `phvr8t`) in
+ * `encoding` is resolved and drawn; `standIn` is the vendored face that sets
+ * its text until it has loaded.
+ */
+export function texFileFontId(tfm: string, encoding: TexTextEncoding, standIn: string, hyphenates = true): TexFileFontId {
+  const id: TexFileFontId = `tex:${tfm}`;
+  if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates });
+  return id;
+}
+
+/** False for a font whose \hyphenchar is -1 (typewriter families): TeX never hyphenates its words. */
+export function texFileFontHyphenates(id: string): boolean {
+  return declared.get(id)?.hyphenates ?? true;
+}
+
+/** Whether the platform can read fonts from a TeX installation. */
+export function texFileFontsAvailable(): boolean {
+  return texFontFileSource() !== null;
+}
+
+/** The font's metrics, once it has loaded from the current source. */
+export function texFileFont(id: string): GeneratedTexFont | undefined {
+  return fonts.get(id)?.font;
+}
+
+/** The face that sets a font's text while it loads, or when it cannot be read. */
+export function texFileFontStandIn(id: string): string {
+  return declared.get(id)?.standIn ?? "lmroman10-regular";
+}
+
+function sourceFiles(): TexFontFileSource | null {
+  const source = texFontFileSource();
+  if (!source) return null;
+  if (cachedSource?.source !== source) {
+    const read = new Map<string, Promise<Uint8Array | null>>();
+    cachedSource = {
+      source,
+      files: {
+        read(file) {
+          let bytes = read.get(file);
+          if (!bytes) {
+            bytes = source.read(file);
+            read.set(file, bytes);
+            // A failed read is retried by a later load.
+            bytes.catch(() => { read.delete(file); });
+          }
+          return bytes;
+        },
+      },
+    };
+  }
+  return cachedSource.files;
+}
+
+/** Loads the font from the current source; resolves to null if it cannot be read. */
+export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
+  const known = fonts.get(id);
+  if (known) return Promise.resolve(known);
+  const font = declared.get(id);
+  const files = sourceFiles();
+  if (!font || !files || failed.has(id)) return Promise.resolve(null);
+  let load = loads.get(id);
+  if (!load) {
+    const loadEpoch = epoch;
+    load = (async () => {
+      const codes = await texEncodingSlotCodes(font.encoding);
+      const loaded = await loadTexFontFromFiles(font.tfm, files, codes);
+      // OT1's accented letters are TeX's \accent constructions (accents.ts).
+      return font.encoding === "OT1" ? withOt1Accents(loaded, codes) : loaded;
+    })().then(
+      (loaded) => {
+        if (loadEpoch !== epoch) return null;
+        fonts.set(id, loaded);
+        return loaded;
+      },
+      () => {
+        if (loadEpoch === epoch) failed.add(id);
+        return null;
+      }
+    ).finally(() => { if (loadEpoch === epoch) loads.delete(id); });
+    loads.set(id, load);
+    void trackTexFontDataLoad(`tex-file:${id}:${loadEpoch}`, load, () => missed.has(id));
+  }
+  return load;
+}
+
+/** Loads several fonts (a deck's faces, before a frame is laid out). */
+export function loadTexFileFonts(ids: Iterable<string>): Promise<void> {
+  return Promise.all([...ids].map(loadTexFileFont)).then(() => {});
+}
+
+/**
+ * A render needs the font now and sets its text in the stand-in meanwhile;
+ * once it has loaded, renders are stale and `withTexGlyphOutlines` renders
+ * again.
+ */
+export function requestTexFileFont(id: string): void {
+  if (fonts.has(id) || failed.has(id) || !declared.has(id) || !texFontFileSource()) return;
+  missed.add(id);
+  void loadTexFileFont(id);
+}
+
+function outlineLoader(id: string): (() => Promise<(code: number) => string>) | undefined {
+  if (!isTexFileFontId(id)) return undefined;
+  return async () => {
+    await loadTexFileFont(id);
+    // Read at paint time, so that a later source's font is drawn once it has loaded.
+    return (code: number) => fonts.get(id)?.outline(code) ?? "";
+  };
+}
+
+registerTexFontDataProvider({ outlineLoader, preloadAll: () => Promise.resolve() });
+
+onTexFontFileSourceChange(() => {
+  epoch += 1;
+  cachedSource = null;
+  fonts.clear();
+  loads.clear();
+  failed.clear();
+  missed.clear();
+  // Decks chose their faces knowing whether there was a source; with a new
+  // one every render is stale, and outlines are read from the new fonts.
+  invalidateTexFontData(isTexFileFontId);
+});
