@@ -7,6 +7,7 @@ import { resolvePropertyTargetFromParseResult } from "@tikz-editor/core/edit/pro
 import { resolveTransformInspectorMutationContextFromOptionEntries } from "@tikz-editor/core/edit/property-write-builders";
 import { collectSourceWorldBounds } from "@tikz-editor/core/edit/snapping";
 import { createEditGeometrySession } from "@tikz-editor/core/edit/geometry-session";
+import { pictureFontEvaluateOptions } from "../../edit-execution";
 import { inverseMatrix } from "@tikz-editor/core/semantic/transform";
 import { parseCoordinateLike, parseLength } from "@tikz-editor/core/semantic/coords/parse-length";
 import type { EditHandle, EvaluateOptions, NodeAnchorTarget, PgfplotsAxisEditInfo, SceneElement, ScenePath, SceneText } from "@tikz-editor/core/semantic/types";
@@ -59,7 +60,7 @@ import { nestedStatements } from "@tikz-editor/core/ast/walk";
 const AXIS_PART_ID = /^axis:\d+:(?:xlabel|ylabel|title|legend|xticklabels|yticklabels)$/u;
 
 export type UseCanvasSelectionDerivedStateArgs = {
-  snapshot: Pick<CanvasSnapshot, "source" | "editHandles" | "scene" | "parseResult" | "semanticResult" | "overlayLayer">;
+  snapshot: Pick<CanvasSnapshot, "source" | "editHandles" | "scene" | "parseResult" | "semanticResult" | "overlayLayer" | "pictureTextEngine" | "pictureInitialFont">;
   selectedElementIds: ReadonlySet<string>;
   collapsedDensePathSourceIds: ReadonlySet<string>;
   svgResult: CanvasSnapshot["svg"];
@@ -533,7 +534,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
     }
     const statements = snapshot.parseResult?.figure.body;
     const geometry = snapshot.parseResult && snapshot.semanticResult && scopeResizeSourceIds.size > 0
-      ? createEditGeometrySession({ source: snapshot.parseResult.source, parsed: snapshot.parseResult, semantic: snapshot.semanticResult }, { ...(args.textEngine !== undefined ? { textEngine: args.textEngine } : {}), ...snapshot.overlayLayer?.evaluate })
+      ? createEditGeometrySession({ source: snapshot.parseResult.source, parsed: snapshot.parseResult, semantic: snapshot.semanticResult }, { ...(args.textEngine !== undefined ? { textEngine: args.textEngine } : {}), ...pictureFontEvaluateOptions(snapshot), ...snapshot.overlayLayer?.evaluate })
       : null;
     for (const sourceId of resizeFrameSourceIds) {
       if (scopeResizeSourceIds.has(sourceId)) {
@@ -568,7 +569,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
       frames.set(sourceId, frame);
     }
     return frames;
-  }, [args.textEngine, resizeFrameSourceIds, scopeOverlay.ancestorScopeIdsBySourceId, scopeResizeSourceIds, snapshot.editHandles, snapshot.parseResult, snapshot.semanticResult, snapshot.scene, snapshot.overlayLayer?.evaluate, svgResult]);
+  }, [args.textEngine, resizeFrameSourceIds, scopeOverlay.ancestorScopeIdsBySourceId, scopeResizeSourceIds, snapshot.editHandles, snapshot.parseResult, snapshot.semanticResult, snapshot.scene, snapshot.overlayLayer?.evaluate, snapshot.pictureTextEngine, snapshot.pictureInitialFont, svgResult]);
 
   const selectionBoxes = useMemo<SelectionBoxDisplay[]>(() => {
     const textOnlyNodeSelectionSourceIds = new Set<string>();

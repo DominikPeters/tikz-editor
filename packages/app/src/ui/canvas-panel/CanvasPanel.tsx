@@ -2,7 +2,7 @@ import type { DeckActiveFrame } from "../../compute";
 import { requireArrayValue } from "@tikz-editor/core/utils/collections";
 import { deckPageDerived, DeckPageDerivedKey, deckObjectIndexKey, deckTextContextKey } from "../../deck-page-derived-cache";
 import { beginDocumentEdit } from "../../edit-session";
-import { executeDocumentEdit, nestedEditBaseSource } from "../../edit-execution";
+import { executeDocumentEdit, nestedEditBaseSource, pictureFontEvaluateOptions } from "../../edit-execution";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { createEditGeometrySession, type EditGeometrySession } from "@tikz-editor/core/edit/geometry-session";
 import { buildSelectionRects } from "../builds-panel/build-selection";
@@ -1162,7 +1162,7 @@ export const CanvasPanel = memo(function CanvasPanel({
       source: nestedFigureSpan ? maskTikzPictureSource(nestedEditBaseSource(source, snapshot), nestedFigureSpan) : source,
       parsed: snapshot.parseResult,
       semantic: snapshot.semanticResult
-    }, { textEngine: textEngineRef.current, ...snapshot.overlayLayer?.evaluate,
+    }, { textEngine: textEngineRef.current, ...pictureFontEvaluateOptions(snapshot), ...snapshot.overlayLayer?.evaluate,
       ...pictureOverlayVisibility(nestedEditBaseSource(source, snapshot), nestedFigureSpan, snapshot.pictureOverlayStep) }, editParseOptions);
   });
 

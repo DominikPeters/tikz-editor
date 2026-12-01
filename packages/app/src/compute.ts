@@ -100,6 +100,14 @@ export type SessionSnapshot = {
   pictureFrameSteps?: { readonly frameId: string; readonly step: number; readonly stepCount: number } | null;
   /** For a slide picture edited on its own: the document lengths of its place on the slide, which its edits evaluate with too. */
   pictureDocumentLengths?: NonNullable<BeamerFrameLayout["embeddedTikz"][number]["documentLengths"]>;
+  /**
+   * For a slide picture or drawing layer: the engine that set its node text
+   * in the frame's fonts (beamerTikzTextFonts), which its edit geometry
+   * measures with too, where the default engine would measure Latin Modern.
+   */
+  pictureTextEngine?: NodeTextEngine;
+  /** For a slide picture edited on its own: the font of the text around it on the slide, which its edits evaluate with too. */
+  pictureInitialFont?: string;
 };
 
 /**
@@ -1106,9 +1114,10 @@ async function computeNestedTikzSnapshot(
   const documentLengths = await nestedPictureDocumentLengths(request.source, ref.frameIndex, picture.span, graphicsContext, work);
   // The theme's text colour, as on the slide.
   const textColor = beamerPictureTextColor(theme);
+  const initialFont = beamerTikzFontCommand(theme.fonts["normal-text"]);
   const result = await renderTikzToSvgAsync(masked, {
     parse: { recover: true, includeContextDefinitions: true },
-    evaluate: { graphicsResolver: graphicsContext.resolver, initialFont: beamerTikzFontCommand(theme.fonts["normal-text"]),
+    evaluate: { graphicsResolver: graphicsContext.resolver, initialFont,
       ...(documentLengths ? { documentLengths } : {}),
       ...(textColor ? { pictureOptions: `color=${textColor}` } : {}),
       ...(pictureStep.overlayVisibility ? { overlayVisibility: pictureStep.overlayVisibility } : {}) },
@@ -1134,6 +1143,8 @@ async function computeNestedTikzSnapshot(
     deck: null,
     ...(pictureStep.overlayKey ? { pictureOverlayStep: { frameIndex: ref.frameIndex, step: pictureStepNumber } } : {}),
     ...(documentLengths ? { pictureDocumentLengths: documentLengths } : {}),
+    pictureTextEngine: textEngine,
+    pictureInitialFont: initialFont,
     pictureFrameSteps: { frameId: formatDocumentRootId({ kind: "beamer-frame", index: ref.frameIndex }), step: pictureStepNumber, stepCount: Math.max(1, overlays.stepCount) }
   };
   recordProfilingComputeTiming({
@@ -1395,6 +1406,7 @@ async function computeOverlayLayerSnapshot(
   });
   result.snapshot.source = source;
   if (pictureStep.overlayKey) result.snapshot.pictureOverlayStep = { frameIndex: ref.frameIndex, step };
+  result.snapshot.pictureTextEngine = textEngine;
   result.snapshot.overlayLayer = { rootId: formatDocumentRootId(ref), frameIndex: ref.frameIndex, step,
     backdropSvg: placement.backdropSvg, origin, evaluate, insertion, pageCoordinates,
     requestedRootId: request.drawingLayerRootId ?? null };

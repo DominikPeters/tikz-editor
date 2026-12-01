@@ -31,6 +31,19 @@ export type EditExecutionContext = {
 };
 
 /**
+ * What a slide picture's or drawing layer's edits evaluate it with, as its
+ * render does: the frame's fonts (the engine that sets node text in them)
+ * and, for a picture edited on its own, the font of the text around it.
+ * Nothing for other documents, whose fonts travel on each node text request.
+ */
+export function pictureFontEvaluateOptions(snapshot: Pick<SessionSnapshot, "pictureTextEngine" | "pictureInitialFont">): Pick<EvaluateOptions, "textEngine" | "initialFont"> {
+  return {
+    ...(snapshot.pictureTextEngine ? { textEngine: snapshot.pictureTextEngine } : {}),
+    ...(snapshot.pictureInitialFont !== undefined ? { initialFont: snapshot.pictureInitialFont } : {}),
+  };
+}
+
+/**
  * Actions that change a statement in place and leave the picture's
  * statements where they are: they cannot change another shape's overlay
  * steps, and run on every frame of a drag.
@@ -104,7 +117,7 @@ export function executeDocumentEdit(
   if (parseRootId === undefined) delete parseContext.activeRootId;
   else parseContext.activeRootId = parseRootId;
   const parseOptions = buildEditParseOptions({ ...parseContext, source: editSource, analysis: "none", ...((options.parseOptions) === undefined ? {} : { overrides: options.parseOptions }) });
-  const evaluateOptions = { ...options.evaluateOptions, ...layer?.evaluate, ...pictureOverlayVisibility(working, span, snapshot.pictureOverlayStep),
+  const evaluateOptions = { ...options.evaluateOptions, ...(span ? pictureFontEvaluateOptions(snapshot) : {}), ...layer?.evaluate, ...pictureOverlayVisibility(working, span, snapshot.pictureOverlayStep),
     ...(span && snapshot.pictureDocumentLengths ? { documentLengths: snapshot.pictureDocumentLengths } : {}) };
   if (parseOptions.sourceFingerprint === undefined) delete evaluateOptions.sourceFingerprint;
   else evaluateOptions.sourceFingerprint = parseOptions.sourceFingerprint;
