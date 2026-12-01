@@ -24,6 +24,7 @@ import {
 } from "../packages/core/src/text/tex/index.js";
 import { scanTexMathFontPackageUses, texMathFontPackagesFromUses, withTexMathFontPackages } from "../packages/core/src/text/tex/math/package-fonts.js";
 import { boldMathVersion } from "../packages/core/src/text/tex/math/layout.js";
+import { isLazyMetricTexFontId, lazyMetricTexFontStandIn, loadLazyMetricTexFont } from "../packages/core/src/text/tex/fonts/lazy-metric-fonts.js";
 
 // bbm (\mathbbm, vendored traced outlines), dsfont (\mathds), bbold (\mathbb)
 // and pifont (\ding, \Pisymbol), the last three read from a TeX installation.
@@ -149,6 +150,40 @@ describe("LaTeX's math alphabets", () => {
     expect(Math.abs(result.width - width)).toBeLessThan(1e-4);
     expect(result.glyphs.map(glyph => glyph.font)).toEqual(glyphs.map(([font]) => font));
     result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (glyphs[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
+  });
+
+  it.each([
+    // The bold version's letters and symbols are omlcmm.fd's OML/cmm/b/it and
+    // omscmsy.fd's OMS/cmsy/b/n: gen*cmmib and gen*cmbsy at 5-9pt, cmmib10
+    // and cmbsy10 from 10pt. The preview set 8 and 9pt in cmmib7/cmbsy7 and
+    // cmmib10, 6pt in cmmib5, and text style below 10pt in cmmib10.
+    // pdfLaTeX's \wd and latex + dvitype positions.
+    [String.raw`x_{\alpha_{\beta}}\mathcal{B}_{\mathcal{C}_{\mathcal{D}}}\in_{\in}`, 10.95, true, 59.80446,
+      [["cmmib10", 120, 0], ["cmmib8", 11, 7.21634], ["cmmib6", 12, 13.71547], ["cmbsy10", 66, 19.67242], ["cmbsy8", 67, 27.8613],
+        ["cmbsy6", 68, 33.11191], ["cmbsy10", 50, 44.37613], ["cmbsy8", 50, 52.77107]]],
+    [String.raw`\mathcal{A}\alpha x_{y}`, 8, true, 25.0794,
+      [["cmbsy8", 65, 0], ["cmmib8", 11, 7.85526], ["cmmib8", 120, 14.35439], ["cmmib6", 121, 19.94608]]],
+    [String.raw`x\in\beta_{\gamma}`, 9, true, 30.4934,
+      [["cmmib9", 120, 0], ["cmbsy9", 50, 9.06313], ["cmmib9", 12, 19.12134], ["cmmib6", 13, 25.21436]]],
+    [String.raw`x\in\mathcal{L}`, 6, true, 20.83902, [["cmmib6", 120, 0], ["cmbsy6", 50, 7.10538], ["cmbsy6", 76, 15.10098]]],
+    // amsbsy's \boldsymbol selects the bold version in the normal one.
+    [String.raw`\boldsymbol{x_{\alpha_{\beta}}}\boldsymbol{\in}_{\boldsymbol{\in}}`, 12, false, 39.93103,
+      [["cmmib10", 120, 0], ["cmmib8", 11, 7.90833], ["cmmib6", 12, 14.40746], ["cmbsy10", 50, 23.69769], ["cmbsy8", 50, 32.89764]]],
+  ] as const)("sets bold math letters and symbols of %s at %spt in their designs by size", (source, size, bold, width, glyphs) => {
+    const result = layout(source, size, bold ? boldMathVersion(luaLatexAmsMathFontProfile, texLength(size)) : luaLatexAmsMathFontProfile);
+    expect(result.glyphs.map(glyph => [glyph.font, glyph.code])).toEqual(glyphs.map(([font, code]) => [font, code]));
+    result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (glyphs[index]?.[2] ?? Number.NaN))).toBeLessThan(1e-4));
+    expect(Math.abs(result.width - width)).toBeLessThan(1e-4);
+  });
+
+  it("sets a lazily loaded bold design's stand-in until its metrics load", async () => {
+    // cmmib8's metrics are a module of their own; the 7pt design stands in
+    // until it has loaded, and the finished load makes renders stale.
+    expect(isLazyMetricTexFontId("cmmib8")).toBe(true);
+    await loadLazyMetricTexFont("cmmib8");
+    expect(computerModernTexMetricProvider.resolveFont({ fontId: "cmmib8", atPt: texLength(8) }).id).toBe("cmmib8");
+    expect(lazyMetricTexFontStandIn("cmmib8")).toBe("cmmib7");
+    expect(lazyMetricTexFontStandIn("lmromandemi10-oblique")).toBe("lmromandemi10-regular");
   });
 
   it("takes type1cm's ranges, each design scaled to the size", () => {

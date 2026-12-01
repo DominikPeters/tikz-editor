@@ -154,6 +154,7 @@ export interface BreakReport<Space extends SourceCoordinateSpace = SourceCoordin
   sourceOffset: SourceOffset<Space>;
   visibleHyphen: boolean;
   lineLeading?: string;
+  baselineSkip?: TexLength;
   hyphenSource?: 'automatic' | 'explicit';
   splitOffset?: number;
   width?: TexLength;
@@ -402,6 +403,7 @@ export function buildParagraphLayoutReport({
             sourceOffset: layoutSourceOffset(resolvedBreak.sourceOffset),
             visibleHyphen: resolvedBreak.visibleHyphen,
             ...(resolvedBreak.lineLeading !== undefined ? { lineLeading: resolvedBreak.lineLeading } : {}),
+            ...(resolvedBreak.baselineSkip !== undefined ? { baselineSkip: texLength(resolvedBreak.baselineSkip) } : {}),
             ...(resolvedBreak.hyphenSource !== undefined ? { hyphenSource: resolvedBreak.hyphenSource } : {}),
             ...(resolvedBreak.splitOffset !== undefined ? { splitOffset: resolvedBreak.splitOffset } : {}),
             ...(!(resolvedBreak.width === undefined) ? { width: texLength(resolvedBreak.width) } : {}),

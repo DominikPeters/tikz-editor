@@ -360,9 +360,8 @@ function mathkernCmssLetterFont(atPt: number, bold = false): string {
  * substitutes b/n), and cmss and cmtt, which have no b, are m/n (ecss,
  * ectt). Latin Modern's TU/lmr/b/n is lmromandemi10; TU/lmss and TU/lmtt
  * substitute bx and declare b (lmsans10-bold and -boldoblique, lmmonolt10);
- * a font package's b is its bold. Null where the bold face is one the
- * preview lacks (TU/lmr/b/it is lmromandemi10-oblique) or the deck's fonts
- * keep LaTeX's standard alphabets (fontspec, Fira).
+ * a font package's b is its bold; TU/lmr/b/it is b/sl, lmromandemi10-oblique.
+ * Null where the deck's fonts keep LaTeX's standard alphabets (fontspec, Fira).
  */
 function beamerMathBSeriesFont(
   role: BeamerThemeFont,
@@ -382,7 +381,8 @@ function beamerMathBSeriesFont(
     return face ? { ...computerModernTexMetricProvider.resolveFont({ fontId: face, atPt }), dropMissingCharacters: true } : null;
   }
   if (family === "roman" && !encoding && !role.textPackages) {
-    return italic ? null : computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt });
+    // TU/lmr/b/it substitutes b/sl: lmromandemi10-oblique at every size.
+    return computerModernTexMetricProvider.resolveFont({ fontId: italic ? "lmromandemi10-oblique" : "lmromandemi10-regular", atPt });
   }
   return textFontProfile.resolveTextFont(
     { ...textFontProfile.defaultFontState, family, series: "bold", shape: italic ? "italic" : "upright" },

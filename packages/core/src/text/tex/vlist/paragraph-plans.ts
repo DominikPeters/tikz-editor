@@ -25,6 +25,7 @@ import type {
   TexParagraphRightskipStretchMode,
 } from "../paragraph-break.js";
 import {
+  simpleTexFontStateAfterNodes,
   simpleTexFontStateForDeclaration,
   splitSimpleTexParagraphSegments,
   type SimpleTexParagraphSegment,
@@ -185,7 +186,13 @@ export function prepareTexLayoutParagraphsFromVList(
       layoutMode = "wrapped-explicit";
     }
 
+    // A forced line break (\\) does not end the paragraph: the next line
+    // starts in the font and size the previous one's declarations left.
+    const paragraphFontState: SimpleTexFontState = { ...textFontProfile.defaultFontState, ...paragraph.inheritedFontState };
+    let segmentFontState = paragraphFontState;
     for (const [segmentIndex, segment] of segments.entries()) {
+      const carriedFontState = segmentFontState !== paragraphFontState ? segmentFontState : undefined;
+      segmentFontState = simpleTexFontStateAfterNodes(segment.nodes, segmentFontState);
       const materialOffset = (node: SimpleTexInlineNode): number | undefined => node.kind === "group"
         ? node.children.map(materialOffset).find(offset => offset !== undefined)
         : ["space", "comment", "style-declaration", "font-declaration"].includes(node.kind) ? undefined : node.sourceStart;
@@ -280,7 +287,7 @@ export function prepareTexLayoutParagraphsFromVList(
       const firstLineIndentWidth = listAttachments.firstLineIndentWidth ?? quotationPrefix.firstLineIndentWidth;
       paragraphPlans.push({
         ...(paragraph.fontSizePt !== undefined ? { fontSizePt: paragraph.fontSizePt } : {}),
-        ...(paragraph.inheritedFontState ? { inheritedFontState: paragraph.inheritedFontState } : {}),
+        ...(carriedFontState ? { inheritedFontState: carriedFontState } : paragraph.inheritedFontState ? { inheritedFontState: paragraph.inheritedFontState } : {}),
         blockIndex,
         vlistPath: entry.path,
         segmentIndex,

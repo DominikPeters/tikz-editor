@@ -382,13 +382,14 @@ function buildTexLineReport(
   const xStart = texLineX(line.xOffset ?? 0);
   const breakReport: BreakReport<"layout"> | null = line.break
     ? (() => {
-        const { width: breakWidth, ...breakFields } = line.break;
+        const { width: breakWidth, baselineSkip, ...breakFields } = line.break;
         return {
           ...breakFields,
           sourceOffset: layoutSourceOffset(breakFields.sourceOffset),
           ...(breakWidth !== undefined
             ? { width: texLength(breakWidth) }
             : {}),
+          ...(baselineSkip !== undefined ? { baselineSkip: texLength(baselineSkip) } : {}),
         };
       })()
     : null;
@@ -441,6 +442,7 @@ function buildTexLineReport(
         depth: texLength(report.descent),
       },
       ...(report.break?.lineLeading !== undefined ? { lineLeading: report.break.lineLeading } : {}),
+      ...(report.break?.baselineSkip !== undefined ? { paragraphEndBaselineSkip: report.break.baselineSkip } : {}),
       preDisplaySize: texLinePreDisplaySize(report, params.preDisplayFontSizePt ?? params.font.atPt),
     },
   };

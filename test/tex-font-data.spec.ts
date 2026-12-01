@@ -50,6 +50,13 @@ describe("generated TeX font data", () => {
       // No imports: the app's and the worker's builds share the chunk.
       expect(readFileSync(join(outlinesPath, "sample.generated.ts"), "utf8")).not.toMatch(/^import /mu);
       expect(readFileSync(join(outlinesPath, "index.generated.ts"), "utf8")).toContain('import("./sample.generated.js")');
+      // A lazily loaded font's metrics are a module of their own beside the table.
+      const lazyFonts = { sample: { ...font, glyphs }, later: { ...font, glyphs } };
+      writeTexFontData(lazyFonts, metricsPath, outlinesPath, join(directory, "lazy-metrics"), new Set(["later"]));
+      expect(readTexFontData(metricsPath, outlinesPath)).toEqual(lazyFonts);
+      expect(readFileSync(metricsPath, "utf8")).not.toContain('"later"');
+      expect(readFileSync(join(directory, "lazy-metrics", "later.generated.ts"), "utf8")).not.toMatch(/^import /mu);
+      expect(readFileSync(join(directory, "lazy-metrics", "index.generated.ts"), "utf8")).toContain('"later": () => import("./later.generated.js")');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

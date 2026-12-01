@@ -42,7 +42,11 @@ export function createTexVListParagraphHorizontalLayoutsFromLineBoxes(params: {
   return {
     report: params.report,
     paragraphLayouts: params.paragraphLineAssignments.map((assignment) => {
-      const baselineSkip = params.baselineSkips?.get(assignment.blockIndex);
+      // The glue above the first line takes the baselineskip of the
+      // paragraph a `\\` (\@centercr) ends after it, when one does.
+      const firstLineBox = assignment.lineIndices.map(lineIndex => lineBoxByIndex.get(lineIndex))
+        .find(line => line?.paragraphEndBaselineSkip !== undefined);
+      const baselineSkip = firstLineBox?.paragraphEndBaselineSkip ?? params.baselineSkips?.get(assignment.blockIndex);
       const firstLine = params.report.lines.find(line => line.lineIndex === assignment.lineIndices[0]);
       return {
       ...(baselineSkip !== undefined ? { baselineSkip } : {}),
@@ -350,6 +354,14 @@ function texHorizontalLayoutForParagraphAssignment(
 ): TexHorizontalLayout {
   const lines: TexLineBox[] = [];
   let previousLine: TexLineBox | undefined;
+  // A `\\` that ends a paragraph (\@centercr) gives the lines up to it that
+  // paragraph's baselineskip; the lines after the last one take the block's.
+  const lineSkips = new Map<number, TexLength>();
+  let segmentSkip = lineHeight;
+  for (const lineIndex of [...assignment.lineIndices].reverse()) {
+    segmentSkip = lineBoxByIndex.get(lineIndex)?.paragraphEndBaselineSkip ?? segmentSkip;
+    lineSkips.set(lineIndex, segmentSkip);
+  }
   for (const lineIndex of assignment.lineIndices) {
     const line = lineBoxByIndex.get(lineIndex);
     if (!line) {
@@ -363,7 +375,7 @@ function texHorizontalLayoutForParagraphAssignment(
           texParagraphInterlineGlueSize(
             previousLine.metrics.depth,
             line.metrics.height,
-            lineHeight
+            lineSkips.get(lineIndex) ?? lineHeight
           ) +
           texLineLeadingPt(previousLine.lineLeading)
         ))

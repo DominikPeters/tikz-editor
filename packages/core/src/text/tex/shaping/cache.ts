@@ -8,15 +8,16 @@ import type {
 } from "../fonts/types.js";
 import { shapeOt1Text } from "./shape.js";
 import { encodedTexFont } from "../fonts/encoded-fonts.js";
+import { lazyMetricTexFont } from "../fonts/lazy-metric-fonts.js";
 
 // Only our generated table is cacheable. Custom font metrics remain live inputs.
 Object.freeze(COMPUTER_MODERN_OT1_FONTS);
 const generatedFonts = new WeakSet<GeneratedTexFont>(Object.values(COMPUTER_MODERN_OT1_FONTS));
 const immutableFonts = new WeakSet<GeneratedTexFont>();
-/** A font of the generated table, or a loaded T1/T2A face: data that never changes under its id. */
+/** A font of the generated table (loaded at startup or later), or a loaded T1/T2A face: data that never changes under its id. */
 function isVendoredFont(font: ResolvedTexFont): boolean {
   if (generatedFonts.has(font.data)) return font.data === COMPUTER_MODERN_OT1_FONTS[font.id];
-  return encodedTexFont(font.id) === font.data;
+  return encodedTexFont(font.id) === font.data || lazyMetricTexFont(font.id) === font.data;
 }
 const MAX_TEXT_LENGTH = 256;
 const MAX_SOURCE_SPAN = 512;
