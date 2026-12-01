@@ -19,7 +19,8 @@ describe("Beamer frame geometry contract", () => {
     expect(geometry.themeId).toBe("Madrid");
     expect(geometry.page.width).toBeCloseTo(455.24408, 4);
     expect(geometry.page.height).toBeCloseTo(256.0748, 4);
-    expect(geometry.textArea.x).toBe(10.95);
+    // 1em of the normal font in whole scaled points.
+    expect(geometry.textArea.x).toBeCloseTo(10.95, 4);
     expect(geometry.textArea.width).toBeCloseTo(433.34408, 4);
   });
 
