@@ -156,7 +156,15 @@ function encodingVector(file) {
 const LIGATURE_CODES = { ff: 0xfb00, fi: 0xfb01, fl: 0xfb02, ffi: 0xfb03, ffl: 0xfb04 };
 // Slots with no Unicode character take private codes (as luaotfload gives
 // unencoded glyphs), one block per encoding so that they never collide.
-const PRIVATE_BASE = { T1: 0xf0000, T2A: 0xf0100 };
+const PRIVATE_BASE = { T1: 0xf0000, T2A: 0xf0100, OT1: 0xf0200 };
+/**
+ * Encodings whose slot-to-Unicode table is emitted for fonts read from a
+ * TeX installation (fonts/tex-files): T1 and T2A, and OT1, the default
+ * encoding of pdfLaTeX font packages such as times.
+ */
+const TABLE_ENCODINGS = [...ENCODINGS, "OT1"];
+/** OT1's glyph names where the slot is a ligature (there is no cm-super OT1 vector). */
+const OT1_NAMES = Object.assign(Array.from({ length: 256 }, () => ".notdef"), { 11: "ff", 12: "fi", 13: "fl", 14: "ffi", 15: "ffl" });
 
 /** For each slot, the code points that select it; the first is the slot's own. */
 function slotCodes(encoding, slots, names) {
@@ -316,8 +324,8 @@ function quoted(value) {
 
 function main() {
   const probed = probeFaces();
-  const vectors = { T1: encodingVector("cm-super-t1.enc"), T2A: encodingVector("cm-super-t2a.enc") };
-  const codesByEncoding = Object.fromEntries(ENCODINGS.map((encoding) => [encoding, slotCodes(encoding, probeEncoding(encoding), vectors[encoding])]));
+  const vectors = { T1: encodingVector("cm-super-t1.enc"), T2A: encodingVector("cm-super-t2a.enc"), OT1: OT1_NAMES };
+  const codesByEncoding = Object.fromEntries(TABLE_ENCODINGS.map((encoding) => [encoding, slotCodes(encoding, probeEncoding(encoding), vectors[encoding])]));
   const map = pdftexMap();
   const encodingOf = new Map();
   for (const { face, encoding } of probed) {
@@ -374,6 +382,10 @@ export default ${quoted(outlines)};
     if (!master) throw new Error(`${face}: no outline master for shape ${faceShape(face)}`);
     return `  ${JSON.stringify(face)}: [${JSON.stringify(encoding)}, ${JSON.stringify(`${encoding.toLowerCase()}-${FAMILY_OF(faceShape(face))}`)}, ${JSON.stringify(master)}, ${JSON.stringify(MASTERS[master][encoding === "T1" ? 0 : 1])}],`;
   });
+  writeFileSync(join(OUT_DIR, "slot-codes.generated.ts"), `${HEADER}// For each encoding, the code points of each slot (the first is the slot's own), as JSON:
+// parsed by tex-files/encodings.ts. No imports, so builds share the chunk.
+export default ${quoted(codesByEncoding)};
+`);
   writeFileSync(join(OUT_DIR, "index.generated.ts"), `${HEADER}export type EncodedTexFontEncoding = ${ENCODINGS.map((encoding) => JSON.stringify(encoding)).join(" | ")};
 
 /** Each face: its encoding, the module of its family's metrics, its outline master, and the master's face in that encoding. */
@@ -385,6 +397,9 @@ ${faces.join("\n")}
 export const ENCODED_TEX_FONT_FAMILY_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: string }>>> = {
 ${[...modules.keys()].map((module) => `  ${JSON.stringify(module)}: () => import("./${module}.generated.js"),`).join("\n")}
 };
+
+/** Each encoding's slot-to-Unicode table (OT1, T1, T2A), for fonts read from a TeX installation. */
+export const ENCODED_TEX_FONT_SLOT_CODES_LOADER = (): Promise<{ readonly default: string }> => import("./slot-codes.generated.js");
 
 /** The 10pt outlines faces draw from, shared by T1 and T2A (a key \`T2A:171\` is a glyph only that encoding draws so). */
 export const ENCODED_TEX_FONT_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: string }>>> = {

@@ -427,6 +427,9 @@ export const ENCODED_TEX_FONT_FAMILY_LOADERS: Readonly<Record<string, () => Prom
   "t2a-cmss": () => import("./t2a-cmss.generated.js"),
 };
 
+/** Each encoding's slot-to-Unicode table (OT1, T1, T2A), for fonts read from a TeX installation. */
+export const ENCODED_TEX_FONT_SLOT_CODES_LOADER = (): Promise<{ readonly default: string }> => import("./slot-codes.generated.js");
+
 /** The 10pt outlines faces draw from, shared by T1 and T2A (a key `T2A:171` is a glyph only that encoding draws so). */
 export const ENCODED_TEX_FONT_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: string }>>> = {
   "rm": () => import("./outlines/rm.generated.js"),
