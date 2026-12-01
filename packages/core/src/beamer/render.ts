@@ -95,6 +95,7 @@ import {
   leadingBeamerTrivlistAdjustment,
   paragraphEndingMaterialDepth,
   paragraphFillWeights,
+  preparedParagraphFillWeights,
   paragraphLastLineDepth,
   paragraphStartingMaterialHeight,
   paragraphStartingBaselineSkip,
@@ -908,6 +909,7 @@ async function renderBeamerFrameStep(params: {
     step,
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}),
     ...(params.work !== undefined ? { work: params.work } : {}),
+    frameFill: { alignment: shrink ? "top" : frame.options?.alignment ?? "center", symmetricCenter: theme.options["symmetric-frame-center"] === true },
   });
   const continuationPages = allowFrameBreaks == null ? null : splitBeamerFrameContinuations({
     flow: preparedFrameFlow, baselineSkip: theme.fonts["normal-text"].lineHeightPt,
@@ -1720,6 +1722,8 @@ async function prepareFrameFlow(params: {
   work?: BeamerRenderWork;
   /** Typesetting state a block template leaves for its body: `\parskip`, alignment, justification. */
   paragraphStyle?: BlockParagraphStyle;
+  /** The frame body's own packing, when this flow is it. */
+  frameFill?: { alignment: "top" | "center" | "bottom"; symmetricCenter: boolean };
 }): Promise<PreparedFrameFlowItem[]> {
   const result: PreparedFrameFlowItem[] = [];
   const bodyFont = params.theme.fonts["normal-text"];
@@ -1944,7 +1948,7 @@ async function prepareFrameFlow(params: {
       height: placeholder.height,
     });
   }
-  return shrinkFrameParagraphGlueToAvailableHeight(result, {
+  const paragraphParams = {
     source: params.source,
     textWidth: params.textWidth,
     availableHeight: params.availableHeight,
@@ -1958,7 +1962,11 @@ async function prepareFrameFlow(params: {
     colorResolver: beamerAlertColorResolver(params.theme),
     paperWidth: params.paperWidth,
     ...(params.work !== undefined ? { work: params.work } : {}),
-  });
+  };
+  const fitted = await shrinkFrameParagraphGlueToAvailableHeight(result, paragraphParams);
+  return params.frameFill
+    ? setFrameParagraphInternalFill(fitted, { ...paragraphParams, ...params.frameFill, plain: params.plain })
+    : fitted;
 }
 
 function prepareTitlePage(params: {
@@ -5558,6 +5566,53 @@ function measureVerticalSpace(
   return { height: 0 };
 }
 
+function frameFlowParagraphFillWeight(item: Extract<PreparedFrameFlowItem, { kind: "paragraph" }>): number {
+  const weights = preparedParagraphFillWeights(item);
+  return weights.leading + weights.trailing + weights.internal;
+}
+
+/**
+ * Fill glue between the lines of a frame-level paragraph chunk (a
+ * horizontal-mode `\vspace{\fill}`, which LaTeX makes a `\vadjust`, or fill
+ * glue between the chunk's paragraphs) takes its share of the frame's free
+ * height inside the chunk: its VList is set again to the height the frame's
+ * `\vbox to\textheight` gives it, so the lines below the glue move down.
+ */
+async function setFrameParagraphInternalFill(
+  flow: readonly PreparedFrameFlowItem[],
+  params: Omit<Parameters<typeof prepareFrameParagraph>[0], "node" | "targetHeight"> & {
+    availableHeight: number;
+    plain: boolean;
+    alignment: "top" | "center" | "bottom";
+    symmetricCenter: boolean;
+    work?: BeamerRenderWork;
+  }
+): Promise<PreparedFrameFlowItem[]> {
+  const result = [...flow];
+  if (!Number.isFinite(params.availableHeight) ||
+    !flow.some(item => item.kind === "paragraph" && preparedParagraphFillWeights(item).internal > 0)) return result;
+  const rigid = positionPreparedFrameFlow(flow, params.bodyFont.lineHeightPt, 0, params.plain ? null : 0).extent;
+  // `availableHeight` already excludes a top-aligned frame's top skip.
+  const height = params.availableHeight + (params.alignment === "top" ? TOP_ALIGNED_FRAME_SKIP_PT : 0);
+  const { fillUnit } = resolveFrameVerticalPacking({ x: 0, y: 0, width: 0, height }, rigid, flow, params.alignment, params.symmetricCenter);
+  if (!(fillUnit > 0)) return result;
+  for (const [index, item] of flow.entries()) {
+    if (item.kind !== "paragraph") continue;
+    const weights = preparedParagraphFillWeights(item);
+    if (weights.internal <= 0) continue;
+    if (params.work) await params.work.checkpoint();
+    const relaid = runBeamerRenderOperation(params.work, () => prepareFrameParagraph({
+      ...params,
+      node: item.node,
+      // The VList's natural height is its material's, below the root's strut floor.
+      targetHeight: paragraphMaterialExtent(item.paragraph) + (weights.leading + weights.internal + weights.trailing) * fillUnit,
+    }));
+    if (!relaid) continue;
+    result[index] = { ...cancelTrailingDisplayGlueBeforeCenteredTikz(relaid, flow[index + 1]), fillSet: true };
+  }
+  return result;
+}
+
 function resolveFrameVerticalPacking(
   available: BeamerRect,
   rigidContentHeight: number,
@@ -5576,7 +5631,7 @@ function resolveFrameVerticalPacking(
         ? item.titlePage.leadingFillWeight +
           item.titlePage.trailingFillWeight
         : item.kind === "contents" ? item.contents.fillWeight
-        : item.kind === "paragraph" ? paragraphFillWeights(item.paragraph).leading + paragraphFillWeights(item.paragraph).trailing : 0),
+        : item.kind === "paragraph" ? frameFlowParagraphFillWeight(item) : 0),
     0
   );
   if (alignment === "top") {

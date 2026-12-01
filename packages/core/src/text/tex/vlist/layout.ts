@@ -340,10 +340,20 @@ export function offsetPositionedTexVListItems(
   }));
 }
 
+export interface TexVListGlueSetOptions {
+  /**
+   * Count the horizontal-mode `\vspace` glue of paragraphs in this list
+   * (TeX's `\vadjust`): it reaches the vertical list after its line and is
+   * set with the list's other glue.
+   */
+  readonly paragraphAdjustments?: boolean;
+}
+
 export function texVListGlueSetForTargetHeight(
   items: readonly TexVListItem[],
   naturalHeight: TexLength,
-  targetHeight: TexLength | undefined
+  targetHeight: TexLength | undefined,
+  options: TexVListGlueSetOptions = {}
 ): TexVListGlueSet | null {
   if (!Number.isFinite(targetHeight) || targetHeight === undefined) {
     return null;
@@ -352,33 +362,34 @@ export function texVListGlueSetForTargetHeight(
   if (delta === 0) {
     return null;
   }
+  const glues = texVListGlueItems(items, options.paragraphAdjustments === true);
   if (delta > 0) {
-    const order = texVListHighestGlueOrder(items, "stretch");
+    const order = texVListHighestGlueOrder(glues, "stretch");
     if (!order) {
       return null;
     }
-    const amount = texVListGlueAmount(items, "stretch", order);
+    const amount = texVListGlueAmount(glues, "stretch", order);
     return amount > 0
       ? { sign: "stretch", order, ratio: delta / amount }
       : null;
   }
 
-  const order = texVListHighestGlueOrder(items, "shrink");
+  const order = texVListHighestGlueOrder(glues, "shrink");
   if (!order) {
     return null;
   }
-  const amount = texVListGlueAmount(items, "shrink", order);
+  const amount = texVListGlueAmount(glues, "shrink", order);
   return amount > 0
     ? { sign: "shrink", order, ratio: Math.min((0 - delta) / amount, 1) }
     : null;
 }
 
 function texVListHighestGlueOrder(
-  items: readonly TexVListItem[],
+  glues: readonly TexGlueItem[],
   sign: "stretch" | "shrink"
 ): TexGlueOrder | null {
   let best: TexGlueOrder | null = null;
-  for (const item of texVListGlueItems(items)) {
+  for (const item of glues) {
     const amount = sign === "stretch" ? item.stretch : item.shrink;
     if (!(amount && amount > 0)) {
       continue;
@@ -394,11 +405,11 @@ function texVListHighestGlueOrder(
 }
 
 function texVListGlueAmount(
-  items: readonly TexVListItem[],
+  glues: readonly TexGlueItem[],
   sign: "stretch" | "shrink",
   order: TexGlueOrder
 ): TexLength {
-  return texVListGlueItems(items).reduce<TexLength>((sum, item) => {
+  return glues.reduce<TexLength>((sum, item) => {
     const itemOrder = sign === "stretch"
       ? item.stretchOrder ?? "normal"
       : item.shrinkOrder ?? "normal";
@@ -411,7 +422,7 @@ function texVListGlueAmount(
   }, texLength(0));
 }
 
-function texVListGlueItems(items: readonly TexVListItem[]): TexGlueItem[] {
+function texVListGlueItems(items: readonly TexVListItem[], paragraphAdjustments: boolean): TexGlueItem[] {
   const glues: TexGlueItem[] = [];
   for (const item of items) {
     if (item.kind === "glue") {
@@ -421,13 +432,39 @@ function texVListGlueItems(items: readonly TexVListItem[]): TexGlueItem[] {
       // quote, and trivlist margins. TeX leaves their vertical material in
       // the enclosing list, so its glue participates in the outer box's
       // single glue-set ratio.
-      glues.push(...texVListGlueItems(item.items));
+      glues.push(...texVListGlueItems(item.items, paragraphAdjustments));
+    } else if (item.kind === "paragraph" && paragraphAdjustments) {
+      glues.push(...item.paragraph.verticalAdjustments ?? []);
     }
   }
   return glues;
 }
 
-function texVListAdjustedGlueSize(
+/** The glue a target height sets in this list, `\vadjust` glue included. */
+export function texVListSetGlueItems(items: readonly TexVListItem[]): TexGlueItem[] {
+  return texVListGlueItems(items, true);
+}
+
+/**
+ * Paths of the paragraphs whose lines belong to this vertical list itself:
+ * at its top level or inside scope vboxes, which TeX does not box.
+ */
+export function texVListUnboxedParagraphPaths(
+  items: readonly TexVListItem[],
+  pathPrefix: readonly number[] = []
+): (readonly number[])[] {
+  const paths: (readonly number[])[] = [];
+  for (const [index, item] of items.entries()) {
+    if (item.kind === "paragraph") {
+      paths.push([...pathPrefix, index]);
+    } else if (item.kind === "vbox" && item.role) {
+      paths.push(...texVListUnboxedParagraphPaths(item.items, [...pathPrefix, index]));
+    }
+  }
+  return paths;
+}
+
+export function texVListAdjustedGlueSize(
   item: TexGlueItem,
   glueSet: TexVListGlueSet | null
 ): TexLength {

@@ -9,7 +9,7 @@ import {
   texVListY,
   type TexLength,
 } from "../coordinates.js";
-import type { TexVListItemMeasurer } from "./layout.js";
+import { texVListAdjustedGlueSize, type TexVListGlueSet, type TexVListItemMeasurer } from "./layout.js";
 import { texVListPathKey } from "./paths.js";
 import type {
   TexBoxMetrics,
@@ -108,7 +108,9 @@ export function validateTexVListParagraphMeasurements(
 
 export function texVListParagraphMeasurementFromHorizontalLayout(
   paragraph: TexVListParagraphHorizontalLayout,
-  verticalAdjustments: readonly TexGlueItem[] = []
+  verticalAdjustments: readonly TexGlueItem[] = [],
+  /** The enclosing list's glue setting, which also sets the adjustments. */
+  glueSet: TexVListGlueSet | null = null
 ): TexVListParagraphBoxMeasurement {
   const lines = paragraph.horizontal.lines ?? [];
   const lineIndices = lines.map((line) => line.lineIndex);
@@ -117,7 +119,8 @@ export function texVListParagraphMeasurementFromHorizontalLayout(
   }
   const adjustmentSizeAfterLine = paragraphVerticalAdjustmentSizes(
     lines,
-    verticalAdjustments
+    verticalAdjustments,
+    glueSet
   );
   const totalAdjustmentSize = texLength(Array.from(
     adjustmentSizeAfterLine.values()
@@ -180,7 +183,8 @@ export function texVListParagraphMeasurementFromHorizontalLayout(
  */
 function paragraphVerticalAdjustmentSizes(
   lines: readonly TexLineBox[],
-  adjustments: readonly TexGlueItem[]
+  adjustments: readonly TexGlueItem[],
+  glueSet: TexVListGlueSet | null
 ): ReadonlyMap<number, TexLength> {
   const sizes = new Map<number, TexLength>();
   for (const adjustment of adjustments) {
@@ -208,7 +212,7 @@ function paragraphVerticalAdjustmentSizes(
       owner.lineIndex,
       texLength(
         (sizes.get(owner.lineIndex) ?? texLength(0)) +
-        adjustment.size
+        texVListAdjustedGlueSize(adjustment, glueSet)
       )
     );
   }

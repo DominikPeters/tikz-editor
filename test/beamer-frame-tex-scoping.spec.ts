@@ -177,6 +177,61 @@ Second.
     }
   });
 
+  it("ships a horizontal-mode \\vspace{\\fill} after its line, as LaTeX's \\vadjust does", async () => {
+    const source = deck(String.raw`\begin{frame}{T}
+\footnotesize First. \vspace*{\fill} Second.
+\end{frame}
+\begin{frame}{T}
+First.
+\vspace*{\fill}
+Second.
+
+Third.
+\end{frame}
+\begin{frame}[t]{T}
+\small A long first paragraph that wraps over more than one line \vspace*{\fill} of text in the frame body and continues after the space for a while longer than that.
+
+Third.
+\end{frame}
+\begin{frame}[b]{T}
+One \vspace{\stretch{2}} two
+
+Three \vspace*{\fill} four
+
+Five
+\end{frame}
+\begin{frame}{T}
+\begin{itemize}
+\item One \vspace*{\fill} more.
+\item Two
+\end{itemize}
+After.\vspace{\fill}
+\end{frame}
+\begin{frame}[t]
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+left\vspace*{\fill} foot
+\end{column}
+\end{columns}
+\end{frame}`);
+    const tex: readonly (readonly TexLine[])[] = [
+      [["ecss0900", "F", 28.45275, 101.30958]],
+      [["ecss1095", "F", 28.45275, 99.28102], ["ecss1095", "T", 28.45275, 175.38726]],
+      // The glue follows the second line, which holds the \vspace.
+      [["ecss1000", "A", 28.45275, 40.86523], ["ecss1000", "f", 28.45275, 155.00593], ["ecss1000", "T", 28.45275, 167.00593]],
+      [["ecss1095", "O", 28.45275, 88.06774], ["ecss1095", "T", 28.45275, 204.25367], ["ecss1095", "F", 28.45275, 269.14663]],
+      [["msam10", "I", 36.36111, 82.11853], ["ecss1095", "O", 50.35281, 83.36853], ["msam10", "I", 36.36111, 142.31227],
+        ["ecss1095", "T", 50.35281, 143.56227], ["ecss1095", "A", 28.45275, 160.16227]],
+      // A column is a minipage of natural height: the glue adds nothing.
+      [["ecss1095", "l", 105.27523, 22.41508]],
+    ];
+    for (const [frameIndex, lines] of tex.entries()) {
+      const { diagnostics, starts } = await lineStarts(source, frameIndex);
+      expect(diagnostics).toEqual([]);
+      expectLines(starts, lines);
+    }
+  });
+
   it("spaces the lines of a text width node by the frame's \\baselineskip", async () => {
     const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{T}
 \begin{tikzpicture}

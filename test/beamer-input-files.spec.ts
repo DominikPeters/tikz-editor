@@ -248,11 +248,17 @@ ${inner}
 \end{columns}
 \end{frame}
 \end{document}`;
-  for (const fill of ["\\vfill", "\\vspace{\\fill}", "\\vspace*{\\fill}"]) {
-    it(`cuts a column paragraph at ${fill}`, () => {
+  it("cuts a column paragraph at \\vfill", () => {
+    const source = doc(String.raw`left\vfill foot`);
+    const body = prepareBeamerDocument(source) && parseColumnsOf(source);
+    expect(body.map(node => node.kind)).toEqual(["paragraph", "paragraph"]);
+  });
+  // In horizontal mode \vspace is a \vadjust: pdfLaTeX sets "left foot" on one line.
+  for (const fill of ["\\vspace{\\fill}", "\\vspace*{\\fill}"]) {
+    it(`keeps a column paragraph whole at ${fill}`, () => {
       const source = doc(`left${fill} foot`);
       const body = prepareBeamerDocument(source) && parseColumnsOf(source);
-      expect(body.map(node => node.kind)).toEqual(["paragraph", "paragraph"]);
+      expect(body.map(node => node.kind)).toEqual(["paragraph"]);
     });
   }
 });

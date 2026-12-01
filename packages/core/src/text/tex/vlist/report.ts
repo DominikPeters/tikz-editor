@@ -35,6 +35,8 @@ import {
   texVListBaselineY,
   texVListGlueSetForTargetHeight,
   texVListRootVerticalOffset,
+  texVListUnboxedParagraphPaths,
+  type TexVListGlueSet,
 } from "./layout.js";
 import {
   texLength,
@@ -66,6 +68,15 @@ export interface TexVListMeasuredParagraphLayoutOptions extends TexVListLayoutOp
   readonly firstLineIndex?: number;
   readonly firstLineAscent?: TexLength;
   readonly paragraphMeasurements: readonly TexVListParagraphBoxMeasurement[];
+  /**
+   * Measures the paragraphs again once the list's glue is set, so that their
+   * horizontal-mode `\vspace` glue (TeX's `\vadjust`) stretches and shrinks
+   * with the list. Only paragraphs whose path is listed take the setting.
+   */
+  readonly remeasureParagraphs?: (
+    glueSet: TexVListGlueSet,
+    unboxedPaths: ReadonlySet<string>
+  ) => readonly TexVListParagraphBoxMeasurement[];
   readonly reports?: readonly (TexLayoutReport | ParagraphLayoutReport<"layout">)[];
   readonly errors?: readonly string[];
 }
@@ -272,11 +283,15 @@ export function layoutTexVListFromHorizontalParagraphs(
       entry.item.paragraph,
     ])
   );
-  return layoutTexVListFromMeasuredParagraphs(document, {
-    ...options,
-    paragraphMeasurements: options.paragraphLayouts.map((paragraph) => {
-      const input = paragraphsByPath.get(texVListPathKey(paragraph.vlistPath));
-      const measurement = texVListParagraphMeasurementFromHorizontalLayout(paragraph, input?.verticalAdjustments);
+  const measure = (glueSet: TexVListGlueSet | null, unboxedPaths?: ReadonlySet<string>) =>
+    options.paragraphLayouts.map((paragraph) => {
+      const key = texVListPathKey(paragraph.vlistPath);
+      const input = paragraphsByPath.get(key);
+      const measurement = texVListParagraphMeasurementFromHorizontalLayout(
+        paragraph,
+        input?.verticalAdjustments,
+        unboxedPaths?.has(key) ? glueSet : null
+      );
       const trivlist = input?.scopePath?.filter(role => role.kind === "trivlist").at(-1);
       const alignment = input?.alignment ?? (trivlist?.kind === "trivlist" ? trivlist.alignment : undefined);
       // LaTeX alignment declarations stretch infinite glue before the line,
@@ -286,7 +301,11 @@ export function layoutTexVListFromHorizontalParagraphs(
         (alignment === "center" || alignment === "ragged-left");
       return hasLeadingInfiniteGlue
         ? { ...measurement, lastLinePreDisplaySize: texLength(Number.POSITIVE_INFINITY) } : measurement;
-    }),
+    });
+  return layoutTexVListFromMeasuredParagraphs(document, {
+    ...options,
+    paragraphMeasurements: measure(null),
+    remeasureParagraphs: measure,
   });
 }
 
@@ -295,7 +314,7 @@ export function layoutTexVListFromMeasuredParagraphs(
   options: TexVListMeasuredParagraphLayoutOptions
 ): TexVListLayout<"layout"> {
   validateTexVListParagraphMeasurements(document, options.paragraphMeasurements);
-  const paragraphMeasurements = texVListParagraphMeasurementMap(options.paragraphMeasurements);
+  let paragraphMeasurements = texVListParagraphMeasurementMap(options.paragraphMeasurements);
   const resolvedDocument = resolveDisplayMathVerticalGlueInVList(
     document,
     paragraphMeasurements,
@@ -305,7 +324,7 @@ export function layoutTexVListFromMeasuredParagraphs(
       ...(options.displayMathProfile !== undefined ? { displayMathProfile: options.displayMathProfile } : {}),
     }
   );
-  const measurer = createMeasuredParagraphVListMeasurer(paragraphMeasurements);
+  let measurer = createMeasuredParagraphVListMeasurer(paragraphMeasurements);
   const naturalTotalHeight = computeTexVListNaturalTotalHeight(
     resolvedDocument.items,
     measurer
@@ -313,8 +332,16 @@ export function layoutTexVListFromMeasuredParagraphs(
   const glueSet = texVListGlueSetForTargetHeight(
     resolvedDocument.items,
     naturalTotalHeight,
-    options.height
+    options.height,
+    { paragraphAdjustments: options.remeasureParagraphs !== undefined }
   );
+  if (glueSet && options.remeasureParagraphs) {
+    const unboxedPaths = new Set(texVListUnboxedParagraphPaths(document.items).map(texVListPathKey));
+    const adjusted = options.remeasureParagraphs(glueSet, unboxedPaths);
+    validateTexVListParagraphMeasurements(document, adjusted);
+    paragraphMeasurements = texVListParagraphMeasurementMap(adjusted);
+    measurer = createMeasuredParagraphVListMeasurer(paragraphMeasurements);
+  }
   const laidOut = layoutTexVListItems(
     resolvedDocument.items,
     measurer,

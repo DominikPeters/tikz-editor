@@ -195,6 +195,12 @@ export type PreparedFrameFlowItem =
        * zero depth.
        */
       trailingVerticalSpacePreviousDepth: number | null;
+      /**
+       * The paragraph's `fill` glue is already set to the frame's fill unit
+       * inside its own VList (it had glue between its lines), so the frame
+       * flow adds none for it.
+       */
+      fillSet?: boolean;
     }
   | PreparedColumns
   | {

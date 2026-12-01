@@ -5,6 +5,7 @@ import type {
   PreparedFrameFlowItem,
 } from "./render-model.js";
 import { flattenPositionedTexVListItems } from "../text/tex/vlist/traversal.js";
+import { texVListSetGlueItems } from "../text/tex/vlist/layout.js";
 import { tcolorboxSurroundingSpacing } from "./tcolorbox.js";
 
 const TEX_LINE_SKIP_PT = 1;
@@ -28,11 +29,13 @@ export function paragraphStartingBaselineSkip(paragraph: LaidParagraph, fallback
  * set to the frame text height, so this glue stretches in proportion to its
  * order-2 weight, competing with the frame's own top/bottom skips
  * (beamerbaseframe.sty `\beamer@frametopskip`, `\beamer@framebottomskip`).
- * Beamer's body splitter makes `\vfill` lead its chunk, so only glue before
- * the first and after the last material box is placed; glue between boxes of
- * one chunk is not (it would need per-line shifting inside the paragraph).
+ * Beamer's body splitter makes `\vfill` lead its chunk, so glue before the
+ * first and after the last material box is placed by the frame flow. Glue
+ * between them (`internal`: vertical glue between the chunk's paragraphs, and
+ * a horizontal-mode `\vspace{\fill}`, which TeX's `\vadjust` puts after its
+ * line) moves the lines below it, so the chunk's own VList is set instead.
  */
-export function paragraphFillWeights(paragraph: LaidParagraph): { leading: number; trailing: number; materialless: boolean } {
+export function paragraphFillWeights(paragraph: LaidParagraph): { leading: number; trailing: number; internal: number; materialless: boolean } {
   const items = paragraph.layout.vlistLayout.boxReport.items;
   const isMaterial = (kind: string) => kind !== "glue" && kind !== "penalty" && kind !== "vbox";
   const first = items.findIndex(item => isMaterial(item.itemKind));
@@ -45,7 +48,15 @@ export function paragraphFillWeights(paragraph: LaidParagraph): { leading: numbe
     if (first < 0 || index < first) leading += weight;
     else if (index > last) trailing += weight;
   }
-  return { leading, trailing, materialless: first < 0 };
+  const total = texVListSetGlueItems(paragraph.layout.vlistLayout.items.map(positioned => positioned.item))
+    .reduce((sum, glue) => sum + (glue.stretchOrder === "fill" ? Math.max(0, Number(glue.stretch ?? 0)) : 0), 0);
+  return { leading, trailing, internal: Math.max(0, total - leading - trailing), materialless: first < 0 };
+}
+
+/** Fill weights the frame flow still places for a prepared paragraph. */
+export function preparedParagraphFillWeights(item: Extract<PreparedFrameFlowItem, { kind: "paragraph" }>): ReturnType<typeof paragraphFillWeights> {
+  const weights = paragraphFillWeights(item.paragraph);
+  return item.fillSet ? { ...weights, leading: 0, trailing: 0, internal: 0 } : weights;
 }
 
 /**
@@ -133,7 +144,7 @@ export function positionPreparedFrameFlow(
       continue;
     }
     if (item.kind === "paragraph") {
-      const fill = paragraphFillWeights(item.paragraph);
+      const fill = preparedParagraphFillWeights(item);
       if (fill.materialless) {
         // Only vertical glue (`\vfill` chunk): no box, so no baselineskip
         // glue is inserted and \prevdepth is untouched.
