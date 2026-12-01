@@ -1,5 +1,10 @@
+import type { TexCompanionSymbol } from "../ir.js";
 import {
   TEX_FILE_FONT_BARE,
+  TEX_FILE_FONT_COMPANION,
+  TEX_FILE_FONT_COMPANION_CM,
+  TEX_FILE_FONT_COMPANION_CM_SIZES,
+  TEX_FILE_FONT_COMPANION_SUBSTITUTES,
   TEX_FILE_FONT_DERIVED,
   TEX_FILE_FONT_PACKAGES,
   TEX_FILE_FONT_SCALES,
@@ -508,4 +513,55 @@ export function texFileFontFamilyUnknownMessage(command: string, family: string)
 /** How a preview reports a face, of a family named by hand, the TeX installation lacks. */
 export function texFileFontFamilyFilesMissingMessage(command: string, family: string, failure: string, source = "the TeX installation"): string {
   return `Font family '${family}' (${command}): ${failure} in ${source}. Latin Modern is used instead.`;
+}
+
+/** The TS1 symbols the preview sets in TS1 faces, by the TS1 slot each is in. */
+const COMPANION_SLOTS: Readonly<Record<TexCompanionSymbol, number>> = { quotesingle: 39, asciigrave: 96 };
+/** The series and shapes of the generated TS1 table's faces, in its order (\bfdefault is b). */
+const COMPANION_SHAPE_KEYS = ["m/n", "m/it", "m/sl", "m/sc", "b/n", "b/it", "b/sl", "b/sc"];
+
+/**
+ * The TS1 (textcomp) face LaTeX sets `symbol` in, from text in the NFSS
+ * family `family` (as `zi4` or `cmtt`) at a size, as a font keyed by slot
+ * (`tex:ts1-zi4r`): the family's TS1 face, scaled as its text faces; for a
+ * symbol the family's encoding subset lacks, that of the family LaTeX
+ * substitutes (\ttsubstdefault, cmtt, when the family is \ttdefault, and so
+ * on) at the size; Computer Modern's tc* faces for cm families. Null for a
+ * family with no TS1 face here (Latin Modern's). `standIn` sets the symbol
+ * (by its Unicode character) until the face has loaded, or when it cannot be.
+ */
+export function texFileFontCompanionFont(
+  setup: TexFileFontSetup | null,
+  family: string,
+  bold: boolean,
+  shape: TexFileFontShape,
+  sizePt: number,
+  symbol: TexCompanionSymbol,
+  standIn: string
+): { readonly id: TexFileFontId; readonly atPt: number; readonly slot: number } | null {
+  const series = bold ? "b" : "m";
+  const index = COMPANION_SHAPE_KEYS.indexOf(`${series}/${shape}`);
+  const derivedFrom = Object.hasOwn(TEX_FILE_FONT_DERIVED, family) ? TEX_FILE_FONT_DERIVED[family]?.from : undefined;
+  const own = derivedFrom ?? family;
+  const entry = Object.hasOwn(TEX_FILE_FONT_COMPANION, own) ? TEX_FILE_FONT_COMPANION[own] : undefined;
+  const slot = COMPANION_SLOTS[symbol];
+  if (entry && !entry.lacks?.includes(symbol)) {
+    const tfm = entry.faces[index];
+    if (tfm === undefined) return null;
+    const scale = setup?.scales[family];
+    const atPt = scale === undefined ? sizePt : texScaledSizeSp(sizePt, scale) / 65_536;
+    return { id: texFileFontId(tfm, "U", standIn, true), atPt, slot };
+  }
+  let cm = family;
+  if (entry) {
+    // The substitute: \rmsubstdefault when the family is \rmdefault's, and so on.
+    const role = (["rm", "sf", "tt"] as const).find(each => setup?.families[each] === family);
+    cm = TEX_FILE_FONT_COMPANION_SUBSTITUTES[role ?? "other"] ?? "cmr";
+  }
+  const prefix = Object.hasOwn(TEX_FILE_FONT_COMPANION_CM, `${cm}/${series}/${shape}`) ? TEX_FILE_FONT_COMPANION_CM[`${cm}/${series}/${shape}`] : undefined;
+  const sizes = Object.hasOwn(TEX_FILE_FONT_COMPANION_CM_SIZES, cm) ? TEX_FILE_FONT_COMPANION_CM_SIZES[cm] : undefined;
+  if (prefix === undefined || !sizes) return null;
+  let best: readonly [number, string] | undefined;
+  for (const sized of sizes) if (!best || Math.abs(sized[0] - sizePt) < Math.abs(best[0] - sizePt)) best = sized;
+  return best ? { id: texFileFontId(`${prefix}${best[1]}`, "U", standIn, true), atPt: sizePt, slot } : null;
 }

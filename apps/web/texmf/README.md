@@ -10,7 +10,7 @@ do not edit by hand. Collected with pdfTeX 3.141592653-2.6-1.40.25 (TeX Live 202
 `pdftex.map` holds only the entries of these fonts, copied from that
 installation's pdftex.map; `manifest.json` lists every file.
 
-329 files, 2013.1 KiB.
+401 files, 2256.6 KiB.
 
 ## Licences
 
@@ -21,14 +21,14 @@ catalogue). The texts are in LICENSES/.
 | --- | --- | --- | --- |
 | bbold | BSD | LICENSES/bbold-LICENSE.txt | 6.0 KiB |
 | bbold-type1 | other-free | LICENSES/bbold-type1-README.txt | 75.0 KiB |
-| courier | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 230.6 KiB |
+| courier | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 249.7 KiB |
 | doublestroke | other-free | LICENSES/doublestroke-README.txt | 89.9 KiB |
 | dvips | 8r.enc: part of the PSNFSS bundle (LPPL 1.3c), shipped with TeX Live's dvips | LICENSES/LPPL-1.3c.txt | 4.7 KiB |
-| helvetic | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 281.3 KiB |
-| inconsolata | OFL 1.1 (Inconsolatazi4-Regular, InconsolataN-Regular), Apache 2.0 (Inconsolatazi4-Bold, InconsolataN-Bold), LPPL 1.3 (metrics, virtual fonts, encodings) | LICENSES/inconsolata-README.txt, LICENSES/OFL-1.1.txt, LICENSES/Apache-2.0.txt, LICENSES/LPPL-1.3c.txt | 372.7 KiB |
+| helvetic | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 300.8 KiB |
+| inconsolata | OFL 1.1 (Inconsolatazi4-Regular, InconsolataN-Regular), Apache 2.0 (Inconsolatazi4-Bold, InconsolataN-Bold), LPPL 1.3 (metrics, virtual fonts, encodings) | LICENSES/inconsolata-README.txt, LICENSES/OFL-1.1.txt, LICENSES/Apache-2.0.txt, LICENSES/LPPL-1.3c.txt | 384.4 KiB |
 | symbol | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 34.3 KiB |
-| times | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 327.0 KiB |
-| txfonts | GPL-2.0 | LICENSES/GPL-2.txt | 535.1 KiB |
+| times | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 356.1 KiB |
+| txfonts | GPL-2.0 | LICENSES/GPL-2.txt | 698.8 KiB |
 | zapfding | GPL-2.0 (URW) | LICENSES/GPL-2.txt | 46.4 KiB |
 
 ## Fonts by LaTeX package
@@ -37,16 +37,16 @@ The TFM names each package's faces use, and the size of all files they need.
 
 | LaTeX package | Size | TFMs |
 | --- | --- | --- |
-| bbold | 91.0 KiB | bbold10, bbold12, bbold17, bbold5, bbold6, bbold7, bbold8, bbold9 |
-| courier | 245.3 KiB | pcrb7t, pcrb8t, pcrbc7t, pcrbc8t, pcrbo7t, pcrbo8t, pcrr7t, pcrr8t, pcrrc7t, pcrrc8t, pcrro7t, pcrro8t |
-| dsfont | 99.9 KiB | dsrom10, dsrom12, dsrom8, dsss10, dsss12, dsss8 |
-| helvet | 296.0 KiB | phvb7t, phvb8t, phvbc7t, phvbc8t, phvbo7t, phvbo8t, phvr7t, phvr8t, phvrc7t, phvrc8t, phvro7t, phvro8t |
-| inconsolata | 382.7 KiB | ot1-zi4b-0, ot1-zi4b-1, ot1-zi4b-2, ot1-zi4b-3, ot1-zi4b-4, ot1-zi4b-5, ot1-zi4b-6, ot1-zi4b-7, ot1-zi4nb-0, ot1-zi4nb-1, ot1-zi4nb-2, ot1-zi4nb-3, ot1-zi4nb-4, ot1-zi4nb-5, ot1-zi4nb-6, ot1-zi4nb-7, ot1-zi4nr-0, ot1-zi4nr-1, ot1-zi4nr-2, ot1-zi4nr-3, ot1-zi4nr-4, ot1-zi4nr-5, ot1-zi4nr-6, ot1-zi4nr-7, ot1-zi4r-0, ot1-zi4r-1, ot1-zi4r-2, ot1-zi4r-3, ot1-zi4r-4, ot1-zi4r-5, ot1-zi4r-6, ot1-zi4r-7, t1-zi4b-0, t1-zi4b-1, t1-zi4b-2, t1-zi4b-3, t1-zi4b-4, t1-zi4b-5, t1-zi4b-6, t1-zi4b-7, t1-zi4nb-0, t1-zi4nb-1, t1-zi4nb-2, t1-zi4nb-3, t1-zi4nb-4, t1-zi4nb-5, t1-zi4nb-6, t1-zi4nb-7, t1-zi4nr-0, t1-zi4nr-1, t1-zi4nr-2, t1-zi4nr-3, t1-zi4nr-4, t1-zi4nr-5, t1-zi4nr-6, t1-zi4nr-7, t1-zi4r-0, t1-zi4r-1, t1-zi4r-2, t1-zi4r-3, t1-zi4r-4, t1-zi4r-5, t1-zi4r-6, t1-zi4r-7 |
-| mathptmx | 341.6 KiB | ptmb7t, ptmb8t, ptmbc7t, ptmbc8t, ptmbi7t, ptmbi8t, ptmbo7t, ptmbo8t, ptmr7t, ptmr8t, ptmrc7t, ptmrc8t, ptmri7t, ptmri8t, ptmro7t, ptmro8t |
-| pifont | 90.6 KiB | psyr, pzdr |
-| times | 853.6 KiB | pcrb7t, pcrb8t, pcrbc7t, pcrbc8t, pcrbo7t, pcrbo8t, pcrr7t, pcrr8t, pcrrc7t, pcrrc8t, pcrro7t, pcrro8t, phvb7t, phvb8t, phvbc7t, phvbc8t, phvbo7t, phvbo8t, phvr7t, phvr8t, phvrc7t, phvrc8t, phvro7t, phvro8t, ptmb7t, ptmb8t, ptmbc7t, ptmbc8t, ptmbi7t, ptmbi8t, ptmbo7t, ptmbo8t, ptmr7t, ptmr8t, ptmrc7t, ptmrc8t, ptmri7t, ptmri8t, ptmro7t, ptmro8t |
-| txfonts | 805.2 KiB | t1xb, t1xbi, t1xbsc, t1xbsl, t1xbss, t1xbsssc, t1xbsssl, t1xbtt, t1xbttsc, t1xbttsl, t1xi, t1xr, t1xsc, t1xsl, t1xss, t1xsssc, t1xsssl, t1xtt, t1xttsc, t1xttsl, txb, txbi, txbsc, txbsl, txbss, txbsssc, txbsssl, txbtt, txbttsc, txbttsl, txi, txr, txsc, txsl, txss, txsssc, txsssl, txtt, txttsc, txttsl |
-| zi4 | 157.1 KiB | ot1-zi4b-0, ot1-zi4r-0, t1-zi4b-0, t1-zi4r-0 |
+| bbold | 91.6 KiB | bbold10, bbold12, bbold17, bbold5, bbold6, bbold7, bbold8, bbold9 |
+| courier | 265.0 KiB | pcrb7t, pcrb8c, pcrb8t, pcrbc7t, pcrbc8t, pcrbo7t, pcrbo8c, pcrbo8t, pcrr7t, pcrr8c, pcrr8t, pcrrc7t, pcrrc8t, pcrro7t, pcrro8c, pcrro8t |
+| dsfont | 100.5 KiB | dsrom10, dsrom12, dsrom8, dsss10, dsss12, dsss8 |
+| helvet | 316.1 KiB | phvb7t, phvb8c, phvb8t, phvbc7t, phvbc8t, phvbo7t, phvbo8c, phvbo8t, phvr7t, phvr8c, phvr8t, phvrc7t, phvrc8t, phvro7t, phvro8c, phvro8t |
+| inconsolata | 394.9 KiB | ot1-zi4b-0, ot1-zi4b-1, ot1-zi4b-2, ot1-zi4b-3, ot1-zi4b-4, ot1-zi4b-5, ot1-zi4b-6, ot1-zi4b-7, ot1-zi4nb-0, ot1-zi4nb-1, ot1-zi4nb-2, ot1-zi4nb-3, ot1-zi4nb-4, ot1-zi4nb-5, ot1-zi4nb-6, ot1-zi4nb-7, ot1-zi4nr-0, ot1-zi4nr-1, ot1-zi4nr-2, ot1-zi4nr-3, ot1-zi4nr-4, ot1-zi4nr-5, ot1-zi4nr-6, ot1-zi4nr-7, ot1-zi4r-0, ot1-zi4r-1, ot1-zi4r-2, ot1-zi4r-3, ot1-zi4r-4, ot1-zi4r-5, ot1-zi4r-6, ot1-zi4r-7, t1-zi4b-0, t1-zi4b-1, t1-zi4b-2, t1-zi4b-3, t1-zi4b-4, t1-zi4b-5, t1-zi4b-6, t1-zi4b-7, t1-zi4nb-0, t1-zi4nb-1, t1-zi4nb-2, t1-zi4nb-3, t1-zi4nb-4, t1-zi4nb-5, t1-zi4nb-6, t1-zi4nb-7, t1-zi4nr-0, t1-zi4nr-1, t1-zi4nr-2, t1-zi4nr-3, t1-zi4nr-4, t1-zi4nr-5, t1-zi4nr-6, t1-zi4nr-7, t1-zi4r-0, t1-zi4r-1, t1-zi4r-2, t1-zi4r-3, t1-zi4r-4, t1-zi4r-5, t1-zi4r-6, t1-zi4r-7, ts1-zi4b, ts1-zi4r |
+| mathptmx | 371.3 KiB | ptmb7t, ptmb8c, ptmb8t, ptmbc7t, ptmbc8t, ptmbi7t, ptmbi8c, ptmbi8t, ptmbo7t, ptmbo8c, ptmbo8t, ptmr7t, ptmr8c, ptmr8t, ptmrc7t, ptmrc8t, ptmri7t, ptmri8c, ptmri8t, ptmro7t, ptmro8c, ptmro8t |
+| pifont | 91.2 KiB | psyr, pzdr |
+| times | 921.8 KiB | pcrb7t, pcrb8c, pcrb8t, pcrbc7t, pcrbc8t, pcrbo7t, pcrbo8c, pcrbo8t, pcrr7t, pcrr8c, pcrr8t, pcrrc7t, pcrrc8t, pcrro7t, pcrro8c, pcrro8t, phvb7t, phvb8c, phvb8t, phvbc7t, phvbc8t, phvbo7t, phvbo8c, phvbo8t, phvr7t, phvr8c, phvr8t, phvrc7t, phvrc8t, phvro7t, phvro8c, phvro8t, ptmb7t, ptmb8c, ptmb8t, ptmbc7t, ptmbc8t, ptmbi7t, ptmbi8c, ptmbi8t, ptmbo7t, ptmbo8c, ptmbo8t, ptmr7t, ptmr8c, ptmr8t, ptmrc7t, ptmrc8t, ptmri7t, ptmri8c, ptmri8t, ptmro7t, ptmro8c, ptmro8t |
+| txfonts | 969.4 KiB | t1xb, t1xbi, t1xbsc, t1xbsl, t1xbss, t1xbsssc, t1xbsssl, t1xbtt, t1xbttsc, t1xbttsl, t1xi, t1xr, t1xsc, t1xsl, t1xss, t1xsssc, t1xsssl, t1xtt, t1xttsc, t1xttsl, tcxb, tcxbi, tcxbsl, tcxbss, tcxbsssl, tcxbtt, tcxbttsl, tcxi, tcxr, tcxsl, tcxss, tcxsssl, tcxtt, txb, txbi, txbsc, txbsl, txbss, txbsssc, txbsssl, txbtt, txbttsc, txbttsl, txi, txr, txsc, txsl, txss, txsssc, txsssl, txtt, txttsc, txttsl |
+| zi4 | 169.3 KiB | ot1-zi4b-0, ot1-zi4r-0, t1-zi4b-0, t1-zi4r-0, ts1-zi4b, ts1-zi4r |
 
 ## Files
 
@@ -96,6 +96,7 @@ The TFM names each package's faces use, and the size of all files they need.
 | i4-t1-5.enc | inconsolata | 7709 |
 | i4-t1-6.enc | inconsolata | 7701 |
 | i4-t1-7.enc | inconsolata | 7717 |
+| i4-ts1.enc | inconsolata | 9446 |
 | ot1-zi4b-0.tfm | inconsolata | 932 |
 | ot1-zi4b-1.tfm | inconsolata | 932 |
 | ot1-zi4b-2.tfm | inconsolata | 932 |
@@ -130,6 +131,8 @@ The TFM names each package's faces use, and the size of all files they need.
 | ot1-zi4r-7.tfm | inconsolata | 912 |
 | pcrb7t.tfm | courier | 960 |
 | pcrb7t.vf | courier | 1344 |
+| pcrb8c.tfm | courier | 1268 |
+| pcrb8c.vf | courier | 3560 |
 | pcrb8r.tfm | courier | 1292 |
 | pcrb8t.tfm | courier | 1384 |
 | pcrb8t.vf | courier | 2184 |
@@ -139,11 +142,15 @@ The TFM names each package's faces use, and the size of all files they need.
 | pcrbc8t.vf | courier | 3020 |
 | pcrbo7t.tfm | courier | 1172 |
 | pcrbo7t.vf | courier | 1348 |
+| pcrbo8c.tfm | courier | 1376 |
+| pcrbo8c.vf | courier | 3564 |
 | pcrbo8r.tfm | courier | 1544 |
 | pcrbo8t.tfm | courier | 1632 |
 | pcrbo8t.vf | courier | 2276 |
 | pcrr7t.tfm | courier | 960 |
 | pcrr7t.vf | courier | 1344 |
+| pcrr8c.tfm | courier | 1268 |
+| pcrr8c.vf | courier | 3552 |
 | pcrr8r.tfm | courier | 1292 |
 | pcrr8t.tfm | courier | 1384 |
 | pcrr8t.vf | courier | 2184 |
@@ -153,12 +160,16 @@ The TFM names each package's faces use, and the size of all files they need.
 | pcrrc8t.vf | courier | 3020 |
 | pcrro7t.tfm | courier | 1116 |
 | pcrro7t.vf | courier | 1348 |
+| pcrro8c.tfm | courier | 1344 |
+| pcrro8c.vf | courier | 3560 |
 | pcrro8r.tfm | courier | 1544 |
 | pcrro8t.tfm | courier | 1596 |
 | pcrro8t.vf | courier | 2280 |
-| pdftex.map | (generated: entries of the fonts here) | 10188 |
+| pdftex.map | (generated: entries of the fonts here) | 10810 |
 | phvb7t.tfm | helvetic | 2240 |
 | phvb7t.vf | helvetic | 1372 |
+| phvb8c.tfm | helvetic | 1344 |
+| phvb8c.vf | helvetic | 3556 |
 | phvb8r.tfm | helvetic | 4484 |
 | phvb8t.tfm | helvetic | 6628 |
 | phvb8t.vf | helvetic | 2340 |
@@ -168,11 +179,15 @@ The TFM names each package's faces use, and the size of all files they need.
 | phvbc8t.vf | helvetic | 3612 |
 | phvbo7t.tfm | helvetic | 2492 |
 | phvbo7t.vf | helvetic | 1372 |
+| phvbo8c.tfm | helvetic | 1524 |
+| phvbo8c.vf | helvetic | 3564 |
 | phvbo8r.tfm | helvetic | 4736 |
 | phvbo8t.tfm | helvetic | 6880 |
 | phvbo8t.vf | helvetic | 2344 |
 | phvr7t.tfm | helvetic | 2520 |
 | phvr7t.vf | helvetic | 1372 |
+| phvr8c.tfm | helvetic | 1348 |
+| phvr8c.vf | helvetic | 3556 |
 | phvr8r.tfm | helvetic | 4712 |
 | phvr8t.tfm | helvetic | 7040 |
 | phvr8t.vf | helvetic | 2344 |
@@ -182,12 +197,16 @@ The TFM names each package's faces use, and the size of all files they need.
 | phvrc8t.vf | helvetic | 3612 |
 | phvro7t.tfm | helvetic | 2772 |
 | phvro7t.vf | helvetic | 1372 |
+| phvro8c.tfm | helvetic | 1500 |
+| phvro8c.vf | helvetic | 3564 |
 | phvro8r.tfm | helvetic | 4964 |
 | phvro8t.tfm | helvetic | 7292 |
 | phvro8t.vf | helvetic | 2348 |
 | psyr.tfm | symbol | 1408 |
 | ptmb7t.tfm | times | 2172 |
 | ptmb7t.vf | times | 1372 |
+| ptmb8c.tfm | times | 1340 |
+| ptmb8c.vf | times | 3556 |
 | ptmb8r.tfm | times | 4524 |
 | ptmb8t.tfm | times | 6880 |
 | ptmb8t.vf | times | 2340 |
@@ -197,16 +216,22 @@ The TFM names each package's faces use, and the size of all files they need.
 | ptmbc8t.vf | times | 3604 |
 | ptmbi7t.tfm | times | 2228 |
 | ptmbi7t.vf | times | 1384 |
+| ptmbi8c.tfm | times | 1420 |
+| ptmbi8c.vf | times | 3564 |
 | ptmbi8r.tfm | times | 4480 |
 | ptmbi8t.tfm | times | 6784 |
 | ptmbi8t.vf | times | 2324 |
 | ptmbo7t.tfm | times | 2260 |
 | ptmbo7t.vf | times | 1372 |
+| ptmbo8c.tfm | times | 1440 |
+| ptmbo8c.vf | times | 3564 |
 | ptmbo8r.tfm | times | 4672 |
 | ptmbo8t.tfm | times | 7004 |
 | ptmbo8t.vf | times | 2348 |
 | ptmr7t.tfm | times | 2124 |
 | ptmr7t.vf | times | 1380 |
+| ptmr8c.tfm | times | 1352 |
+| ptmr8c.vf | times | 3556 |
 | ptmr8r.tfm | times | 4408 |
 | ptmr8t.tfm | times | 6672 |
 | ptmr8t.vf | times | 2348 |
@@ -216,15 +241,35 @@ The TFM names each package's faces use, and the size of all files they need.
 | ptmrc8t.vf | times | 3608 |
 | ptmri7t.tfm | times | 2288 |
 | ptmri7t.vf | times | 1384 |
+| ptmri8c.tfm | times | 1428 |
+| ptmri8c.vf | times | 3564 |
 | ptmri8r.tfm | times | 4640 |
 | ptmri8t.tfm | times | 6944 |
 | ptmri8t.vf | times | 2328 |
 | ptmro7t.tfm | times | 2212 |
 | ptmro7t.vf | times | 1384 |
+| ptmro8c.tfm | times | 1440 |
+| ptmro8c.vf | times | 3564 |
 | ptmro8r.tfm | times | 4548 |
 | ptmro8t.tfm | times | 6792 |
 | ptmro8t.vf | times | 2356 |
 | pzdr.tfm | zapfding | 1528 |
+| rtcxb.pfb | txfonts | 14776 |
+| rtcxb.tfm | txfonts | 1392 |
+| rtcxbi.pfb | txfonts | 15103 |
+| rtcxbi.tfm | txfonts | 1452 |
+| rtcxbsl.tfm | txfonts | 1580 |
+| rtcxbss.pfb | txfonts | 12994 |
+| rtcxbss.tfm | txfonts | 1152 |
+| rtcxbsso.tfm | txfonts | 1304 |
+| rtcxi.pfb | txfonts | 14910 |
+| rtcxi.tfm | txfonts | 1448 |
+| rtcxr.pfb | txfonts | 14606 |
+| rtcxr.tfm | txfonts | 1368 |
+| rtcxsl.tfm | txfonts | 1556 |
+| rtcxss.pfb | txfonts | 12846 |
+| rtcxss.tfm | txfonts | 1140 |
+| rtcxsssl.tfm | txfonts | 1288 |
 | rtxb.pfb | txfonts | 6330 |
 | rtxb.tfm | txfonts | 1020 |
 | rtxbi.pfb | txfonts | 6767 |
@@ -329,6 +374,33 @@ The TFM names each package's faces use, and the size of all files they need.
 | t1xttsc.pfb | txfonts | 25754 |
 | t1xttsc.tfm | txfonts | 1372 |
 | t1xttsl.tfm | txfonts | 1624 |
+| tcxb.tfm | txfonts | 1508 |
+| tcxb.vf | txfonts | 988 |
+| tcxbi.tfm | txfonts | 1592 |
+| tcxbi.vf | txfonts | 992 |
+| tcxbsl.tfm | txfonts | 1700 |
+| tcxbsl.vf | txfonts | 1020 |
+| tcxbss.tfm | txfonts | 1508 |
+| tcxbss.vf | txfonts | 992 |
+| tcxbsssl.tfm | txfonts | 1688 |
+| tcxbsssl.vf | txfonts | 988 |
+| tcxbtt.pfb | txfonts | 19424 |
+| tcxbtt.tfm | txfonts | 1336 |
+| tcxbttsl.tfm | txfonts | 1512 |
+| tcxi.tfm | txfonts | 1584 |
+| tcxi.vf | txfonts | 988 |
+| tcxr.tfm | txfonts | 1468 |
+| tcxr.vf | txfonts | 988 |
+| tcxsl.tfm | txfonts | 1680 |
+| tcxsl.vf | txfonts | 1016 |
+| tcxss.tfm | txfonts | 1476 |
+| tcxss.vf | txfonts | 984 |
+| tcxsssl.tfm | txfonts | 1688 |
+| tcxsssl.vf | txfonts | 988 |
+| tcxtt.pfb | txfonts | 19223 |
+| tcxtt.tfm | txfonts | 1292 |
+| ts1-zi4b.tfm | inconsolata | 1244 |
+| ts1-zi4r.tfm | inconsolata | 1244 |
 | txb.tfm | txfonts | 2452 |
 | txb.vf | txfonts | 904 |
 | txbi.tfm | txfonts | 2524 |

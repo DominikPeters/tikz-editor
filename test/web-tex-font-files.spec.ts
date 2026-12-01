@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildNativeBeamerPageTrace } from "../scripts/lib/beamer-frame-compare.mjs";
 import { prepareBeamerDocument } from "../packages/core/src/beamer/index.js";
 import { withTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
-import { TEX_FILE_FONT_PACKAGES, TEX_FILE_FONT_SHAPES } from "../packages/core/src/text/tex/fonts/data/tex-file-faces.generated.js";
+import { TEX_FILE_FONT_COMPANION, TEX_FILE_FONT_PACKAGES, TEX_FILE_FONT_SHAPES } from "../packages/core/src/text/tex/fonts/data/tex-file-faces.generated.js";
 import { loadTexFontFromFiles, type TexFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/resolve.js";
 import { setTexFontFileSource, texFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
 import { computerModernTexMetricProvider } from "../packages/core/src/text/tex/index.js";
@@ -156,6 +156,8 @@ describe("the files the web app serves", () => {
     const tfms = new Set([
       ...Object.entries(TEX_FILE_FONT_SHAPES).filter(([key]) => !unserved.has(key.split("/")[1] ?? "")).flatMap(([, value]) => typeof value === "string" ? [value] : value.map(([, face]) => face)),
       ...Object.values(config.fonts).flat(),
+      // The TS1 faces of the served families (\textquotesingle and kin).
+      ...Object.entries(TEX_FILE_FONT_COMPANION).filter(([family]) => !unserved.has(family)).flatMap(([, { faces }]) => faces),
     ]);
     expect(unserved).toEqual(new Set(["ntxtlf", "qhv", "ntxtt"]));
     expect(await files.read("ntx-Regular-tlf-ot1.tfm")).toBeNull();

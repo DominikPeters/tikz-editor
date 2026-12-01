@@ -384,6 +384,40 @@ describe.skipIf(!haveFonts || !haveOptionFonts)("node text in families named by 
   });
 });
 
+// \textquotesingle and \textasciigrave are TS1 (textcomp) symbols: the
+// family's TS1 face, or, for one its subset lacks, the face of the family
+// LaTeX substitutes (\ttsubstdefault, cmtt, for \ttdefault's Inconsolata).
+const haveCompanionFonts = ["ts1-zi4r.tfm", "tctt1000.tfm", "sftt1000.pfb", "tcrm1000.tfm", "sfrm1000.pfb", "ptmr8c.vf", "phvr8c.vf", "tcss1000.tfm", "sfss1000.pfb"]
+  .every(file => texFile(file) !== null);
+
+describe.skipIf(!haveFonts || !haveCompanionFonts)("TS1 symbols in node text", () => {
+  beforeAll(async () => {
+    setTexFontFileSource(files);
+    await loadAllTexGlyphOutlines();
+  });
+  afterAll(() => setTexFontFileSource(null));
+
+  it("sets them where pdfLaTeX does", async () => {
+    const source = document(String.raw`\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage[scaled=0.9]{inconsolata}`, String.raw`\begin{tikzpicture}
+\node at (0,0) {\texttt{a\textquotesingle b\textasciigrave c}};
+\node at (0,-1) {x\textquotesingle y\textasciigrave z \textbf{B\textquotesingle}};
+\node at (0,-2) {\textsf{s\textquotesingle t\textasciigrave u}};
+\end{tikzpicture}`);
+    const result = await withTexGlyphOutlines(() => renderTikzToSvgAsync(source));
+    expect(result.semantic.diagnostics.filter(diagnostic => diagnostic.code?.startsWith("tex-font"))).toEqual([]);
+    const glyphs = svgGlyphs(svgMarkup(result));
+    expectTexLines(glyphs, [
+      [[0, 0], "a'b`c", "t1-zi4r-0 1:ts1-zi4r 2:t1-zi4r-0 3:tctt1000 4:t1-zi4r-0", [0, 4.5, 8.9999, 13.4999, 18.7486]],
+      [[-4.97, 27.865], "x'y`zB'", "ptmr8t 1:ptmr8c 2:ptmr8t 3:tcrm1000 4:ptmr8t 5:ptmb8t 6:ptmb8c", [0, 5, 6.7999, 11.7999, 16.7987, 23.7386, 30.4086]],
+      [[1.5, 57.444], "s't`u", "phvr8t 1:phvr8c 2:phvr8t 3:tcss1000 4:phvr8t", [0, 5, 6.9099, 9.6898, 14.6886]],
+    ]);
+    // Their slots: 39 and 96.
+    expect(glyphs.filter(glyph => /^(?:ts1-|tc|p..r8c|p..b8c)/u.test(glyph.font)).map(glyph => glyph.code)).toEqual([39, 96, 39, 96, 39, 39, 96]);
+  });
+});
+
 describe.skipIf(!haveFonts)("a TikZ document whose font package the TeX installation lacks", () => {
   afterAll(() => setTexFontFileSource(null));
 

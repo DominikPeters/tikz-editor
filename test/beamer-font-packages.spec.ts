@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildNativeBeamerPageTrace } from "../scripts/lib/beamer-frame-compare.mjs";
 import { prepareBeamerDocument, resolveBeamerTheme, scanBeamerDocument } from "../packages/core/src/beamer/index.js";
+import { projectBeamerPreformatted } from "../packages/core/src/beamer/preformatted.js";
 import { createBeamerTexTextFontProfile } from "../packages/core/src/beamer/theme/font.js";
+import type { Diagnostic } from "../packages/core/src/diagnostics/types.js";
+import { createIdentityMappedText } from "../packages/core/src/text/source-map.js";
 import { scanBeamerFontPackages } from "../packages/core/src/beamer/theme/fontenc.js";
 import { loadAllTexGlyphOutlines, loadTexGlyphOutlines, texGlyphOutline, texGlyphOutlineGeneration, withTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import { texFileFontFace, texFileFontSetup, texScaledSizeSp } from "../packages/core/src/text/tex/fonts/tex-file-faces.js";
@@ -250,5 +253,157 @@ describe.skipIf(!haveFonts)("a deck whose font package the TeX installation lack
     expect(source.slice(missing[0]!.span.from, missing[0]!.span.to)).toBe(String.raw`\usepackage{times}`);
     const profile = createBeamerTexTextFontProfile(resolveBeamerTheme(scanBeamerDocument(source)).fonts["normal-text"]);
     expect(profile.resolveTextFont(profile.defaultFontState, texLength(10.95), profile.metricProvider).id).toBe("lmsans10-regular");
+  });
+});
+
+// Verbatim material in a fragile frame: \@noligs sets `<>,'-` and ` apart
+// (no ligature), and upquote (inconsolata loads it) sets ' and ` from TS1;
+// listings likewise. latex + dvitype, "font:code@x,y" from the page's top left.
+const haveVerbatimFonts = ["t1-zi4r-0.tfm", "ts1-zi4r.tfm", "Inconsolata-zi4r.pfb", "tctt1095.tfm", "sftt1095.pfb", "pdftex.map"].every(file => texFile(file) !== null);
+const VERBATIM = String.raw`\begin{alltt}
+a''b--c<<d>>e,,f` + "`" + String.raw`g'h!` + "`" + "i?`" + String.raw`j
+\end{alltt}
+\begin{lstlisting}[columns=fullflexible,basicstyle=\ttfamily]
+a''b--c<<d>>e,,f` + "`" + String.raw`g'h
+\end{lstlisting}`;
+const verbatimDeck = (preamble: string, frameOptions = "[fragile]", body = VERBATIM) => String.raw`\documentclass{beamer}
+${preamble}
+\usepackage{alltt}
+\usepackage{listings}
+\begin{document}
+\begin{frame}${frameOptions}
+${body}
+\end{frame}
+\end{document}`;
+const texGlyphs = (line: string) => line.split(" ").map(entry => {
+  const [font = "", rest = ""] = entry.split(":");
+  const [code = "", at = ""] = rest.split("@");
+  const [x = "", y = ""] = at.split(",");
+  return { font, code: Number(code), x: Number(x), y: Number(y) };
+});
+
+describe.skipIf(!haveFonts || !haveVerbatimFonts)("verbatim material in a fragile frame", () => {
+  beforeAll(async () => {
+    setTexFontFileSource(files);
+    await loadAllTexGlyphOutlines();
+  });
+  afterAll(() => setTexFontFileSource(null));
+
+  const zi4 = "t1-zi4r-0";
+  // alltt's line, then the listing's (the same characters up to `h`).
+  const inconsolata = [
+    `${zi4}:97 ts1-zi4r:39 ts1-zi4r:39 ${zi4}:98 ${zi4}:45 ${zi4}:45 ${zi4}:99 ${zi4}:60 ${zi4}:60 ${zi4}:100 ${zi4}:62 ${zi4}:62 ${zi4}:101 ${zi4}:44 ${zi4}:44 ${zi4}:102 tctt1095:96 ${zi4}:103 ts1-zi4r:39 ${zi4}:104 ${zi4}:33 tctt1095:96 ${zi4}:105 ${zi4}:63 tctt1095:96 ${zi4}:106`,
+    [28.453, 33.928, 39.403, 44.878, 50.353, 55.828, 61.303, 66.778, 72.253, 77.728, 83.203, 88.678, 94.153, 99.628, 105.103, 110.578, 116.053, 121.711, 127.186, 132.661, 138.136, 143.611, 149.269, 154.744, 160.219, 165.878],
+  ] as const;
+  const upquote = [
+    "ectt1095:97 tctt1095:39 tctt1095:39 ectt1095:98 ectt1095:45 ectt1095:45 ectt1095:99 ectt1095:60 ectt1095:60 ectt1095:100 ectt1095:62 ectt1095:62 ectt1095:101 ectt1095:44 ectt1095:44 ectt1095:102 tctt1095:96 ectt1095:103 tctt1095:39 ectt1095:104 ectt1095:33 tctt1095:96 ectt1095:105 ectt1095:63 tctt1095:96 ectt1095:106",
+    [28.453, 34.111, 39.769, 45.428, 51.086, 56.745, 62.403, 68.061, 73.72, 79.378, 85.036, 90.695, 96.353, 102.012, 107.67, 113.328, 118.987, 124.645, 130.303, 135.962, 141.62, 147.279, 152.937, 158.595, 164.254, 169.912],
+  ] as const;
+  it.each([
+    { preamble: String.raw`\usepackage[T1]{fontenc}\usepackage{inconsolata}`, expected: inconsolata },
+    { preamble: String.raw`\usepackage[T1]{fontenc}\usepackage{upquote}`, expected: upquote },
+  ])("sets alltt and lstlisting where pdfLaTeX does ($preamble)", async ({ preamble, expected }) => {
+    const render = await withTexGlyphOutlines(() => prepareBeamerDocument(verbatimDeck(preamble)).renderFrame({ frameIndex: 0 }));
+    expect(render.diagnostics).toEqual([]);
+    const lines = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.map(line => line.glyphs);
+    const [fonts, xs] = expected;
+    const texLine = (y: number, count: number) => texGlyphs(fonts).slice(0, count).map((glyph, index) => ({ ...glyph, x: xs[index] ?? 0, y }));
+    for (const [line, tex] of [[lines[0], texLine(105.747, 26)], [lines[1], texLine(134.347, 20)]] as const) {
+      expect(line?.map(glyph => `${glyph.fontName}:${glyph.code}`)).toEqual(tex.map(glyph => `${glyph.font}:${glyph.code}`));
+      line?.forEach((glyph, index) => {
+        expect(Math.abs(glyph.x - (tex[index]?.x ?? 0))).toBeLessThan(2e-3);
+        expect(Math.abs(glyph.y - (tex[index]?.y ?? 0))).toBeLessThan(2e-3);
+      });
+    }
+  });
+
+  it("keeps ligatures in alltt in a frame that is not fragile, which reads its body as an argument", async () => {
+    const body = VERBATIM.slice(0, VERBATIM.indexOf(String.raw`\begin{lstlisting}`)) + "Text after.";
+    const render = await withTexGlyphOutlines(() => prepareBeamerDocument(verbatimDeck(String.raw`\usepackage[T1]{fontenc}\usepackage{inconsolata}`, "", body)).renderFrame({ frameIndex: 0 }));
+    const line = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines[0]?.glyphs ?? [];
+    // pdfLaTeX: ” – « » „ ¡ ¿ are ligatures of t1-zi4r-0 (slots 17, 21, 19, 20, 18, 189, 190; the trace names
+    // each slot by its first code), 19 glyphs 5.475pt apart.
+    expect(line.map(glyph => glyph.code)).toEqual([97, 8221, 98, 8210, 99, 171, 100, 187, 101, 8222, 102, 96, 103, 39, 104, 161, 105, 191, 106]);
+    expect(new Set(line.map(glyph => glyph.fontName))).toEqual(new Set([zi4]));
+    line.forEach((glyph, index) => expect(Math.abs(glyph.x - (28.453 + 5.475 * index))).toBeLessThan(2e-3));
+    expect(Math.abs((line[0]?.y ?? 0) - 112.179)).toBeLessThan(2e-3);
+  });
+
+  it("spaces listings as listings does: \\vspace{\\medskipamount} above and below, after any material", async () => {
+    // pdfLaTeX: each line's first glyph (the item's bullet, the listing's cmtt10).
+    const pages = [
+      { body: String.raw`\begin{lstlisting}
+first
+\end{lstlisting}
+\begin{lstlisting}
+second
+\end{lstlisting}`, baselines: [105.147, 130.747] },
+      { body: String.raw`\begin{itemize}
+\item Item
+\end{itemize}
+\begin{lstlisting}
+code
+\end{lstlisting}`, baselines: [103.297, 104.547, 127.147] },
+    ];
+    for (const { body, baselines } of pages) {
+      const deck = String.raw`\documentclass{beamer}
+\usepackage{listings}
+\lstset{columns=fullflexible,basicstyle=\ttfamily}
+\begin{document}
+\begin{frame}[fragile]
+${body}
+\end{frame}
+\end{document}`;
+      const render = await withTexGlyphOutlines(() => prepareBeamerDocument(deck).renderFrame({ frameIndex: 0 }));
+      const firsts = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.map(line => line.glyphs[0]?.y ?? 0);
+      expect(firsts).toHaveLength(baselines.length);
+      firsts.forEach((y, index) => expect(Math.abs(y - (baselines[index] ?? 0))).toBeLessThan(2e-3));
+    }
+  });
+});
+
+describe("upquote in a deck's verbatim material", () => {
+  const project = (preamble: string, frameOptions: string, body: string) => {
+    const source = verbatimDeck(preamble, frameOptions, body);
+    const from = source.indexOf(String.raw`\begin{frame}`), to = source.indexOf(String.raw`\end{frame}`);
+    const diagnostics: Diagnostic[] = [];
+    const text = projectBeamerPreformatted(createIdentityMappedText(source.slice(from, to), from), source, diagnostics).text;
+    expect(diagnostics).toEqual([]);
+    return text;
+  };
+  const listing = String.raw`\begin{lstlisting}[columns=fullflexible,basicstyle=\ttfamily]
+a'b
+\end{lstlisting}`;
+  const listingWith = (options: string) => listing.replace("basicstyle", `${options},basicstyle`);
+  const alltt = String.raw`\begin{alltt}
+a'b
+\end{alltt}`;
+
+  // pdfLaTeX (latex + dvitype): which font ' is set in.
+  it("follows the packages that load upquote, and listings' own key", () => {
+    expect(project(String.raw`\usepackage{inconsolata}`, "[fragile]", listing)).toContain(String.raw`\textquotesingle`);
+    expect(project(String.raw`\usepackage{upquote}`, "[fragile]", listing)).toContain(String.raw`\textquotesingle`);
+    expect(project(String.raw`\usepackage[noupquote]{inconsolata}`, "[fragile]", listing)).not.toContain(String.raw`\textquotesingle`);
+    expect(project("", "[fragile]", listing)).not.toContain(String.raw`\textquotesingle`);
+    expect(project("", "[fragile]", listingWith("upquote"))).toContain(String.raw`\textquotesingle`);
+    expect(project(String.raw`\usepackage{upquote}`, "[fragile]", listingWith("upquote=false"))).not.toContain(String.raw`\textquotesingle`);
+    // inconsolata loads upquote at \begin{document}, after listings has looked for it.
+    const late = String.raw`\documentclass{beamer}\usepackage{listings}\usepackage{inconsolata}\begin{document}\begin{frame}[fragile]
+${listing}
+${alltt}
+\end{frame}\end{document}`;
+    const from = late.indexOf(String.raw`\begin{frame}`), to = late.indexOf(String.raw`\end{frame}`);
+    const projected = projectBeamerPreformatted(createIdentityMappedText(late.slice(from, to), from), late, []).text;
+    expect(projected.match(/\\textquotesingle/gu)).toHaveLength(1);
+  });
+
+  it("changes alltt only in a fragile frame", () => {
+    expect(project(String.raw`\usepackage{inconsolata}`, "[fragile]", alltt)).toContain(String.raw`\textquotesingle`);
+    expect(project(String.raw`\usepackage{inconsolata}`, "[containsverbatim]", alltt)).toContain(String.raw`\textquotesingle`);
+    expect(project(String.raw`\usepackage{inconsolata}`, "<2>[fragile=singleslide]", alltt)).toContain(String.raw`\textquotesingle`);
+    const plain = project(String.raw`\usepackage{inconsolata}`, "", alltt);
+    expect(plain).not.toContain(String.raw`\textquotesingle`);
+    expect(plain).not.toContain(String.raw`\kern`);
+    expect(project("", "[fragile]", alltt)).toContain(String.raw`\kern0pt '`);
   });
 });

@@ -21,8 +21,11 @@ import {
   type TexPreambleScan,
 } from "./tex/fonts/preamble-fonts.js";
 import {
+  texFileFontCompanionFont,
   texFileFontFaceFont,
+  texFileFontFamilyKind,
   texFileFontMainFaces,
+  texFileFontStandInFace,
   type TexFileFontRole,
   type TexFileFontShape,
 } from "./tex/fonts/tex-file-faces.js";
@@ -176,6 +179,27 @@ function createTikzDocumentTextFontProfile(
     if (!known) return { state, latinModern: false };
     return { state: { ...state, family: known.family }, latinModern: known.latinModern };
   };
+  // \textquotesingle and \textasciigrave are in the family's TS1 face: a
+  // package family's, or under T1 and T2A Computer Modern's tc* faces. In
+  // Latin Modern (OT1, lmodern) the face's own straight quote and grave stand in.
+  const companionFace = (state: SimpleTexFontState, atPt: number) => {
+    const symbol = state.textCompanion;
+    if (!symbol || !texFileFontsAvailable()) return null;
+    const role = fontRole(state);
+    const named = packages?.setup.families[role];
+    let family: string | null = null;
+    if (named !== undefined && packages && texFileFontFamilyKind(packages.setup, named) === "tex-file") family = named;
+    else if (encoding && !named?.startsWith("lm")) {
+      family = named !== undefined && Object.hasOwn(COMPUTER_MODERN_FAMILIES, named) ? named
+        : encoding.romanOnly || role === "rm" ? "cmr" : role === "tt" ? "cmtt" : "cmss";
+    }
+    if (family === null) return null;
+    const style = Object.hasOwn(COMPUTER_MODERN_FAMILIES, family) ? COMPUTER_MODERN_FAMILIES[family]?.family : undefined;
+    const standInRole = style === "roman" ? "rm" : style === "sans" ? "sf" : style === "typewriter" ? "tt" : role;
+    const italic = state.shape === "italic" || state.shape === "slanted";
+    return texFileFontCompanionFont(packages?.setup ?? null, family, state.series === "bold", fontShape(state), atPt, symbol,
+      texFileFontStandInFace(standInRole, state.series === "bold", italic, false));
+  };
   const encodedFace = (state: SimpleTexFontState, atPt: number): EncodedTexFontId | null => {
     if (!encoding) return null;
     const family = encoding.romanOnly || fontRole(state) === "rm" ? "cmr" : fontRole(state) === "tt" ? "cmtt" : "cmss";
@@ -190,6 +214,8 @@ function createTikzDocumentTextFontProfile(
     resolveTextFontId(requested, atPt) {
       const state = normalized(requested);
       const size = Number(state.sizePt ?? atPt ?? 10);
+      const companion = companionFace(state, size)?.id;
+      if (companion) return companion;
       const packaged = packageFace(state, size)?.id;
       if (packaged) return packaged;
       const other = fallback(state);
@@ -199,7 +225,7 @@ function createTikzDocumentTextFontProfile(
       const state = normalized(requested);
       const size: TexLength = state.sizePt ?? atPt;
       const color = state.color ? { color: state.color } : {};
-      const face = packageFace(state, Number(size));
+      const face = companionFace(state, Number(size)) ?? packageFace(state, Number(size));
       if (face) {
         return {
           ...metricProvider.resolveFont({ fontId: face.id, atPt: texLength(face.atPt) }),
