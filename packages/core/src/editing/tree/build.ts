@@ -327,6 +327,10 @@ class Binder {
     return closer?.kind === "group" && closer.at <= limit ? { end: closer.at, complete: false } : match;
   }
 
+  private inSemiverbatim(offset: number): boolean {
+    return [...this.environments.values()].some(env => env.name === "semiverbatim" && env.contentSpan.from <= offset && offset < env.contentSpan.to);
+  }
+
   private inAlltt(offset: number): boolean {
     return [...this.environments.values()].some(env => (env.name === "alltt" || env.name === "semiverbatim") && env.contentSpan.from <= offset && offset < env.contentSpan.to);
   }
@@ -638,6 +642,11 @@ class Binder {
       case "]":
         return this.stray(run, at, end);
       case "\\":
+        // Beamer's semiverbatim defines \\ as \char`\\: a printed backslash.
+        if (this.inSemiverbatim(at)) {
+          this.leaf(run, "symbol", at, end, name);
+          return end;
+        }
         return this.lineBreak(run, at);
       case "left":
         if (run.mode === "math") return this.delimited(run, at, end);

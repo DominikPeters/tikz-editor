@@ -4,7 +4,9 @@ import type { ResolvedBeamerTheme } from "./theme/types.js";
 import type { Diagnostic } from "../diagnostics/types.js";
 import { concatMappedText, createGeneratedMappedText, projectInputRange, sliceMappedText, type MappedText } from "../text/source-map.js";
 import { createBeamerSyntaxContext } from "./syntax.js";
-import { matchTexSyntaxEnvironments } from "../text/tex/syntax-index.js";
+import { matchTexSyntaxEnvironments, type TexSyntaxControlSequence, type TexSyntaxIndex } from "../text/tex/syntax-index.js";
+import { createCommandTable, type CommandTable } from "../editing/commands/table.js";
+import type { Span } from "../ast/types.js";
 import { scanTexPreamble } from "../text/tex/fonts/preamble-fonts.js";
 
 /** Comma-separated package keys, with brace-owned styles kept intact. */
@@ -72,6 +74,77 @@ function fragileFrameAt(source: string, frames: readonly { readonly span: { read
   return fragile;
 }
 
+/**
+ * Commands whose braces are not a macro argument (boxes take a group), or
+ * that take none, although the command table does not list them.
+ */
+const NO_BRACED_ARGUMENT = new Set(["hbox", "vbox", "vtop", "item", "par", "newline", "linebreak", "pagebreak", "newpage", "indent", "noindent", "relax", "and", "selectfont", "begingroup", "endgroup"]);
+let commandTable: CommandTable | undefined;
+
+/**
+ * Whether a place is in a command's argument (or an environment's): the
+ * argument has been read as tokens, so \verb there fails ("\verb illegal in
+ * argument"). A braced group is an argument when the command before it
+ * (past its other arguments, spaces and comments) has a mandatory argument
+ * in its place; a command the table does not know is taken to have one. A
+ * bracketed or overlay argument after a command always is one.
+ */
+function commandArgumentTest(syntax: TexSyntaxIndex): (at: number) => boolean {
+  const text = syntax.source;
+  const ends = <T extends { readonly span: Span }>(items: readonly T[]) => new Map(items.map(item => [item.span.to, item] as const));
+  const groupEnds = ends(syntax.groups), optionalEnds = ends(syntax.optionalArguments), overlayEnds = ends(syntax.overlayArguments);
+  const controlEnds = ends(syntax.controls);
+  const beginEnds = ends(syntax.environmentBoundaries.filter(boundary => boundary.kind === "begin"));
+  const commentEnds = new Map(syntax.comments.map(comment => [comment.to, comment] as const));
+  const table = commandTable ??= createCommandTable();
+  const owner = (argument: Span): { readonly braced: number; readonly command?: TexSyntaxControlSequence; readonly environment?: string } | null => {
+    let braced = text[argument.from] === "{" ? 1 : 0;
+    let position = argument.from;
+    for (;;) {
+      while (position > 0 && /\s/u.test(text[position - 1] ?? "")) position--;
+      const comment = commentEnds.get(position);
+      if (comment && comment.from < position) {
+        position = comment.from;
+        continue;
+      }
+      const begin = beginEnds.get(position);
+      if (begin) return { braced, environment: begin.name };
+      const group = groupEnds.get(position);
+      if (group) {
+        braced++;
+        position = group.span.from;
+        continue;
+      }
+      const other = optionalEnds.get(position) ?? overlayEnds.get(position);
+      if (other) {
+        position = other.span.from;
+        continue;
+      }
+      const command = controlEnds.get(position);
+      return command ? { braced, command } : null;
+    }
+  };
+  const isArgument = (argument: Span): boolean => {
+    const found = owner(argument);
+    if (!found) return false;
+    if (found.environment !== undefined) {
+      if (text[argument.from] !== "{") return true;
+      // A frame's title and subtitle; another environment's mandatory arguments.
+      if (found.environment === "frame") return found.braced <= 2;
+      return found.braced <= (table.environment(found.environment)?.args.filter(arg => arg.kind === "mandatory").length ?? 0);
+    }
+    const command = found.command;
+    if (!command) return false;
+    if (text[argument.from] !== "{") return true;
+    if (NO_BRACED_ARGUMENT.has(command.name)) return false;
+    const schema = table.command(command.name, "text");
+    if (!schema) return command.kind === "word" && found.braced <= 1;
+    return found.braced <= schema.args.filter(arg => arg.kind === "mandatory").length;
+  };
+  const arguments_ = [...syntax.groups, ...syntax.optionalArguments, ...syntax.overlayArguments];
+  return (at: number) => arguments_.some(argument => argument.contentSpan.from <= at && at < argument.contentSpan.to && isArgument(argument.span));
+}
+
 const PREFORMATTED_ENVIRONMENTS: readonly string[] = ["lstlisting", "alltt", "verbatim", "verbatim*", "semiverbatim"];
 const PREFORMATTED_SOURCE = /\\begin\s*\{(?:lstlisting|alltt|verbatim\*?|semiverbatim)\}|\\verb(?![A-Za-z@])/u;
 /** LaTeX's \verbatim@font, which verbatim, alltt, semiverbatim and \verb select. */
@@ -111,6 +184,11 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
   const scopes = [...document.groups, ...documentEnvironments];
   const frames = documentEnvironments.filter(env => env.name === "frame").map(env => ({ span: env.span, beginEnd: env.begin.span.to }));
   let upquote: ReturnType<typeof preambleUpquote> | undefined;
+  let inArgument: ((at: number) => boolean) | undefined;
+  // A paragraph can be laid out more than once in a render: report each once.
+  const report = (diagnostic: Diagnostic) => {
+    if (!diagnostics.some(each => each.code === diagnostic.code && each.span.from === diagnostic.span.from && each.span.to === diagnostic.span.to)) diagnostics.push(diagnostic);
+  };
   const pieces: MappedText[] = []; let cursor = 0;
   const environments = [...matchTexSyntaxEnvironments(syntax).values()].filter(env => PREFORMATTED_ENVIRONMENTS.includes(env.name));
   const verbs = syntax.controls.filter(control => control.name === "verb" && !environments.some(env => env.span.from <= control.span.from && control.span.from < env.span.to));
@@ -130,9 +208,11 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
       const owner = sourceSpan(item.control.span.from, verb.to);
       const fragile = fragileFrameAt(source, frames, owner.from);
       if (!fragile) {
-        diagnostics.push({ severity: "error", code: "beamer-verbatim-needs-fragile", message: "\\verb needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX reports an error here.", span: owner });
+        report({ severity: "error", code: "beamer-verbatim-needs-fragile", message: "\\verb needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX reports an error here.", span: owner });
+      } else if ((inArgument ??= commandArgumentTest(document))(owner.from)) {
+        report({ severity: "error", code: "beamer-verb-in-argument", message: "\\verb cannot be used in a command's argument: LaTeX reads the argument first and reports an error here.", span: owner });
       } else if (!verb.closed) {
-        diagnostics.push({ severity: "error", code: "beamer-verb-unterminated", message: "\\verb has no closing delimiter on its line. LaTeX ends it at the line end and reports an error.", span: owner });
+        report({ severity: "error", code: "beamer-verb-unterminated", message: "\\verb has no closing delimiter on its line. LaTeX ends it at the line end and reports an error.", span: owner });
       }
       upquote ??= preambleUpquote(source);
       const generated = (text: string, from?: number, to?: number) =>
@@ -169,12 +249,12 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
         } else if (char === "\\") at++;
       }
       body.push(sliceMappedText(mapped, from, env.end.span.from));
-      pieces.push(sliceMappedText(mapped, cursor, env.span.from), generated(`\\begin{flushleft}${VERBATIM_FONT} `), ...body, generated("\\end{flushleft}"));
+      pieces.push(sliceMappedText(mapped, cursor, env.span.from), generated(`\\begin{flushleft}${VERBATIM_FONT}\\frenchspacing `), ...body, generated("\\end{flushleft}"));
       cursor = env.span.to;
       continue;
     }
     if (!fragile && (name === "verbatim" || name === "verbatim*")) {
-      diagnostics.push({ severity: "error", code: "beamer-verbatim-needs-fragile", message: `The ${name} environment needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX stops with an error.`, span: owner });
+      report({ severity: "error", code: "beamer-verbatim-needs-fragile", message: `The ${name} environment needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX stops with an error.`, span: owner });
     }
     const configuredPackage = name === "lstlisting" && document.controls.some(command => {
       if (command.name !== "usepackage" && command.name !== "RequirePackage") return false;
@@ -202,7 +282,7 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
       }
       const unsupported = [...options].filter(([key, value]) => !allowed.has(key) || (key === "columns" && value !== "fullflexible") || (key === "language" && value !== "Python") || (key === "showstringspaces" && value !== "false") || (key === "keepspaces" && value !== "true") || (key === "upquote" && !/^(?:true|t|false|f)$/u.test(value)) || (["keywordstyle", "commentstyle", "stringstyle"].includes(key) && !/^(?:\s|\\(?:bfseries|mdseries|itshape|upshape)|\\color\{[A-Za-z]+(?:![0-9]+(?:![A-Za-z]+)?)?\})*$/u.test(value)));
       if (configuredPackage || unsupported.length || options.get("columns") !== "fullflexible") {
-        diagnostics.push({ severity: "warning", code: "beamer-listings-unsupported-options", message: "Listings currently supports fullflexible columns, preserved spaces/tabs, basic font styles and Python token styles. Unsupported listing options remain literal.", span: owner });
+        report({ severity: "warning", code: "beamer-listings-unsupported-options", message: "Listings currently supports fullflexible columns, preserved spaces/tabs, basic font styles and Python token styles. Unsupported listing options remain literal.", span: owner });
         continue;
       }
     }
@@ -226,7 +306,7 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
       : noLigatures && upquote.verbatim;
     const tabsize = Number(options.get("tabsize") ?? 8);
     if ((name === "lstlisting" && (!/\\ttfamily\b/u.test(basic) || /[^\x20-\x7e\t\r\n]/u.test(mapped.text.slice(start, end)) || (options.get("language") === "Python" && (/"{3}|'{3}/u.test(mapped.text.slice(start, end)) || (options.get("showstringspaces") !== "false" && /"[^"\n]* [^"\n]*"|'[^'\n]* [^'\n]*'/u.test(mapped.text.slice(start, end))))))) || !Number.isInteger(tabsize) || tabsize < 1 || tabsize > 32 || !/^(?:\s|\\(?:normalfont|ttfamily|small|footnotesize|scriptsize|tiny|normalsize|bfseries|mdseries|itshape|upshape))*$/u.test(basic)) {
-      diagnostics.push({ severity: "warning", code: "beamer-listings-unsupported-options", message: "Unsupported listing font style or tab size.", span: owner }); continue;
+      report({ severity: "warning", code: "beamer-listings-unsupported-options", message: "Unsupported listing font style or tab size.", span: owner }); continue;
     }
     for (const [size, sizePt, skip] of beamerNamedFontSizes(theme)) {
       basic = basic.replace(new RegExp(`\\\\${size}(?![A-Za-z])`, "gu"), `\\fontsize{${sizePt}pt}{${skip}pt}\\selectfont`);

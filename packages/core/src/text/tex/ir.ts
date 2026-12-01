@@ -97,6 +97,9 @@ export const SIMPLE_TEX_FONT_DECLARATION_NAMES = [
   "em",
   "boldmath",
   "unboldmath",
+  // \sfcode assignments, local to the group as a font's are.
+  "frenchspacing",
+  "nonfrenchspacing",
 ] as const;
 export type SimpleTexFontDeclarationName = (typeof SIMPLE_TEX_FONT_DECLARATION_NAMES)[number];
 export type SimpleTexQuoteEnvironmentName = "quote" | "quotation" | "verse";
@@ -173,6 +176,12 @@ export interface SimpleTexFontState {
   readonly mathVersion?: "bold";
   /** A TS1 symbol's font: the family's TS1 face, where the profile has one (SimpleTexTextNode.textCompanion). */
   readonly textCompanion?: TexCompanionSymbol;
+  /**
+   * LaTeX's \frenchspacing (true: sentence punctuation's \sfcode is 1000)
+   * or \nonfrenchspacing (false), where the text selects one; otherwise the
+   * profile's.
+   */
+  readonly frenchSpacing?: boolean;
 }
 
 interface SimpleTexSourceRange {
@@ -6790,6 +6799,16 @@ export function simpleTexFontStateForCommand(
 }
 
 export function simpleTexFontStateForDeclaration(
+  current: SimpleTexFontState,
+  command: SimpleTexFontDeclarationName
+): SimpleTexFontState {
+  if (command === "frenchspacing" || command === "nonfrenchspacing") return { ...current, frenchSpacing: command === "frenchspacing" };
+  const next = fontStateForDeclaration(current, command);
+  // The space factor codes are not the font's: font declarations keep them.
+  return current.frenchSpacing === undefined ? next : { ...next, frenchSpacing: current.frenchSpacing };
+}
+
+function fontStateForDeclaration(
   current: SimpleTexFontState,
   command: SimpleTexFontDeclarationName
 ): SimpleTexFontState {

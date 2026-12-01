@@ -660,7 +660,7 @@ export function simpleTexSegmentToLayoutItems(
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, textFontProfile.babelFrenchSpacing);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, texFrenchSpacing(token.fontState, textFontProfile));
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2075,7 +2075,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(params.tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, params.textFontProfile.babelFrenchSpacing);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, texFrenchSpacing(token.fontState, params.textFontProfile));
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2818,10 +2818,21 @@ function texTokenTextForFont(
 /** The T1/T2A typewriter faces (EC/LH tt, st, it, tc), whose TFMs have no TeX ligatures either. */
 const ENCODED_TYPEWRITER_FACE = /^(?:ec|la)(?:tt|st|it|tc)\d{4}$/u;
 
-function updateSpaceFactorForText(current: number, text: string, babelFrenchSpacing = false): number {
+/**
+ * The \sfcode table text is set with: LaTeX's \frenchspacing or
+ * \nonfrenchspacing where the text selects one, else babel's
+ * \frenchspacing where the profile's language selects it.
+ */
+function texFrenchSpacing(fontState: SimpleTexFontState, profile: TexTextFontProfile): "latex" | "babel" | false {
+  if (fontState.frenchSpacing !== undefined) return fontState.frenchSpacing ? "latex" : false;
+  return profile.babelFrenchSpacing === true ? "babel" : false;
+}
+
+function updateSpaceFactorForText(current: number, text: string, frenchSpacing: "latex" | "babel" | false = false): number {
   let spaceFactor = current;
   for (const char of text) {
-    const sfcode = babelFrenchSpacing ? babelFrenchSfcode(char) : defaultTexSfcode(char);
+    // LaTeX's \frenchspacing gives . ? ! : ; , the code 1000.
+    const sfcode = frenchSpacing === "babel" ? babelFrenchSfcode(char) : frenchSpacing === "latex" && ".?!:;,".includes(char) ? 1000 : defaultTexSfcode(char);
     if (sfcode === 0) {
       continue;
     }

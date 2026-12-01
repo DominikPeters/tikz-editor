@@ -92,7 +92,9 @@ export type TexFuzzFontDeclaration =
   | "tt"
   | "em"
   | "boldmath"
-  | "unboldmath";
+  | "unboldmath"
+  | "frenchspacing"
+  | "nonfrenchspacing";
 
 export type TexFuzzSizeDeclaration =
   | "tiny"
