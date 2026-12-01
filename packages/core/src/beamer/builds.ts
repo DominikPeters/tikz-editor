@@ -194,6 +194,7 @@ export function buildBeamerBuildModel(source: string, frameId: string): BeamerBu
       label: alternatives ? `${command.kind === "alt" ? "Alternatives" : "Before / during / after"} · ${command.branches.map((branch) => excerpt(branch.value)).join(" / ")}`
         : contentLabel(context, requireArrayValue(command.branches, 0).contentSpan),
       command, ...ruleFields(command.spec),
+      ...(command.inheritedDefault ? { provenance: "list-default" as const, editable: false } : {}),
     });
     if (alternatives) {
       command.branches.forEach((branch, index) => rows.push({
@@ -219,7 +220,7 @@ export function buildBeamerBuildModel(source: string, frameId: string): BeamerBu
       contentSpans: [item.contentSpan],
       label: `Bullet · ${excerpt(source.slice(item.contentSpan.from, item.contentSpan.to)) || "Empty item"}`,
       ...ruleFields(item.spec),
-      ...(item.defaultListSpan ? {
+      ...(item.defaultListSpan || item.inheritedDefault ? {
         provenance: "list-default" as const, editable: false,
       } : {}),
     });

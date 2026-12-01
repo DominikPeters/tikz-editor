@@ -63,6 +63,8 @@ export type BeamerOverlayCommand = {
    * loop's values; its `source` is the authored text.
    */
   readonly instance?: readonly number[];
+  /** An environment that takes \beamerdefaultoverlayspecification's (or the frame's `[<spec>]`). */
+  readonly inheritedDefault?: true;
   /** For `\onslide<spec>` without a body: a declaration, which holds for what follows it. */
   readonly declaration?: {
     /** Its place among the frame's pauses and declarations, in the order TeX performs them. */
@@ -94,6 +96,8 @@ export type BeamerOverlayItem = {
   readonly contentSpan: Span;
   /** Present when this item inherits the enclosing list's default spec. */
   readonly defaultListSpan?: Span;
+  /** The item takes \beamerdefaultoverlayspecification's (or the frame's `[<spec>]`). */
+  readonly inheritedDefault?: true;
 };
 
 export type BeamerOverlayPause = {
@@ -141,6 +145,8 @@ export type BeamerOverlayModel = {
   readonly pauses: readonly BeamerOverlayPause[];
   readonly referenceSpecs: readonly BeamerOverlayReference[];
   readonly switches?: readonly BeamerOverlaySwitch[];
+  /** The frame's \beamerdefaultoverlayspecification declarations: overlay syntax, removed from the text. */
+  readonly defaultSpecDeclarations?: readonly Span[];
   readonly stepCount: number;
   readonly overprints?: readonly { readonly span: Span; readonly contentSpan: Span; readonly width?: BeamerDelimitedSourceValue; readonly branches: readonly BeamerOverlayCommand[] }[];
 };
@@ -183,6 +189,8 @@ type PendingSpec =
       readonly contentSpan: Span;
       readonly rawSpec: BeamerDelimitedSourceValue;
       readonly defaultListSpan?: Span;
+      /** From \beamerdefaultoverlayspecification or the frame's `[<spec>]`. */
+      readonly inheritedDefault?: true;
     }
   | {
       readonly kind: "pause";
@@ -201,6 +209,8 @@ const OVERLAY_COMMANDS = new Map<string, BeamerOverlayCommandKind>([
   ["alt", "alt"],
   ["temporal", "temporal"],
   ["onslide", "uncover"],
+  // \action<spec>{text} is actionenv's command form, whose default action is uncover.
+  ["action", "uncover"],
 ]);
 
 /** Beamer's overlay-aware font and color commands (beamerbaseoverlay.sty, beamerbaselocalstructure.sty). */
@@ -555,8 +565,19 @@ export function scanBeamerFrameOverlays(
       });
     }
   }
+  const defaults = defaultOverlaySpecEntries(context, frame, controls, listRanges, listDefaultsByOwner, explicitItemCommands,
+    new Set(pending.flatMap(entry => entry.kind === "item" ? [entry.commandSpan.from] : entry.kind === "command" ? [entry.command.commandSpan.from] : [])));
+  pending.push(...defaults.entries);
+  // \action without a specification takes the default one too.
+  for (const [index, entry] of pending.entries()) {
+    if (entry.kind !== "command" || entry.rawSpec.span.from !== entry.rawSpec.span.to || !/^\\action(?![A-Za-z@])/u.test(source.slice(entry.command.commandSpan.from))) continue;
+    const rawSpec = defaults.defaultAt(entry.command.commandSpan.from);
+    if (rawSpec) pending[index] = { ...entry, rawSpec, command: { ...entry.command, inheritedDefault: true } };
+  }
 
   pending.sort((left, right) => left.sourceOrder - right.sourceOrder);
+  const defaultSpecDeclarations = controls.filter(control => control.name === "beamerdefaultoverlayspecification" && control.from >= frame.bodySpan.from)
+    .map(control => ({ from: control.from, to: beamerRequiredArgumentAfter(context, control.to, frame.bodySpan.to)?.span.to ?? control.to }));
   const commands: BeamerOverlayCommand[] = [];
   const referenceSpecs: BeamerOverlayReference[] = [];
   const items: BeamerOverlayItem[] = [];
@@ -597,6 +618,7 @@ export function scanBeamerFrameOverlays(
         overlaySpan: entry.overlaySpan,
         contentSpan: entry.contentSpan,
         ...(entry.defaultListSpan ? { defaultListSpan: entry.defaultListSpan } : {}),
+        ...(entry.inheritedDefault ? { inheritedDefault: true as const } : {}),
         spec: resolved.spec,
       });
     }
@@ -623,6 +645,7 @@ export function scanBeamerFrameOverlays(
     pauses,
     referenceSpecs,
     ...(switches.length ? { switches } : {}),
+    ...(defaultSpecDeclarations.length ? { defaultSpecDeclarations } : {}),
     stepCount,
     ...(overprints.length ? { overprints: overprints.map(overprint => ({ ...overprint,
       branches: commands.filter(command => command.commandSpan.from >= overprint.contentSpan.from && command.commandSpan.to <= overprint.contentSpan.to && declarations.some(declaration => declaration.from === command.commandSpan.from)) })) } : {}),
@@ -786,6 +809,7 @@ export function projectBeamerOverlayText(
   for (const entry of model.switches ?? []) {
     removals.push(beamerOverlaySpecContains(entry.spec, step) ? entry.activeSyntax : entry.inactiveSyntax);
   }
+  removals.push(...model.defaultSpecDeclarations ?? []);
   for (const pause of model.pauses) {
     if (leave?.has(pause.span.from)) continue;
     removals.push(pause.span);
@@ -1069,6 +1093,134 @@ function beamerListRanges(
   return result;
 }
 
+/**
+ * Environments that open beamer's actionenv, which takes the default overlay
+ * specification when they have none (beamerbaselocalstructure.sty,
+ * beamerbasetheorems.sty, beamerbaseframecomponents.sty). Theorems declared
+ * with \newtheorem join these.
+ */
+const ACTION_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  "block", "alertblock", "exampleblock", "proof", "quote", "quotation", "verse", "abstract", "columns", "column",
+  "theorem", "corollary", "fact", "lemma", "problem", "solution", "definition", "definitions", "example", "examples",
+]);
+
+/**
+ * \beamerdefaultoverlayspecification{<spec>} (beamerbaseoverlay.sty): a
+ * plain \item, and an environment that opens actionenv, take it when they
+ * have no specification of their own, as \item<spec> and
+ * \begin{block}<spec> would. Each frame starts from the one in force
+ * outside frames (the preamble's, or one between frames); a frame's
+ * `[<spec>]` option and a declaration in the frame (until its group ends)
+ * replace it; `{}` restores the default `<*>`. A list's `[<spec>]` covers its
+ * items (handled with the list defaults) and the environments in it.
+ */
+function defaultOverlaySpecEntries(
+  context: BeamerSyntaxContext,
+  frame: BeamerFrameModel,
+  controls: ReturnType<typeof beamerControlSequencesIn>,
+  listRanges: ReturnType<typeof beamerListRanges>,
+  listDefaults: ReadonlyMap<ReturnType<typeof beamerListRanges>[number], { readonly spec: BeamerDelimitedSourceValue }>,
+  explicitItems: ReadonlySet<number>,
+  specified: ReadonlySet<number>
+): { readonly entries: PendingSpec[]; readonly defaultAt: (offset: number) => BeamerDelimitedSourceValue | null } {
+  const { source } = context;
+  if (!source.includes("beamerdefaultoverlayspecification") && !frameDefaultArgument(context, frame)) return { entries: [], defaultAt: () => null };
+  type Default = { readonly from: number; readonly to: number; readonly spec: BeamerDelimitedSourceValue | null };
+  const declared = (from: number, to: number, argument: BeamerDelimitedSourceValue | null): Default => {
+    const inner = argument ? /^(\s*<)([^>]*)>\s*$/u.exec(argument.value) : null;
+    const value = inner?.[2]?.trim() ?? "";
+    if (!argument || !inner || value === "" || value === "*") return { from, to, spec: null };
+    const contentFrom = argument.contentSpan.from + (inner[1]?.length ?? 0);
+    return { from, to, spec: { span: argument.contentSpan, contentSpan: { from: contentFrom, to: contentFrom + (inner[2]?.length ?? 0) }, value } };
+  };
+  const frames = scanFrameSpans(context);
+  let outside: Default = { from: 0, to: frame.bodySpan.to, spec: null };
+  const inFrame: Default[] = [];
+  for (const control of context.syntax.controlsIn({ from: 0, to: frame.bodySpan.to })) {
+    if (control.name !== "beamerdefaultoverlayspecification") continue;
+    const argument = beamerRequiredArgumentAfter(context, control.span.to, frame.bodySpan.to);
+    if (control.span.from >= frame.bodySpan.from) {
+      inFrame.push(declared(control.span.from, enclosingScopeEnd(context, control.span.from, frame.bodySpan), argument));
+    } else if (!frames.some(span => span.from < control.span.from && control.span.from < span.to)) {
+      outside = declared(control.span.from, frame.bodySpan.to, argument);
+    }
+  }
+  const frameOption = frameDefaultArgument(context, frame);
+  const frameDefault = frameOption ? declared(frame.bodySpan.from, frame.bodySpan.to, frameOption) : outside;
+  const defaultAt = (offset: number): BeamerDelimitedSourceValue | null => {
+    const list = listRanges.filter(range => range.beginTo <= offset && offset < range.contentTo && listDefaults.has(range))
+      .sort((left, right) => right.from - left.from)[0];
+    const listDefault = list ? listDefaults.get(list)?.spec : undefined;
+    if (listDefault) return listDefault;
+    const own = inFrame.filter(entry => entry.from <= offset && offset < entry.to).at(-1);
+    return own ? own.spec : frameDefault.spec;
+  };
+  const result: PendingSpec[] = [];
+  const itemControls = controls.filter(control => control.name === "item");
+  for (const command of itemControls) {
+    if (explicitItems.has(command.from) || specified.has(command.from)) continue;
+    const owningList = smallestContainingSpan(listRanges, command.from);
+    if (!owningList) continue;
+    const rawSpec = defaultAt(command.from);
+    if (!rawSpec) continue;
+    const peers = itemControls.filter(candidate => smallestContainingSpan(listRanges, candidate.from) === owningList);
+    const index = peers.findIndex(candidate => candidate.from === command.from);
+    result.push({ kind: "item", sourceOrder: command.from, commandSpan: { from: command.from, to: command.to },
+      listItemIndex: index + 1, overlaySpan: { from: command.to, to: command.to },
+      contentSpan: { from: command.to, to: peers[index + 1]?.from ?? owningList.contentTo }, rawSpec, inheritedDefault: true });
+  }
+  const theorems = new Set([...source.matchAll(/\\newtheorem\*?\s*\{([^{}]+)\}/gu)].map(match => (match[1] ?? "").trim()));
+  const tokens = beamerEnvironmentBoundariesIn(context, frame.bodySpan);
+  for (const [index, begin] of tokens.entries()) {
+    if (begin.kind !== "begin" || specified.has(begin.span.from) || !(ACTION_ENVIRONMENTS.has(begin.name) || theorems.has(begin.name))) continue;
+    let depth = 0;
+    const end = tokens.slice(index).find(token => token.name === begin.name && (depth += token.kind === "begin" ? 1 : -1) === 0);
+    if (!end || beamerOverlayArgumentAfter(context, begin.span.to, end.span.from)) continue;
+    const rawSpec = defaultAt(begin.span.from);
+    if (!rawSpec) continue;
+    const span = { from: begin.span.from, to: end.span.to };
+    result.push({ kind: "command", sourceOrder: begin.span.from, rawSpec, command: { kind: "uncover", span,
+      commandSpan: { from: begin.span.from, to: begin.span.to }, branches: [{ span, contentSpan: span, value: source.slice(span.from, span.to) }],
+      syntaxSpans: [], inheritedDefault: true } });
+  }
+  return { entries: result, defaultAt };
+}
+
+/** A frame's `[<spec>]` option (\beamer@framedefaultospec): an optional argument holding only a specification. */
+function frameDefaultArgument(context: BeamerSyntaxContext, frame: BeamerFrameModel): BeamerDelimitedSourceValue | null {
+  let cursor = frame.beginSpan.to;
+  for (;;) {
+    const overlay = beamerOverlayArgumentAfter(context, cursor, frame.headerSpan.to);
+    if (overlay) { cursor = overlay.span.to; continue; }
+    const optional = beamerOptionalArgumentAfter(context, cursor, frame.headerSpan.to);
+    if (!optional) return null;
+    if (/^\s*<[^>]*>\s*$/u.test(optional.value)) return optional;
+    cursor = optional.span.to;
+  }
+}
+
+/** Where the group or environment around a declaration in a frame ends (its scope). */
+function enclosingScopeEnd(context: BeamerSyntaxContext, offset: number, body: Span): number {
+  let node: ReturnType<BeamerSyntaxContext["syntax"]["tree"]["resolveInner"]> | null = context.syntax.tree.resolveInner(offset + 1, 1);
+  while (node) {
+    if ((node.name === "Group" || node.name === "Environment") && node.from > body.from && node.to <= body.to && node.from < offset) return node.to;
+    node = node.parent;
+  }
+  return body.to;
+}
+
+/** The spans of the document's frames. */
+function scanFrameSpans(context: BeamerSyntaxContext): Span[] {
+  const result: Span[] = [];
+  const open: number[] = [];
+  for (const token of beamerEnvironmentBoundariesIn(context, { from: 0, to: context.source.length })) {
+    if (token.name !== "frame") continue;
+    if (token.kind === "begin") open.push(token.span.from);
+    else { const from = open.pop(); if (from !== undefined) result.push({ from, to: token.span.to }); }
+  }
+  return result;
+}
+
 function overlayEnvironmentSpecs(
   context: BeamerSyntaxContext,
   span: Span
@@ -1110,29 +1262,31 @@ function overlayEnvironmentSpecs(
       end?.span.from ?? span.to
     );
     const kind = explicitKind ?? (spec ? "uncover" : undefined);
-    if (!end || !spec || !kind) {
+    if (!end || !kind || (!spec && !explicitKind)) {
       continue;
     }
+    // onlyenv & friends without a specification (altenv's <*>): always shown.
+    const rawSpec = spec ?? { span: { from: begin.span.to, to: begin.span.to }, contentSpan: { from: begin.span.to, to: begin.span.to }, value: "1-" };
     const commandSpan = { from: begin.span.from, to: begin.span.to };
     if (explicitKind) {
       // Wrapper environments (onlyenv & friends) exist only to carry the
       // spec: their begin/end are overlay syntax and the body is the branch.
       const body: BeamerDelimitedSourceValue = {
-        span: { from: spec.span.to, to: end.span.from },
-        contentSpan: { from: spec.span.to, to: end.span.from },
-        value: source.slice(spec.span.to, end.span.from),
+        span: { from: rawSpec.span.to, to: end.span.from },
+        contentSpan: { from: rawSpec.span.to, to: end.span.from },
+        value: source.slice(rawSpec.span.to, end.span.from),
       };
       result.push({
         kind: "command",
         sourceOrder: begin.span.from,
-        rawSpec: spec,
+        rawSpec,
         command: {
           kind,
           span: { from: begin.span.from, to: end.span.to },
           commandSpan,
           branches: [body],
           syntaxSpans: [
-            { from: begin.span.from, to: spec.span.to },
+            { from: begin.span.from, to: rawSpec.span.to },
             { from: end.span.from, to: end.span.to },
           ],
         },
@@ -1149,13 +1303,13 @@ function overlayEnvironmentSpecs(
       result.push({
         kind: "command",
         sourceOrder: begin.span.from,
-        rawSpec: spec,
+        rawSpec,
         command: {
           kind,
           span: { from: begin.span.from, to: end.span.to },
           commandSpan,
           branches: [body],
-          syntaxSpans: [spec.span],
+          syntaxSpans: [rawSpec.span],
         },
       });
     }
