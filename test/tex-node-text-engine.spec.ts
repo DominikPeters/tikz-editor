@@ -279,4 +279,19 @@ describe("native TeX node text engine", () => {
     expect(body).toContain('data-tex-literal="malformed-input"');
     expect(body).not.toContain('data-tex-hbox-role="list-label"');
   });
+
+  it("spaces a node's lines by the \\baselineskip of the size it is set in", async () => {
+    // pdfLaTeX, latex + dvitype: the lines of `text width` nodes in an
+    // article are 12pt apart at 10pt, 11pt at \small, 9.5pt at \footnotesize,
+    // 14pt at \large (size10.clo); in a Beamer frame 13.6pt at its 11pt
+    // \normalsize and 12pt at \small.
+    const lineSkip = (engine: Awaited<ReturnType<typeof createTexNodeTextEngine>>, fontSizePt: number) => {
+      const measure = (text: string) => engine.measure({ ...request(text, fontSizePt), textWidthPt: 85 })?.height ?? NaN;
+      return measure(String.raw`Ax\\Ax\\Ax`) - measure(String.raw`Ax\\Ax`);
+    };
+    const article = await createTexNodeTextEngine();
+    expect([10, 9, 8, 12].map(size => lineSkip(article, size))).toEqual([12, 11, 9.5, 14].map(skip => expect.closeTo(skip, 6)));
+    const beamer = await createTexNodeTextEngine({ namedFontSizes: { normalsize: { sizePt: 10.95, baselineSkipPt: 13.6 }, small: { sizePt: 10, baselineSkipPt: 12 } } });
+    expect([10.95, 10].map(size => lineSkip(beamer, size))).toEqual([13.6, 12].map(skip => expect.closeTo(skip, 6)));
+  });
 });

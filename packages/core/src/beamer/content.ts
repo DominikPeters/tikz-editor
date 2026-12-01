@@ -530,7 +530,7 @@ function splitVerticalFillCommands<T extends BeamerFrameBodyNode | BeamerColumnF
     for (const command of beamerControlSequencesIn(context, child.span)) {
       const fillSpace = command.name === "vspace" &&
         /^\*?\s*\{\s*\\fill\s*\}/u.test(source.slice(command.to, command.to + 24));
-      if (command.name !== "vfill" && !fillSpace) {
+      if (command.name !== "vfill" && command.name !== "vfil" && !fillSpace) {
         continue;
       }
       const before = trimSpan(source, { from: pieceStart, to: command.from });

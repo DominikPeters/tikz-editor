@@ -1,0 +1,203 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { buildNativeBeamerPageTrace } from "../scripts/lib/beamer-frame-compare.mjs";
+import { prepareBeamerDocument, scanBeamerDocument } from "../packages/core/src/beamer/index.js";
+import { loadAllEncodedTexFonts } from "../packages/core/src/text/tex/fonts/encoded-fonts.js";
+import { loadAllTexGlyphOutlines, withTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
+import { computerModernTexMetricProvider } from "../packages/core/src/text/tex/index.js";
+
+// Expected positions are pdfLaTeX's (TeX Live 2023) on the same decks: the
+// first glyph of each line, in pt from the page's top left (latex + dvitype;
+// TikZ node text from the PDF through mutool, whose origins are to 1e-3bp).
+const deck = (frames: string, preamble = "") => String.raw`\documentclass{beamer}
+\usepackage[T1]{fontenc}
+${preamble}
+\begin{document}
+${frames}
+\end{document}`;
+
+type TexLine = readonly [font: string, char: string, x: number, y: number];
+
+async function lineStarts(source: string, frameIndex = 0) {
+  const render = await withTexGlyphOutlines(() => prepareBeamerDocument(source).renderFrame({ frameIndex }));
+  const lines = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines
+    .filter(line => line.glyphs.length > 0 && line.role !== "frame-title");
+  return { diagnostics: render.diagnostics, starts: lines.map(line => line.glyphs[0] && { ...line.glyphs[0], role: line.role }) };
+}
+
+function expectLines(starts: readonly ({ fontName: string; code: number; x: number; y: number } | undefined)[], tex: readonly TexLine[], tolerance = { x: 5e-4, y: 5e-4 }) {
+  expect(starts).toHaveLength(tex.length);
+  for (const [font, char, x, y] of tex) {
+    const glyph = starts.find(candidate => candidate?.fontName === font && String.fromCodePoint(candidate.code) === char &&
+      Math.abs(candidate.y - y) < 0.5);
+    expect(glyph, `${char} in ${font} at ${y}`).toBeDefined();
+    expect(Math.abs((glyph?.x ?? 0) - x), `${char} x`).toBeLessThan(tolerance.x);
+    expect(Math.abs((glyph?.y ?? 0) - y), `${char} y`).toBeLessThan(tolerance.y);
+  }
+}
+
+beforeAll(async () => {
+  await Promise.all([loadAllEncodedTexFonts(), loadAllTexGlyphOutlines()]);
+});
+
+describe("TeX groups and glue in Beamer frames", () => {
+  it("ends a size declaration at the next \\column, which closes the column's minipage", async () => {
+    const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{Title}
+\begin{columns}
+\column{.5\textwidth}\footnotesize Left. {\large x} and some long text that will wrap across several lines in the column so we see raggedness.
+\column{.5\textwidth} Right column with some long text that will wrap across several lines in the column so we see raggedness.
+\end{columns}
+\end{frame}`));
+    expect(diagnostics).toEqual([]);
+    expectLines(starts, [
+      ["ecss0900", "L", 18.96852, 118.64383], ["ecss0900", "w", 18.96852, 129.64383], ["ecss0900", "s", 18.96852, 140.64383],
+      // The right column is set in \normalsize, ragged right as in the left one.
+      ["ecss1095", "R", 191.58194, 109.78683], ["ecss1095", "t", 191.58194, 123.38684],
+      ["ecss1095", "i", 191.58194, 136.98684], ["ecss1095", "r", 191.58194, 150.58685],
+    ]);
+  });
+
+  it("reads frame header arguments across spaces, comments and one line end, but not across a blank line", async () => {
+    const frames = String.raw`\begin{frame}
+
+{A}
+\end{frame}
+\begin{frame}[t]
+
+{B}
+\end{frame}
+\begin{frame}
+
+[t]{C}
+\end{frame}
+\begin{frame}{T}
+%
+
+{E}
+\end{frame}
+\begin{frame}{T}
+%
+{F}
+\end{frame}
+\begin{frame}{T}
+   {G}
+\end{frame}
+\begin{frame}
+{T}
+
+{H}
+\end{frame}
+\begin{frame}
+<1>
+[t]
+{T}
+{I}
+\end{frame}`;
+    const source = deck(frames);
+    const scanned = scanBeamerDocument(source).frames.map(frame => [frame.title?.value ?? null, frame.subtitle?.value ?? null, frame.options?.alignment ?? null]);
+    expect(scanned).toEqual([
+      [null, null, null], [null, null, "top"], [null, null, null], ["T", null, null],
+      ["T", "F", null], ["T", "G", null], ["T", null, null], ["T", "I", "top"],
+    ]);
+    const tex: Record<number, TexLine> = {
+      0: ["ecss1095", "A", 28.45275, 115.81866], 1: ["ecss1095", "B", 28.45275, 19.29048], 2: ["ecss1095", "[", 28.45275, 114.7239],
+      3: ["ecss1095", "E", 28.45275, 129.72352], 4: ["ecss0900", "F", 8.53591, 35.39534], 6: ["ecss1095", "H", 28.45275, 129.72352],
+    };
+    for (const [frameIndex, line] of Object.entries(tex)) {
+      const { diagnostics, starts } = await lineStarts(source, Number(frameIndex));
+      expect(diagnostics).toEqual([]);
+      expectLines(starts, [line]);
+    }
+  });
+
+  it("sets a list read as the frame subtitle in Beamer's list fonts", async () => {
+    // `{T}` and the group on the next line are the frame's title and subtitle.
+    // pdfLaTeX sets the items in ecss0900 behind msam10 triangles; their
+    // positions in the title box are not yet TeX's (the list ignores the
+    // colorbox's sep there and starts with \topsep).
+    const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{T}
+{\footnotesize\begin{itemize}\item One\item Two\end{itemize}}
+\end{frame}`));
+    expect(diagnostics).toEqual([]);
+    expect(starts.map(start => [start?.role, start?.fontName, String.fromCodePoint(start?.code ?? 0)])).toEqual([
+      ["frame-subtitle", "msam10", "I"], ["frame-subtitle", "ecss0900", "O"], ["frame-subtitle", "msam10", "I"], ["frame-subtitle", "ecss0900", "T"],
+    ]);
+  });
+
+  it("supports \\vfill and \\vfil after declarations carried into a paragraph", async () => {
+    const source = deck(String.raw`\begin{frame}{T}
+\small First paragraph.
+
+\vfill
+\end{frame}
+\begin{frame}{T}
+\small\vfill Text one.
+
+Two.
+\end{frame}
+\begin{frame}{T}
+\footnotesize First.
+
+\vspace*{\fill}
+Second.
+
+\vfill
+\end{frame}
+\begin{frame}[t]{T}
+\small First.
+
+\vfil
+Second.
+\end{frame}
+\begin{frame}[b]{T}
+\small First.
+
+\vfill
+\end{frame}
+\begin{frame}{T}
+\begin{columns}
+\column{.5\textwidth}\small Left.
+
+\vfill
+\column{.5\textwidth} Right.
+\end{columns}
+\end{frame}`);
+    const tex: readonly (readonly TexLine[])[] = [
+      [["ecss1000", "F", 28.45275, 101.46846]],
+      [["ecss1000", "T", 28.45275, 162.01583], ["ecss1000", "T", 28.45275, 174.01583]],
+      [["ecss0900", "F", 28.45275, 83.9463], ["ecss0900", "S", 28.45275, 144.71781]],
+      // \vfil yields to the frame's bottom \vfill.
+      [["ecss1000", "F", 28.45275, 40.86523], ["ecss1000", "S", 28.45275, 52.86523]],
+      [["ecss1000", "F", 28.45275, 152.1607]],
+      [["ecss1000", "L", 18.96852, 129.66728], ["ecss1095", "R", 191.58194, 128.98837]],
+    ];
+    for (const [frameIndex, lines] of tex.entries()) {
+      const { diagnostics, starts } = await lineStarts(source, frameIndex);
+      expect(diagnostics).toEqual([]);
+      expectLines(starts, lines);
+    }
+  });
+
+  it("spaces the lines of a text width node by the frame's \\baselineskip", async () => {
+    const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{T}
+\begin{tikzpicture}
+\node[text width=3cm, draw] at (0,0) {First line of text that wraps over lines};
+\node[text width=3cm, draw, font=\small] at (5,0) {First line of text that wraps over lines};
+\end{tikzpicture}
+\end{frame}`, String.raw`\usepackage{tikz}`));
+    expect(diagnostics).toEqual([]);
+    // \normalsize is 10.95pt on 13.6pt in Beamer's 11pt class, \small 10pt on 12pt.
+    const tex: readonly TexLine[] = [
+      ["ecss1095", "F", 32.2786, 116.8435], ["ecss1095", "t", 32.2786, 130.4433], ["ecss1095", "l", 32.2786, 144.0431],
+      ["ecss1000", "F", 174.5431, 118.0581], ["ecss1000", "t", 174.5431, 130.0579], ["ecss1000", "l", 174.5431, 142.0577],
+    ];
+    // The PDF's origins are the glyphs' and the editor's the boxes', which
+    // differ by up to .03pt horizontally; vertically they agree to the PDF's precision.
+    expectLines(starts, tex, { x: 0.03, y: 0.01 });
+    for (const font of ["ecss1095", "ecss1000"]) {
+      const ys = starts.filter(start => start?.fontName === font).map(start => start?.y ?? 0).sort((a, b) => a - b);
+      const skip = font === "ecss1095" ? 13.6 : 12;
+      expect(ys[1]! - ys[0]!).toBeCloseTo(skip, 4);
+      expect(ys[2]! - ys[1]!).toBeCloseTo(skip, 4);
+    }
+  });
+});
