@@ -45,6 +45,7 @@ const eager = all.filter((path) => dirname(path) === fontData && path !== texFil
 const outlines = all.filter((path) => path.startsWith(join(fontData, "outlines") + "/"));
 const encoded = all.filter((path) => path.startsWith(join(fontData, "encoded") + "/"));
 const bbm = all.filter((path) => path.startsWith(join(fontData, "bbm") + "/"));
+const lazyMetrics = all.filter((path) => path.startsWith(join(fontData, "lazy-metrics") + "/"));
 const dist = files(distDir);
 const report = {
   source: {
@@ -52,6 +53,7 @@ const report = {
     outlines: measure(outlines),
     encodedFonts: measure(encoded),
     bbmFonts: measure(bbm),
+    lazyMetrics: measure(lazyMetrics),
     texFileFaces: measure(all.filter((path) => path === texFileFaces)),
   },
   dist: existsSync(distDir) ? {
@@ -69,6 +71,7 @@ const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 const delta = (now, before) => before === undefined ? "" : ` (${now >= before ? "+" : ""}${kb(now - before)})`;
 const rows = [
   ["source: eager metric table", report.source.eagerMetrics, baseline?.source?.eagerMetrics],
+  ["source: lazy metrics (cmmib8, …)", report.source.lazyMetrics, baseline?.source?.lazyMetrics],
   ["source: lazy outlines", report.source.outlines, baseline?.source?.outlines],
   ["source: encoded fonts (T1/T2A/TS1)", report.source.encodedFonts, baseline?.source?.encodedFonts],
   ["source: font package faces (times…)", report.source.texFileFaces, baseline?.source?.texFileFaces],

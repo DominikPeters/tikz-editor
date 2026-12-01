@@ -508,16 +508,16 @@ export function resolveComputerModernAlphabetFont(
     case "eufb":
       // <-6> 5, <6-8> 7, <8-> 10.
       return { fontId: `${prefix}${atPt < 6 ? 5 : atPt < 8 ? 7 : 10}`, atPt };
-    case "cmmib":
-    case "cmbsy":
-      // gen*cmmib and gen*cmbsy at 5-9pt: the tables lack the 6, 8 and 9 designs.
-      return { fontId, atPt };
     default:
       break;
   }
   const loaded = nearestNfssSize(atPt, LATEX_COMPUTER_MODERN_SIZES);
   const design = (cuts: readonly (readonly [number, number])[], last: number) => cuts.find(([below]) => loaded < below)?.[1] ?? last;
   switch (prefix) {
+    // omlcmm.fd's OML/cmm/b/it and omscmsy.fd's OMS/cmsy/b/n:
+    // <5><6><7><8><9> gen*cmmib (gen*cmbsy), <10->...<24.88> cmmib10 (cmbsy10).
+    case "cmmib":
+    case "cmbsy": return { fontId: `${prefix}${design([[5.5, 5], [6.5, 6], [7.5, 7], [8.5, 8], [9.5, 9]], 10)}`, atPt: loaded };
     case "cmr": return { fontId: resolveComputerModernMathOpticalFont("operators", loaded, false), atPt: loaded };
     // <-7> cmti7, <8> cmti8, <9> cmti9, <10><10.95> cmti10, <12-> cmti12.
     case "cmti": return { fontId: `cmti${design([[7.5, 7], [8.5, 8], [9.5, 9], [11.5, 10]], 12)}`, atPt: loaded };

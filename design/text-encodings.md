@@ -133,12 +133,24 @@ TS1 symbols (`\texteuro` and the like keep the Latin Modern faces), other
 encodings (T2B/T2C, LGR, T5, …), patterns for Cyrillic languages other than
 Russian, `\accent` composites (é under T2A), ruhyphen's compound-word hyphen
 patterns and display-size outline designs. TikZ documents' encodings: see
-"TikZ text" below. The bold math version's Greek and symbols at script
-sizes other than 7 and 5pt (gen*cmmib and gen*cmbsy at 6, 8 and 9pt: the
-metric table lacks those designs, about 14 KB gzipped, and keeps the 7pt and
-5pt ones), and Latin Modern's bold math letters with the serif theme under
-LuaLaTeX (TU/lmr/b/it is `lmromandemi10-oblique`, not vendored: LaTeX's
-cmmib stands in).
+"TikZ text" below.
+
+The bold math version's letters and symbols are omlcmm.fd's OML/cmm/b/it and
+omscmsy.fd's OMS/cmsy/b/n: gen*cmmib and gen*cmbsy at 5–9pt, cmmib10 and
+cmbsy10 from 10pt, at the NFSS size (`resolveComputerModernAlphabetFont`; type1cm
+keeps its 5/7/10 ranges). Latin Modern's bold math letters and bold `\mathit`
+with the serif theme under LuaLaTeX are TU/lmr/b/it, which substitutes b/sl:
+`lmromandemi10-oblique` at every size. cmmib6/8/9, cmbsy6/8/9 and
+lmromandemi10-oblique came after the startup table's budget: their metrics are
+a module each (`data/lazy-metrics/`, LAZY_TEX_FONT_IDS in
+scripts/lib/tex-font-data.mjs, loaded by `fonts/lazy-metric-fonts.ts`), and
+the startup table and its entries are byte-identical. The first layout that
+asks for one sets it in the nearest startup design (cmmib7, cmbsy5,
+lmromandemi10-regular, …), loads its metrics and outlines, and
+`withTexGlyphOutlines` renders again. Sizes (gzip -9): 1.9–2.5 KB per CM
+font (13.1 KB for the six), 4.7 KB for lmromandemi10-oblique, a 0.3 KB index;
+outlines 23–30 KB per CM font and 36.9 KB for lmromandemi10-oblique. In the
+startup table they would have added 8.6 and 4.1 KB.
 
 # Font packages: times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata
 

@@ -45,7 +45,6 @@ import {
   nearestNfssSize,
   resolveComputerModernAlphabetFont,
   resolveComputerModernMathOpticalFont,
-  resolveType1cmBoldMathOpticalFont,
   type TexMathFontFamily,
   type TexMathFontProfile,
 } from "./font-profile.js";
@@ -6844,26 +6843,22 @@ function resolveBoldMathFont(
   // Beamer's begin-document substitutions. amsbsy selects the active version.
   const profileFont = alphabet === "bm" ? null : fontProfile.resolveBoldMathFont?.({ family, style, baseAtPt, ...(symbolText !== undefined ? { symbolText } : {}) });
   if (profileFont) return profileFont;
-  let fontId: string | null = null;
   if (family === "operators") {
     // The bold version's operators are OT1/cmr/bx/n, cmbx by size.
     return fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(fontProfile, "cmbx10", fontProfile.resolveMathStyleAtPt(style, baseAtPt)));
   }
-  if (fontProfile.computerModernSizes === "type1cm" && (family === "letters" || family === "symbols")) {
-    fontId = resolveType1cmBoldMathOpticalFont(family, fontProfile.resolveMathStyleAtPt(style, baseAtPt));
-  } else if (family === "letters") {
-    fontId = style === "script" ? "cmmib7" : style === "scriptscript" ? "cmmib5" : "cmmib10";
-  } else if (family === "symbols") {
-    fontId = style === "script" ? "cmbsy7" : style === "scriptscript" ? "cmbsy5" : "cmbsy10";
+  if (family === "letters" || family === "symbols") {
+    // OML/cmm/b/it and OMS/cmsy/b/n, the design and size NFSS loads for the
+    // style's size (omlcmm.fd and omscmsy.fd: gen*cmmib at 5-9pt; type1cm's ranges).
+    return fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+      fontProfile,
+      family === "letters" ? "cmmib10" : "cmbsy10",
+      fontProfile.resolveMathStyleAtPt(style, baseAtPt)
+    ));
   }
   // CM has no genuine bold extension or AMS symbol fonts. amsbsy leaves those
   // families alone; \pmb is the explicitly synthetic alternative.
-  return fontId
-    ? fontProfile.metricProvider.resolveFont({
-        fontId,
-        atPt: fontProfile.resolveMathStyleAtPt(style, baseAtPt),
-      })
-    : fontProfile.resolveMathFont({ family, style, baseAtPt });
+  return fontProfile.resolveMathFont({ family, style, baseAtPt });
 }
 
 function resolveMathAccent(

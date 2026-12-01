@@ -136,4 +136,11 @@ export const TEX_GLYPH_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ 
   "mathkerncmssxi10": () => import("./mathkerncmssxi10.generated.js"),
   "mathkerncmssxi12": () => import("./mathkerncmssxi12.generated.js"),
   "mathkerncmssxi17": () => import("./mathkerncmssxi17.generated.js"),
+  "cmmib6": () => import("./cmmib6.generated.js"),
+  "cmmib8": () => import("./cmmib8.generated.js"),
+  "cmmib9": () => import("./cmmib9.generated.js"),
+  "cmbsy6": () => import("./cmbsy6.generated.js"),
+  "cmbsy8": () => import("./cmbsy8.generated.js"),
+  "cmbsy9": () => import("./cmbsy9.generated.js"),
+  "lmromandemi10-oblique": () => import("./lmromandemi10-oblique.generated.js"),
 };

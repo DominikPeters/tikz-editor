@@ -98,9 +98,18 @@ const DEFAULT_FONTS = [
   "mathkerncmssxi10",
   "mathkerncmssxi12",
   "mathkerncmssxi17",
+  // The rest of gen*cmmib and gen*cmbsy (omlcmm.fd's OML/cmm/b/it and
+  // omscmsy.fd's OMS/cmsy/b/n, the bold math version's letters and symbols):
+  // metrics loaded on demand (LAZY_TEX_FONT_IDS in lib/tex-font-data.mjs).
+  "cmmib6",
+  "cmmib8",
+  "cmmib9",
+  "cmbsy6",
+  "cmbsy8",
+  "cmbsy9",
 ];
 const DEFERRED_FONT_NAMES = new Set(DEFAULT_FONTS.slice(DEFAULT_FONTS.indexOf("cmr12")));
-const DEFERRED_OTF_FONT_NAMES = new Set(["lmromandemi10-regular", "firasans-light", "firasans-lightitalic", "firasans-regular", "firasans-italic"]);
+const DEFERRED_OTF_FONT_NAMES = new Set(["lmromandemi10-regular", "lmromandemi10-oblique", "firasans-light", "firasans-lightitalic", "firasans-regular", "firasans-italic"]);
 // Keep the generated Latin Modern tables compact while covering the characters
 // people routinely type in prose.  U+0080..U+009F are controls, so deliberately
 // leave that hole between ASCII and Latin-1 Supplement.
@@ -494,6 +503,13 @@ const DEFAULT_OTF_GLYPHS = [
   {
     fontName: "lmromandemi10-regular",
     fileName: "lmromandemi10-regular.otf",
+    codeRanges: LATIN_TEXT_CODE_RANGES,
+  },
+  // TU/lmr/b/sl, which b/it substitutes: Beamer's bold math letters and bold
+  // \mathit with the serif theme under LuaLaTeX. Metrics load on demand.
+  {
+    fontName: "lmromandemi10-oblique",
+    fileName: "lmromandemi10-oblique.otf",
     codeRanges: LATIN_TEXT_CODE_RANGES,
   },
 ];

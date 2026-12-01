@@ -294,6 +294,25 @@ ${boldmath}`, String.raw`
     ]);
   });
 
+  it("sets \\boldmath's letters and \\mathit in lmromandemi10-oblique with the serif theme", async () => {
+    // dvilualatex + dvitype: TU/lmr/b/it substitutes b/sl, lmromandemi10-oblique
+    // at every size; Greek is cmmib by size (cmmib8 at 8pt), the digit
+    // lmromandemi10-regular. \wd of the formula is 50.51027pt. The preview
+    // set the letters in cmmib10, cmmib7 and cmmib5, and the β in cmmib7.
+    const glyphs = await glyphsOf(String.raw`\usefonttheme{serif}`, String.raw`
+\boldmath $x_{y_z}\mathit{ab}_{\mathit{c}}\alpha_{\beta} 2$
+`);
+    const sorted = [...glyphs].sort((left, right) => left.x - right.x);
+    expect(sorted.map(glyph => [glyph.fontName, glyph.fontSize])).toEqual([
+      ["lmromandemi10-oblique", 10.95], ["lmromandemi10-oblique", 8], ["lmromandemi10-oblique", 6],
+      ["lmromandemi10-oblique", 10.95], ["lmromandemi10-oblique", 10.95], ["lmromandemi10-oblique", 8],
+      ["cmmib10", 10.95], ["cmmib8", 8], ["lmromandemi10-regular", 10.95],
+    ]);
+    const two = computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt: texLength(10.95) });
+    const twoWidth = (two.data.chars["50"]?.width ?? Number.NaN) * 10.95;
+    expect(Math.abs((sorted.at(-1)?.x ?? 0) + twoWidth - (sorted[0]?.x ?? 0) - 50.51027)).toBeLessThan(2e-3);
+  });
+
   it("keeps the + of a formula that starts a frame's second paragraph", async () => {
     // TeX discards only the glue and math-on node at a line break, never a
     // character: the preview dropped a + next to \mathrm{...} at a line's start.
