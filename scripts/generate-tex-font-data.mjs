@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readTexFontData, TEX_FONT_DATA_PATH, writeTexFontData } from "./lib/tex-font-data.mjs";
 import { parsePl, roundMetric } from "./lib/tex-pl.mjs";
+import { BIG_POINTS_TO_POINTS, scaleSvgPath } from "./lib/svg-path.mjs";
 
 const DEFAULT_FONTS = [
   "cmr10",
@@ -854,7 +855,8 @@ function extractSvgGlyphPaths(fontName, codes) {
     const pathPattern = /<path\s+id='g0-(\d+)'\s+d='([^']*)'\/>/g;
     let match = pathPattern.exec(svg);
     while (match) {
-      glyphs[match[1]] = match[2];
+      // dvisvgm writes big points; the renderer draws a 10pt outline in TeX points.
+      glyphs[match[1]] = scaleSvgPath(match[2], BIG_POINTS_TO_POINTS);
       match = pathPattern.exec(svg);
     }
     return glyphs;
