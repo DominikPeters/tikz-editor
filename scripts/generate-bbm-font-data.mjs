@@ -30,13 +30,16 @@ const DECIMALS = 3;
  * (ubbm.fd, ubbmss.fd, ubbmtt.fd), each with the design whose traced
  * outlines it draws: \mathbbm's own, while the rarely used sans and
  * typewriter alphabets keep every size's TFM but draw their 10pt design,
- * scaled to each glyph's width (bbm-fonts.ts). Bold (\boldmath) designs are
- * not generated: the regular design stands in.
+ * scaled to each glyph's width (bbm-fonts.ts). The bold math version's
+ * U/bbm/bx/n (bbmbx, \boldmath\mathbbm) has all its designs too;
+ * U/bbmss/bx/n is bbmssbx10 at every size; \mathbbmtt has no bold version.
  */
 const DESIGNS = {
   bbm5: "bbm5", bbm6: "bbm6", bbm7: "bbm7", bbm8: "bbm8", bbm9: "bbm9", bbm10: "bbm10", bbm12: "bbm12", bbm17: "bbm17",
   bbmss8: "bbmss10", bbmss9: "bbmss10", bbmss10: "bbmss10", bbmss12: "bbmss10", bbmss17: "bbmss10",
   bbmtt8: "bbmtt10", bbmtt9: "bbmtt10", bbmtt10: "bbmtt10", bbmtt12: "bbmtt10",
+  bbmbx5: "bbmbx5", bbmbx6: "bbmbx6", bbmbx7: "bbmbx7", bbmbx8: "bbmbx8", bbmbx9: "bbmbx9", bbmbx10: "bbmbx10", bbmbx12: "bbmbx12",
+  bbmssbx10: "bbmssbx10",
 };
 
 const check = process.argv.includes("--check");

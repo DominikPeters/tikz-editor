@@ -15,6 +15,7 @@ import {
   layoutSimpleTexParagraph,
   layoutTexMathList,
   luaLatexAmsMathFontProfile,
+  luaLatexAmsType1cmMathFontProfile,
   parseTexMath,
   texLength,
   type TexMathFontProfile,
@@ -22,6 +23,7 @@ import {
   type TexMathHListItem,
 } from "../packages/core/src/text/tex/index.js";
 import { scanTexMathFontPackageUses, texMathFontPackagesFromUses, withTexMathFontPackages } from "../packages/core/src/text/tex/math/package-fonts.js";
+import { boldMathVersion } from "../packages/core/src/text/tex/math/layout.js";
 
 // bbm (\mathbbm, vendored traced outlines), dsfont (\mathds), bbold (\mathbb)
 // and pifont (\ding, \Pisymbol), the last three read from a TeX installation.
@@ -49,8 +51,8 @@ function placedGlyphs(items: readonly TexMathHListItem[], dx = 0): PlacedGlyph[]
   });
 }
 
-function layout(source: string, sizePt = 10, fontProfile: TexMathFontProfile = luaLatexAmsMathFontProfile) {
-  const parsed = parseTexMath(source);
+function layout(source: string, sizePt = 10, fontProfile: TexMathFontProfile = luaLatexAmsMathFontProfile, piSymbolsAsText = false) {
+  const parsed = parseTexMath(source, { piSymbolsAsText });
   expect(parsed.diagnostics).toEqual([]);
   const result = layoutTexMathList(parsed.list, { fontProfile, baseAtPt: sizePt });
   expect(result.supported).toBe(true);
@@ -110,33 +112,99 @@ describe("bbm's vendored fonts", () => {
     expect(layoutTexMathList(parseTexMath(String.raw`\mathbbm{3}`).list).supported).toBe(false);
     expect(layout(String.raw`\mathbbm{A+(B)}`).glyphs.map(glyph => glyph.font)).toEqual(["bbm10", "cmr10", "cmr10", "bbm10", "cmr10"]);
   });
+
+  it.each([
+    // \boldmath: ubbm.fd's U/bbm/bx/n (bbmbx5-10, 12) and ubbmss.fd's
+    // U/bbmss/bx/n (bbmssbx10); \mathbbmtt has no bold version. \wd and
+    // dvitype positions from pdfLaTeX. The preview set the regular designs.
+    [String.raw`\mathbbm{R}_{\mathbbm{N}_{\mathbbm{1}}}\mathbbmss{Q}\mathbbmtt{T}`, 10, 37.45816,
+      [["bbmbx10", 82, 0], ["bbmbx7", 78, 9.70827], ["bbmbx5", 49, 17.47214], ["bbmssbx10", 81, 22.7915], ["bbmtt10", 84, 32.20821]]],
+    [String.raw`\mathbbm{R}_{\mathbbm{N}}\mathbbmss{Q}_{\mathbbmss{Q}}`, 12, 39.6807,
+      [["bbmbx12", 82, 0], ["bbmbx8", 78, 11.34723], ["bbmssbx10", 81, 20.34727], ["bbmssbx10", 81, 31.64732]]],
+  ] as const)("lays out %s at %spt in the bold math version as pdfLaTeX", (source, size, width, glyphs) => {
+    const result = layout(source, size, boldMathVersion(luaLatexAmsMathFontProfile, texLength(size)));
+    expect(result.width).toBeCloseTo(width, 4);
+    expect(result.glyphs.map(glyph => [glyph.font, glyph.code])).toEqual(glyphs.map(([font, code]) => [font, code]));
+    result.glyphs.forEach((glyph, index) => expect(glyph.x).toBeCloseTo(glyphs[index]?.[2] ?? Number.NaN, 4));
+  });
+});
+
+describe("LaTeX's math alphabets", () => {
+  it.each([
+    // ot1cmr.fd and ot1cmtt.fd choose a design by size (cmti8 and cmbx6 at
+    // 12pt's script sizes, cmbx9 at 9pt), not the 10pt article's
+    // script-style designs (cmti7, cmbx7, cmbx5) the preview used.
+    [String.raw`\mathit{a}_{\mathit{b}_{\mathit{c}}}\mathrm{d}_{\mathrm{e}_{\mathrm{f}}}\mathbf{g}_{\mathbf{h}_{\mathbf{k}}}\mathtt{m}_{\mathtt{n}}`, 12, 57.11299, false,
+      [["cmti12", 0], ["cmti8", 6.00005], ["cmti7", 9.95006], ["cmr12", 14.51019], ["cmr8", 21.0379], ["cmr6", 24.81573],
+        ["cmbx12", 28.60736], ["cmbx8", 35.35736], ["cmbx6", 40.80185], ["cmtt12", 46.18793], ["cmtt8", 52.36293]]],
+    [String.raw`\mathit{a}\mathbf{g}_{\mathbf{h}_{\mathbf{k}}}\mathtt{m}`, 9, 25.08803, false,
+      [["cmti9", 0], ["cmbx9", 5.4341], ["cmbx6", 10.75903], ["cmbx5", 15.3701], ["cmtt9", 20.36308]]],
+    // fontmath.ltx's bold version: \mathit is cmbxti10, \mathrm cmbx,
+    // \mathsf cmssbx10; amsfonts' bold \mathfrak eufb, \mathcal cmbsy.
+    [String.raw`\mathit{a}_{\mathit{b}}\mathrm{d}_{\mathrm{e}}\mathsf{h}\mathcal{L}\mathfrak{G}`, 10, 44.48909, true,
+      [["cmbxti10", 0], ["cmbxti10", 5.91104], ["cmbx10", 10.68683], ["cmbx7", 17.07568], ["cmssbx10", 21.72221], ["cmbsy10", 27.33334], ["eufb10", 35.21524]]],
+  ] as const)("sets %s at %spt as pdfLaTeX", (source, size, width, bold, glyphs) => {
+    const result = layout(source, size, bold ? boldMathVersion(luaLatexAmsMathFontProfile, texLength(size)) : luaLatexAmsMathFontProfile);
+    // Within 5sp: eleven glyphs' widths, each rounded to TeX's scaled points.
+    expect(Math.abs(result.width - width)).toBeLessThan(1e-4);
+    expect(result.glyphs.map(glyph => glyph.font)).toEqual(glyphs.map(([font]) => font));
+    result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (glyphs[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
+  });
+
+  it("takes type1cm's ranges, each design scaled to the size", () => {
+    // pdfLaTeX with type1cm at \fontsize{11.5}: \wd 41.42828pt; cmti8, cmbx8
+    // and cmtt8 at 8.04996pt, cmti7 and cmbx5 at 5.75pt (latex + dvitype).
+    const result = layout(String.raw`\mathit{a}_{\mathit{b}_{\mathit{c}}}\mathbf{d}_{\mathbf{e}_{\mathbf{f}}}\mathtt{g}_{\mathtt{h}}`, 11.5, luaLatexAmsType1cmMathFontProfile);
+    expect(Math.abs(result.width - 41.42828)).toBeLessThan(2e-4);
+    const tex = [["cmti10", 0], ["cmti8", 5.87775], ["cmti7", 9.85242], ["cmbx10", 14.26422], ["cmbx8", 21.6114], ["cmbx5", 26.12836], ["cmtt10", 30.61424], ["cmtt8", 36.65169]] as const;
+    expect(result.glyphs.map(glyph => glyph.font)).toEqual(tex.map(([font]) => font));
+    result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (tex[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
+  });
 });
 
 describe("\\ding and \\Pisymbol", () => {
   it("parse the character number as \\char reads it", () => {
     for (const source of [String.raw`\ding{51}`, String.raw`\ding{'63}`, String.raw`\ding{"33}`, String.raw`\Pisymbol{pzd}{51}`]) {
-      const parsed = parseTexMath(source);
+      const parsed = parseTexMath(source, { piSymbolsAsText: true });
       expect(parsed.diagnostics).toEqual([]);
       expect(parsed.list.items[0]).toMatchObject({ kind: "atom", atomClass: "ord", nucleus: { kind: "alphabet", alphabet: "pzd",
         list: { items: [{ nucleus: { kind: "glyph", text: "3" } }] } } });
     }
-    expect(parseTexMath(String.raw`\Pisymbol{psy}{97}`).list.items[0]).toMatchObject({ nucleus: { alphabet: "psy" } });
+    expect(parseTexMath(String.raw`\Pisymbol{psy}{97}`, { piSymbolsAsText: true }).list.items[0]).toMatchObject({ nucleus: { alphabet: "psy" } });
     expect(parseTexMath(String.raw`\ding{x}`).diagnostics).toHaveLength(1);
     expect(parseTexMath(String.raw`\Pisymbol{pzz}{1}`).diagnostics).toHaveLength(1);
   });
 
-  it("without a TeX installation, draws a check mark, a cross or a bullet in their place", () => {
-    expect(layout(String.raw`\ding{51}`).glyphs).toEqual([{ font: "msam10", code: 0x58, x: 0 }]);
-    expect(layout(String.raw`\ding{55}`).glyphs).toEqual([{ font: "cmsy10", code: 2, x: 0 }]);
-    expect(layout(String.raw`\ding{110}`).glyphs).toEqual([{ font: "cmsy10", code: 15, x: 0 }]);
+  it("set the character through its math code in math mode", () => {
+    // {\Pifont{pzd}\char n}: the font switch leaves \fam alone, and the
+    // braces make a subformula, which an ordinary character replaces.
+    // pdfLaTeX: \wd 32.92947pt; \showbox has cmr 3, cmmi x, + boxed in an
+    // ordinary atom (no binary spaces), cmmi y and a, ( boxed, and
+    // "Missing character" for slot 200. The preview drew the dingbats.
+    expect(parseTexMath(String.raw`\ding{51}`).list.items[0]).toMatchObject({ atomClass: "ord", nucleus: { kind: "glyph", text: "3" } });
+    expect(parseTexMath(String.raw`\ding{43}`).list.items[0]).toMatchObject({ atomClass: "ord", nucleus: { kind: "list", list: { items: [{ atomClass: "bin", nucleus: { text: "+" } }] } } });
+    const result = layout(String.raw`\ding{51}x\ding{43}y\Pisymbol{psy}{97}\ding{40}\ding{200}`);
+    expect(result.width).toBeCloseTo(32.92947, 4);
+    expect(result.glyphs.map(glyph => [glyph.font, glyph.code])).toEqual([["cmr10", 51], ["cmmi10", 120], ["cmr10", 43], ["cmmi10", 121], ["cmmi10", 97], ["cmr10", 40]]);
+    // $a^{\ding{51}}$: \wd 9.77202pt, the 3 in cmr7.
+    expect(layout(String.raw`a^{\ding{51}}`)).toMatchObject({ width: expect.closeTo(9.77202, 4), glyphs: [{ font: "cmmi10" }, { font: "cmr7", code: 51 }] });
+    expect(parseTexMath(String.raw`\ding{39}`).diagnostics).toHaveLength(1);
+    // \text's content is text: the dingbat (its stand-in without a TeX installation).
+    expect(layout(String.raw`x\text{\ding{51}}`).glyphs.map(glyph => [glyph.font, glyph.code])).toEqual([["cmmi10", 120], ["msam10", 0x58]]);
   });
 
-  it.skipIf(!haveFonts)("sets Zapf Dingbats and Symbol as pdfLaTeX, in math and in text", async () => {
+  it("without a TeX installation, draws a check mark, a cross or a bullet in their place", () => {
+    expect(layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "msam10", code: 0x58, x: 0 }]);
+    expect(layout(String.raw`\ding{55}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "cmsy10", code: 2, x: 0 }]);
+    expect(layout(String.raw`\ding{110}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "cmsy10", code: 15, x: 0 }]);
+  });
+
+  it.skipIf(!haveFonts)("sets Zapf Dingbats and Symbol as pdfLaTeX in text", async () => {
     setTexFontFileSource(files);
     await Promise.all(["pzdr", "psyr"].map(name => loadTexFileFont(texFileFontId(name, "U", "cmsy10", false))));
-    expect(layout(String.raw`\ding{51}`)).toMatchObject({ width: expect.closeTo(7.54999, 4), glyphs: [{ font: "tex:pzdr", code: 51 }] });
-    expect(layout(String.raw`\ding{51}`, 12).width).toBeCloseTo(9.06, 4);
-    expect(layout(String.raw`\Pisymbol{psy}{97}`)).toMatchObject({ width: expect.closeTo(6.30998, 4), glyphs: [{ font: "tex:psyr", code: 97 }] });
+    expect(layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true)).toMatchObject({ width: expect.closeTo(7.54999, 4), glyphs: [{ font: "tex:pzdr", code: 51 }] });
+    expect(layout(String.raw`\ding{51}`, 12, luaLatexAmsMathFontProfile, true).width).toBeCloseTo(9.06, 4);
+    expect(layout(String.raw`\Pisymbol{psy}{97}`, 10, luaLatexAmsMathFontProfile, true)).toMatchObject({ width: expect.closeTo(6.30998, 4), glyphs: [{ font: "tex:psyr", code: 97 }] });
     // a\ding{55}b: dvitype puts the cross at 5.00002pt and b at 10.71002pt.
     const paragraph = layoutSimpleTexParagraph(String.raw`a\ding{55}b`, { width: texLength(300), mathBoxProvider: createTexDerivedInlineMathBoxProvider() });
     const segments = paragraph.report?.lines[0]?.segments ?? [];
@@ -273,7 +341,7 @@ ${body}
   it.skipIf(!haveFonts)("reports a font file the TeX installation lacks", async () => {
     setTexFontFileSource({ read: (file: string) => Promise.resolve(file === "pzdr.tfm" ? null : texFile(file)) });
     const document = scanBeamerDocument(deck(String.raw`\usepackage{pifont}`, String.raw`\ding{51}`));
-    layout(String.raw`\ding{51}`);
+    layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true);
     await settleTexGlyphOutlineLoads();
     expect(beamerMathFontPackageDiagnostics(document).map(diagnostic => [diagnostic.code, diagnostic.message])).toEqual([
       ["beamer-font-files-missing", "Package 'pifont': pzdr.tfm not found in the TeX installation. Its symbols are drawn in a substitute font."],

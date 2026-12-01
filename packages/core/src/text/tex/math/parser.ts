@@ -100,12 +100,27 @@ interface PendingArrayCellInsert {
 export interface ParseTexMathOptions {
   readonly sourceOffset?: number;
   readonly suppressTerminalEllipsisGlue?: boolean;
+  /**
+   * The source is a text-mode `\ding` or `\Pisymbol` (ir.ts sets them as a
+   * formula holding the command): the symbol font's character. In math
+   * mode TeX reads their `\char` through its math code.
+   */
+  readonly piSymbolsAsText?: boolean;
 }
 
 interface ParseTexMathAlignedBodyOptions extends ParseTexMathOptions {
   readonly columnSeparation?: "align" | "none" | "gather" | "multline" | "eqnarray" | "xalignat" | "xxalignat" | "flalign";
   readonly allowDisplayBreak?: boolean;
   readonly allowIntertext?: boolean;
+}
+
+/**
+ * Whether an inline formula is a text-mode `\ding` or `\Pisymbol`, which
+ * ir.ts sets as a formula holding the command, without delimiters: its
+ * source is its content.
+ */
+export function isTexTextModePiSymbolFormula(params: { readonly source: string; readonly content: string; readonly sourceStart: number; readonly contentStart: number }): boolean {
+  return params.source === params.content && params.sourceStart === params.contentStart && /^\\(?:ding|Pisymbol)(?![A-Za-z])/u.test(params.content);
 }
 
 /** Stock commands that only typeset math. Arguments and user redefinitions must
@@ -1699,10 +1714,12 @@ class TexMathParser {
   }
 
   /**
-   * pifont's `\ding{n}` (`\Pisymbol{pzd}{n}`) and `\Pisymbol{psy}{n}`: the
-   * character in slot n of Zapf Dingbats or Symbol, an ordinary atom. (In
-   * math mode TeX would read the `\char` through its mathcode; the editor
-   * draws the symbol, as in text, where these commands are used.)
+   * pifont's `\ding{n}` (`\Pisymbol{pzd}{n}`) and `\Pisymbol{psy}{n}`:
+   * `{\Pifont{family}\char n}`. In text (`piSymbolsAsText`) the character in
+   * slot n of Zapf Dingbats or Symbol, an ordinary atom. In math mode the
+   * font switch does not change \fam, and TeX reads the `\char` through its
+   * math code: `$\ding{51}$` is a Roman 3, `\ding{43}` a binary +,
+   * `\Pisymbol{psy}{97}` a math italic a (pdfLaTeX's \showbox).
    */
   private parsePiSymbol(allowScripts: boolean): TexMathAtom {
     const command = this.advance();
@@ -1723,6 +1740,7 @@ class TexMathParser {
       this.addDiagnostic("error", "unsupported-command", `The argument of ${command.text} must be a character number from 0 to 255.`, argument?.contentSourceSpan ?? command.sourceSpan);
     }
     const glyphSpan = argument?.contentSourceSpan ?? sourceSpan;
+    if (this.options.piSymbolsAsText !== true && code !== null) return this.parseMathCodeCharacter(command.text, code, sourceSpan, allowScripts);
     return this.maybeParseScripts({
       kind: "atom",
       atomClass: "ord",
@@ -1737,6 +1755,37 @@ class TexMathParser {
         commandSourceSpan: command.sourceSpan,
         sourceSpan,
       },
+      sourceSpan,
+    }, allowScripts);
+  }
+
+  /**
+   * `\char n` in math mode: the character's math code decides its class and
+   * font, as for the character typed. A character whose math code is
+   * "8000 (space, ', _) acts as an active character, which the editor does
+   * not run; a slot Computer Modern Roman lacks (128-255) is TeX's "Missing
+   * character", an ordinary atom with an empty nucleus.
+   */
+  private parseMathCodeCharacter(commandText: string, code: number, sourceSpan: TexMathSourceSpan, allowScripts: boolean): TexMathAtom {
+    const char = String.fromCharCode(code);
+    if (code === 0x20 || code === 0x27 || code === 0x5f) {
+      this.addDiagnostic("error", "unsupported-command", `In math mode, ${commandText} sets the character ${code} through its math code, an active character this preview does not set.`, sourceSpan);
+    }
+    if (code >= 128) {
+      return this.maybeParseScripts({
+        kind: "atom",
+        atomClass: "ord",
+        nucleus: { kind: "list", list: emptyList(sourceSpan.end), sourceSpan },
+        sourceSpan,
+      }, allowScripts);
+    }
+    const atom: TexMathAtom = { kind: "atom", atomClass: atomClassForCharacter(char), nucleus: { kind: "glyph", text: char, sourceSpan }, sourceSpan };
+    // The command's braces make a subformula, an ordinary atom; TeX puts an
+    // ordinary character alone in one in its place (tex.web §1186).
+    return this.maybeParseScripts(atom.atomClass === "ord" ? atom : {
+      kind: "atom",
+      atomClass: "ord",
+      nucleus: { kind: "list", list: { kind: "math-list", items: [atom], sourceSpan }, sourceSpan },
       sourceSpan,
     }, allowScripts);
   }

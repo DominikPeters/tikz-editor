@@ -107,7 +107,7 @@ export function encodedTexFontStandIn(id: string): string {
   return "lmroman10-regular";
 }
 
-export type EncodedTexFontSeries = "m" | "bx";
+export type EncodedTexFontSeries = "m" | "b" | "bx";
 export type EncodedTexFontShape = "n" | "it" | "sl" | "sc";
 
 /**

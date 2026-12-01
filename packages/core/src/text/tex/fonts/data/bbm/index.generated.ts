@@ -18,6 +18,14 @@ export const BBM_TEX_FONT_MASTERS: Readonly<Record<string, string>> = {
   "bbmtt9": "bbmtt10",
   "bbmtt10": "bbmtt10",
   "bbmtt12": "bbmtt10",
+  "bbmbx5": "bbmbx5",
+  "bbmbx6": "bbmbx6",
+  "bbmbx7": "bbmbx7",
+  "bbmbx8": "bbmbx8",
+  "bbmbx9": "bbmbx9",
+  "bbmbx10": "bbmbx10",
+  "bbmbx12": "bbmbx12",
+  "bbmssbx10": "bbmssbx10",
 };
 
 /** Each bbm font's TFM, and a master's outlines, as a JSON string (bbm-fonts.ts). */
@@ -39,4 +47,12 @@ export const BBM_TEX_FONT_LOADERS: Readonly<Record<string, () => Promise<{ reado
   "bbmtt9": () => import("./bbmtt9.generated.js"),
   "bbmtt10": () => import("./bbmtt10.generated.js"),
   "bbmtt12": () => import("./bbmtt12.generated.js"),
+  "bbmbx5": () => import("./bbmbx5.generated.js"),
+  "bbmbx6": () => import("./bbmbx6.generated.js"),
+  "bbmbx7": () => import("./bbmbx7.generated.js"),
+  "bbmbx8": () => import("./bbmbx8.generated.js"),
+  "bbmbx9": () => import("./bbmbx9.generated.js"),
+  "bbmbx10": () => import("./bbmbx10.generated.js"),
+  "bbmbx12": () => import("./bbmbx12.generated.js"),
+  "bbmssbx10": () => import("./bbmssbx10.generated.js"),
 };

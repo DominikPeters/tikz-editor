@@ -41,9 +41,11 @@ import {
   defaultTexMathFontProfile,
   luaLatexAmsMathFontProfile,
   luaLatexAmsType1cmMathFontProfile,
+  LATEX_COMPUTER_MODERN_SIZES,
+  nearestNfssSize,
+  resolveComputerModernAlphabetFont,
   resolveComputerModernMathOpticalFont,
   resolveType1cmBoldMathOpticalFont,
-  resolveType1cmSansMathOpticalFont,
   type TexMathFontFamily,
   type TexMathFontProfile,
 } from "./font-profile.js";
@@ -98,7 +100,7 @@ import {
   texMathSpacingBetween,
   type TexMathResolvedGlue,
 } from "./spacing.js";
-import { parseTexMath } from "./parser.js";
+import { isTexTextModePiSymbolFormula, parseTexMath } from "./parser.js";
 import { texMathCharacterDeclaration, texMathSymbolDeclaration } from "./symbol-definitions.js";
 import { isTexMathPackageAlphabet, resolveTexMathPackageAlphabetFont, texMathPackageAlphabetCode } from "./package-fonts.js";
 
@@ -1810,6 +1812,7 @@ function textNucleusMathBoxProvider(
     getInlineMathBox: (params): TexMathBox | null => {
       const parsed = parseTexMath(params.content, {
         sourceOffset: params.contentStart,
+        ...(isTexTextModePiSymbolFormula(params) ? { piSymbolsAsText: true } : {}),
       });
       if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
         return null;
@@ -6706,10 +6709,11 @@ function resolveMathSymbolParts(
   }
   // bbm, dsfont, bbold and pifont: U-encoded fonts that hold a character
   // (or leave it out, as TeX does a missing character) by its slot.
+  const bold = fontProfile.mathVersion === "bold";
   if (alphabet && (isTexMathPackageAlphabet(alphabet) || (alphabet === "mathbb" && fontProfile.mathFontPackages?.bbold === true))) {
     const code = texMathPackageAlphabetCode(alphabet, nucleus.text, fontProfile.mathFontPackages);
     if (code !== null) {
-      const resolved = resolveTexMathPackageAlphabetFont(alphabet, code, fontProfile.resolveMathStyleAtPt(style, baseAtPt), fontProfile.mathFontPackages, fontProfile.metricProvider);
+      const resolved = resolveTexMathPackageAlphabetFont(alphabet, code, fontProfile.resolveMathStyleAtPt(style, baseAtPt), fontProfile.mathFontPackages, fontProfile.metricProvider, bold);
       if (!resolved) return [];
       const metric = requiredCharMetric(resolved.font, resolved.code);
       return [resolvedMathGlyph({
@@ -6726,8 +6730,10 @@ function resolveMathSymbolParts(
     }
   }
   const appliesAlphabet = alphabet !== "mathscr" || /^[A-Z]$/.test(nucleus.text);
-  const alphabetGlyph = alphabet && appliesAlphabet
-    ? defaultLuaLatexMathAlphabetGlyph(nucleus.text, alphabet, style)
+  // LaTeX's bold math version sets \mathrm, \mathcal and \mathfrak in their bold symbol fonts.
+  const versionAlphabet = alphabet && bold ? boldVersionMathAlphabet(alphabet) : alphabet;
+  const alphabetGlyph = versionAlphabet && appliesAlphabet
+    ? defaultLuaLatexMathAlphabetGlyph(nucleus.text, versionAlphabet, style, bold)
     : null;
   const profileAlphabetFont = alphabet && appliesAlphabet
     ? fontProfile.resolveMathAlphabetFont?.({
@@ -6735,26 +6741,16 @@ function resolveMathSymbolParts(
         style,
         baseAtPt,
         text: nucleus.text,
+        ...(bold ? { mathVersion: "bold" as const } : {}),
       }) ?? null
     : null;
   if (alphabetGlyph || profileAlphabetFont) {
-    const alphabetAtPt = fontProfile.resolveMathStyleAtPt(style, baseAtPt);
-    const opticalAlphabetFontId =
-      alphabet === "mathcal" && alphabetGlyph
-        ? resolveComputerModernMathOpticalFont(
-            "symbols",
-            alphabetAtPt,
-            false,
-            fontProfile.computerModernSizes
-          )
-        : alphabetGlyph && fontProfile.computerModernSizes === "type1cm"
-          ? type1cmAlphabetFontId(alphabetGlyph.fontId, alphabetAtPt)
-          : alphabetGlyph?.fontId;
     const font = profileAlphabetFont ??
-      fontProfile.metricProvider.resolveFont({
-        ...(opticalAlphabetFontId !== undefined ? { fontId: opticalAlphabetFontId } : {}),
-        atPt: alphabetAtPt,
-      });
+      fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+        fontProfile,
+        versionAlphabet === "mathcal" ? "cmsy10" : alphabetGlyph?.fontId ?? "cmr10",
+        fontProfile.resolveMathStyleAtPt(style, baseAtPt)
+      ));
     const code = alphabetGlyph?.code ?? nucleus.text.charCodeAt(0);
     const metric = requiredCharMetric(font, code);
     const width = roundTexPt(tfmToPt(font, metric.width));
@@ -6785,7 +6781,7 @@ function resolveMathSymbolParts(
       });
     }
     const font = alphabet === "boldsymbol" || alphabet === "bm"
-      ? resolveBoldMathFont(fontProfile, glyph.family, style, baseAtPt, alphabet)
+      ? resolveBoldMathFont(fontProfile, glyph.family, style, baseAtPt, alphabet, nucleus.text)
       : fontProfile.resolveMathFont({
         family: glyph.family,
         style,
@@ -6822,11 +6818,18 @@ function resolveMathSymbolParts(
 
 /** A new math version supplies both glyphs and the font parameters used by the box. */
 export function boldMathVersion(profile: TexMathFontProfile, baseAtPt: TexLength): TexMathFontProfile {
+  if (profile.mathVersion === "bold") return profile;
   return {
     ...profile,
+    mathVersion: "bold",
     resolveMathFont: request => resolveBoldMathFont(profile, request.family, request.style,
-      texLength(request.baseAtPt ?? baseAtPt), "boldsymbol"),
+      texLength(request.baseAtPt ?? baseAtPt), "boldsymbol", request.symbolText),
   };
+}
+
+/** The alphabet LaTeX's bold math version sets a default alphabet in (fontmath.ltx, amsfonts.sty). */
+function boldVersionMathAlphabet(alphabet: TexMathAlphabetCommand): TexMathAlphabetCommand {
+  return alphabet === "mathrm" ? "boldmathrm" : alphabet === "mathcal" ? "boldmathcal" : alphabet === "mathfrak" ? "boldmathfrak" : alphabet;
 }
 
 function resolveBoldMathFont(
@@ -6834,17 +6837,20 @@ function resolveBoldMathFont(
   family: TexMathFontFamily,
   style: TexMathStyle,
   baseAtPt: TexLength,
-  alphabet?: TexMathAlphabetCommand
+  alphabet?: TexMathAlphabetCommand,
+  symbolText?: string
 ): ResolvedTexFont {
   // bm caches symbol family replacements when the package loads, before
   // Beamer's begin-document substitutions. amsbsy selects the active version.
-  const profileFont = alphabet === "bm" ? null : fontProfile.resolveBoldMathFont?.({ family, style, baseAtPt });
+  const profileFont = alphabet === "bm" ? null : fontProfile.resolveBoldMathFont?.({ family, style, baseAtPt, ...(symbolText !== undefined ? { symbolText } : {}) });
   if (profileFont) return profileFont;
   let fontId: string | null = null;
+  if (family === "operators") {
+    // The bold version's operators are OT1/cmr/bx/n, cmbx by size.
+    return fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(fontProfile, "cmbx10", fontProfile.resolveMathStyleAtPt(style, baseAtPt)));
+  }
   if (fontProfile.computerModernSizes === "type1cm" && (family === "letters" || family === "symbols")) {
     fontId = resolveType1cmBoldMathOpticalFont(family, fontProfile.resolveMathStyleAtPt(style, baseAtPt));
-  } else if (family === "operators") {
-    fontId = style === "script" ? "cmbx7" : style === "scriptscript" ? "cmbx5" : "cmbx10";
   } else if (family === "letters") {
     fontId = style === "script" ? "cmmib7" : style === "scriptscript" ? "cmmib5" : "cmmib10";
   } else if (family === "symbols") {
@@ -6876,12 +6882,14 @@ function resolveMathAccent(
     ? resolveBoldMathFont(fontProfile, resolved.family, style, baseAtPt, alphabet)
     : fontProfile.resolveMathFont({ family: resolved.family, style, baseAtPt });
   if (resolved.family === "operators" && alphabet && alphabet !== "boldsymbol" && alphabet !== "bm") {
-    const atPt = fontProfile.resolveMathStyleAtPt(style, baseAtPt);
-    const fontId = alphabet === "mathcal"
-      ? resolveComputerModernMathOpticalFont("symbols", atPt, false, fontProfile.computerModernSizes)
-      : defaultLuaLatexMathAlphabetFontId(alphabet, style, "A");
-    font = fontProfile.resolveMathAlphabetFont?.({ alphabet, style, baseAtPt, text: "A" }) ??
-      fontProfile.metricProvider.resolveFont({ fontId, atPt });
+    const bold = fontProfile.mathVersion === "bold";
+    const versionAlphabet = bold ? boldVersionMathAlphabet(alphabet) : alphabet;
+    font = fontProfile.resolveMathAlphabetFont?.({ alphabet, style, baseAtPt, text: "A", ...(bold ? { mathVersion: "bold" as const } : {}) }) ??
+      fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+        fontProfile,
+        versionAlphabet === "mathcal" ? "cmsy10" : defaultLuaLatexMathAlphabetFontId(versionAlphabet, style, "A", bold),
+        fontProfile.resolveMathStyleAtPt(style, baseAtPt)
+      ));
   }
   return resolvedMathGlyph({
     kind: "glyph",
@@ -6928,37 +6936,43 @@ function defaultLuaLatexMathAccent(
 function defaultLuaLatexMathAlphabetGlyph(
   text: string,
   alphabet: TexMathAlphabetCommand,
-  style: TexMathStyle
+  style: TexMathStyle,
+  bold = false
 ): { fontId: string; code: number } | null {
   if (!/^[A-Za-z0-9]$/.test(text)) {
     return null;
   }
   return {
-    fontId: defaultLuaLatexMathAlphabetFontId(alphabet, style, text),
+    fontId: defaultLuaLatexMathAlphabetFontId(alphabet, style, text, bold),
     code: text.charCodeAt(0),
   };
 }
 
 /**
- * type1cm's ranges for the alphabet fonts whose every design the metric
- * tables carry. cmbx, cmti and cmtt keep their style-keyed designs (cmbx6/8/9/12,
- * cmti8/9/12 and cmtt9/12 are not in the tables).
+ * The font of a default math alphabet (or \mathcal's cmsy) at a math style's
+ * size: the design and size NFSS loads under the profile's size
+ * declarations (LaTeX's .fd files or type1cm), not the 10pt article's
+ * style-keyed designs.
  */
-function type1cmAlphabetFontId(fontId: string, atPt: TexLength): string {
-  const prefix = /^(cmr|cmss|cmmib|cmbsy|msam|msbm|eufm|eufb)\d+$/u.exec(fontId)?.[1];
-  if (prefix === "cmr") return resolveComputerModernMathOpticalFont("operators", atPt, false, "type1cm");
-  if (prefix === "cmss") return resolveType1cmSansMathOpticalFont(atPt);
-  if (prefix === "cmmib") return resolveType1cmBoldMathOpticalFont("letters", atPt);
-  if (prefix === "cmbsy") return resolveType1cmBoldMathOpticalFont("symbols", atPt);
-  if (prefix === undefined) return fontId;
-  return `${prefix}${atPt < 7 ? 5 : atPt < 10 ? 7 : 10}`;
+function defaultMathAlphabetFont(fontProfile: TexMathFontProfile, fontId: string, atPt: TexLength): { readonly fontId: string; readonly atPt: TexLength } {
+  if (fontId === "cmsy10") {
+    const sizes = fontProfile.computerModernSizes ?? "latex";
+    const loaded = sizes === "latex" ? nearestNfssSize(atPt, LATEX_COMPUTER_MODERN_SIZES) : atPt;
+    return { fontId: resolveComputerModernMathOpticalFont("symbols", loaded, false, sizes), atPt: loaded };
+  }
+  return resolveComputerModernAlphabetFont(fontId, atPt, fontProfile.computerModernSizes);
 }
 
 function defaultLuaLatexMathAlphabetFontId(
   alphabet: TexMathAlphabetCommand,
   style: TexMathStyle,
-  text?: string
+  text?: string,
+  bold = false
 ): string {
+  // fontmath.ltx's bold version: \SetMathAlphabet\mathit{bold}{OT1}{cmr}{bx}{it}
+  // and \mathsf{bold}{OT1}{cmss}{bx}{n}, one design at every size.
+  if (bold && alphabet === "mathit") return "cmbxti10";
+  if (bold && alphabet === "mathsf") return "cmssbx10";
   switch (alphabet) {
     case "boldmathcal":
       if (style === "script") return "cmbsy7";

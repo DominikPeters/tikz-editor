@@ -43,6 +43,23 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
   `\bfdefault` b, and math alphabets get no fallback from b to bx: T1 and
   T2A cmss have no b, so `\mathbf` is `ecss`/`lass` (medium); TU/lmr/b/n is
   `lmromandemi10-regular` at every size; TU/lmss/b/n is `lmsans10-bold`.
+- In the bold math version (`\boldmath`) beamerbasefont.sty declares every
+  alphabet with `\bfdefault`: `\mathrm` is `\rmdefault`/b/n (`ecrb`, LH's
+  `larb`, Latin Modern's `lmromandemi10`), `\mathit` `\mathfamilydefault`/b/it,
+  which T1/T2A cmss substitutes with m/n (`ecss`: upright and medium),
+  `\mathsf` and `\mathtt` b/n (`ecss`, `ectt`; Latin Modern's `lmsans10-bold`
+  and `lmmonolt10-bold`), `\mathbf` as in the normal version. The numbers are
+  `\mathbf`'s font, and the letters sansmathaccent's `mathkerncmss/bx/sl`
+  (`mathkerncmssxi*`, virtual fonts over `ecso` and `cmssbx10`), or
+  `lmsans10-boldoblique` under LuaLaTeX. LH has no Type 1 `larb`: pdfLaTeX
+  draws it from METAFONT bitmaps.
+- Where Beamer replaces no math fonts (the serif theme under pdfLaTeX),
+  LaTeX's OT1 alphabets choose their design by size as for text
+  (ot1cmr.fd, which beamerbasefont.sty repeats): at 10.95pt script `\mathit`
+  is `cmti8`, `\mathrm` `cmr8`, `\mathbf` `cmbx8`, scriptscript `cmr6` and
+  `cmbx6`; in the bold version `\mathit` is `cmbxti10`, `\mathrm` `cmbx`,
+  `\mathsf` `cmssbx10`. The same holds in every LaTeX document (a TikZ node
+  at `\large` sets script `\mathit` in `cmti8`).
 
 ## Implementation
 
@@ -60,6 +77,11 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
   profile (EC/LH faces, font packages, Latin Modern), at the math style's
   size; `\mathbf` is medium under T1/T2A cmss and `lmromandemi10` for Latin
   Modern serif math. A fontspec family or Fira keeps the standard alphabets.
+  The bold version's b-series faces are `beamerMathBSeriesFont`; the
+  generator also probes cmr/b/n for `ecrb`/`larb`, which draw the bold
+  extended outlines at their own widths. LaTeX's own alphabets pick their
+  design by size in `resolveComputerModernAlphabetFont` (math/font-profile.ts;
+  the profile's `mathVersion: "bold"` selects the bold version's fonts).
 - **Outlines**: one 10pt design per shape (rm, ti, cc, bx, bi, ss, sx, tt),
   shared by T1 and T2A (a `T2A:171` key where an encoding draws a glyph
   differently, as T2A's guillemets). Every other face draws its master's
@@ -98,17 +120,25 @@ T1 sans module (37.6 KB) and 0.1 KB to the minified startup index. A deck
 downloads only what it uses: a T2A sans deck about 46 KB of metrics,
 33–62 KB per design it shows, and 18 KB of patterns.
 
+The math alphabets' designs added to the eager Computer Modern metric table
+(285.3 KB gzipped before): cmti8/9/12, cmbx6/8/9/12 and cmtt9/12, 12.6 KB,
+and the bold letters' mathkerncmssxi8–17, 9.0 KB (306.9 KB now). Their
+outlines load per font: 18–28 KB each for the CM designs, about 39 KB each
+for mathkerncmssxi (cm-super's ecso glyphs). `ecrb` and `larb` added 5.9 and
+6.5 KB to the lazily loaded T1 and T2A cmr modules and 0.2 KB to the index.
+
 ## Not implemented
 
 TS1 symbols (`\texteuro` and the like keep the Latin Modern faces), other
 encodings (T2B/T2C, LGR, T5, …), patterns for Cyrillic languages other than
 Russian, `\accent` composites (é under T2A), ruhyphen's compound-word hyphen
 patterns and display-size outline designs. TikZ documents' encodings: see
-"TikZ text" below. Math alphabets under `\boldmath` (TeX: `\mathit` and
-`\mathbf` are `ecss` in T1, `\mathrm` `ecrb`), and the serif theme's
-pdfLaTeX alphabets at Beamer's script sizes (TeX: `cmti8`, `cmr8`, `cmbx8`
-at 8pt, which the vendored Computer Modern metrics lack; the preview keeps
-the 7pt designs).
+"TikZ text" below. The bold math version's Greek and symbols at script
+sizes other than 7 and 5pt (gen*cmmib and gen*cmbsy at 6, 8 and 9pt: the
+metric table lacks those designs, about 14 KB gzipped, and keeps the 7pt and
+5pt ones), and Latin Modern's bold math letters with the serif theme under
+LuaLaTeX (TU/lmr/b/it is `lmromandemi10-oblique`, not vendored: LaTeX's
+cmmib stands in).
 
 # Font packages: times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata
 
@@ -312,13 +342,22 @@ size); with the default fonts em is the size and ex cmr10's x-height.
 Not implemented: newtxtext's theorem options, `trueslanted` and `scosf`,
 math fonts of mathptmx,
 txfonts and newtxmath (they need their math font tables: ztmcm*/txmi/txsy/
-txex and newtxmath's, and a math font profile choosing them), `\text` in
-node math (still the default math profile's Latin Modern), upquote's TS1
+txex and newtxmath's, and a math font profile choosing them), upquote's TS1
 quotes in a fragile frame's alltt, a \familydefault naming a family
 literally, the space
 factor 1000 after an `\accent` (999 for an uppercase letter here), `\b`,
-`\d`, `\L`/`\l` and `\k` in OT1. Canvas edit geometry for a nested Beamer
-picture still measures with the default engine (Latin Modern).
+`\d`, `\L`/`\l` and `\k` in OT1, and `\text` after a font change within
+the node's text (`\textbf{$\text{x}$}`: the node's own font is used).
+
+`\text`, `\textrm`, `\textbf` and the like in node math are set in the
+node's text font (the document's or frame's faces at the node's family,
+series and shape), as TeX sets them in the current font: the node text
+engine gives the math box provider its text font profile
+(`textFontProfile`). A slide picture's or drawing layer's snapshot carries
+the text engine that rendered it in the frame's fonts, and a picture's
+initial font (`pictureTextEngine`, `pictureInitialFont`), which edits and
+the canvas's edit geometry sessions evaluate with (`pictureFontEvaluateOptions`,
+packages/app/src/edit-execution.ts).
 
 ## Web font files
 
@@ -358,8 +397,13 @@ Checked with pdfLaTeX (`\showbox`, `\wd`, latex + dvitype) and dvilualatex:
   it is undefined, so bbold wins in either order. Its fonts have digits and
   Greek capitals: `\mathbb{\Gamma}` is slot 0.
 - pifont's `\ding{n}` is `{\Pifont{pzd}\char n}` (pzdr, Zapf Dingbats);
-  `\Pisymbol{psy}{n}` is Symbol (psyr). In math mode TeX would read the
-  `\char` through its mathcode.
+  `\Pisymbol{psy}{n}` is Symbol (psyr). In math mode the font switch leaves
+  \fam alone and TeX reads the `\char` through its mathcode, in the
+  braces' subformula: `$\ding{51}$` is a Roman 3, `\ding{43}` a + in an
+  ordinary atom (no binary spaces), `\Pisymbol{psy}{97}` a math italic a,
+  slot 200 a missing character.
+- bbm's bold math version (`\boldmath`) is U/bbm/bx/n (bbmbx5–10, bbmbx12)
+  and U/bbmss/bx/n (bbmssbx10 at every size); `\mathbbmtt` has none.
 - A math alphabet applies to class-7 characters (letters, digits, Greek
   capitals); symbols keep their math fonts. A character the font lacks is
   dropped ("Missing character").
@@ -389,7 +433,11 @@ Checked with pdfLaTeX (`\showbox`, `\wd`, latex + dvitype) and dvilualatex:
   carries bbold and dsfont's `sans`. A character the font lacks makes the
   formula unsupported, as `\mathscr{x}` does. Text-mode `\ding` and
   `\Pisymbol` are parsed as a math node holding the command (an ordinary
-  atom at the current size).
+  atom at the current size; a formula without delimiters, which the parser
+  reads with `piSymbolsAsText`); in math they are the character with that
+  code, through the math code table (an active character's code, 32, 39 and
+  95, is reported unsupported). The bold version's bbm designs are vendored
+  as the regular ones.
 - **Preambles**: Beamer roles get `mathFontPackages` from the preamble
   (`scanBeamerMathFontPackages`); a TikZ document's packages are scanned
   from the text before the picture, and the semantic context's text engine
@@ -404,10 +452,10 @@ in a frame the symbols' glyphs agree with dvilualatex within 0.001pt.
 bbm: 18 modules, 147.6 KB in all, loaded per font: 14–17 KB for each
 `\mathbbm` design, 11 and 14 KB for the sans and typewriter 10pt designs,
 under 1 KB for each of their other sizes' TFMs; the eager index is 0.5 KB.
+The bold designs added 8 modules, 109.4 KB (13–14 KB each).
 
 ## Not implemented
 
-Bold math versions (bbmbx, bbmssbx: the regular design stands in),
 `\textbb`/`\bbfamily`, `\dingline`, `\dingfill`, `dinglist`, other Pi font
 families, options given as class options (`\documentclass[sans]`), and a
 warning where a document uses `\mathds` or `\ding` without loading the

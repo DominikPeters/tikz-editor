@@ -222,6 +222,89 @@ ${preamble}
       return [char, glyph?.fontName, glyph?.fontSize];
     })).toEqual(tex);
   });
+
+  const expectTexGlyphs = (glyphs: readonly { fontName: string; code: number; x: number; y: number }[], tex: readonly (readonly [string, string, number, number])[]) => {
+    expect(glyphs).toHaveLength(tex.length);
+    for (const [font, char, x, y] of tex) {
+      const glyph = glyphs.find(candidate => candidate.fontName === font && String.fromCodePoint(candidate.code) === char);
+      expect(glyph, `${char} in ${font}`).toBeDefined();
+      expect(Math.abs((glyph?.x ?? 0) - x)).toBeLessThan(1e-3);
+      expect(Math.abs((glyph?.y ?? 0) - y)).toBeLessThan(1e-3);
+    }
+  };
+
+  it("sets the serif theme's pdfLaTeX alphabets in the designs Beamer's .fd tables give each size", async () => {
+    // latex + dvitype: the serif theme leaves LaTeX's OT1 alphabets, whose
+    // shapes give script \mathit cmti8, \mathrm cmr8 and \mathbf cmbx8 at
+    // 8pt, and cmr6, cmbx6 at 6pt. The preview set the 10pt article's
+    // cmti7, cmr7, cmbx7, cmr5 and cmbx5.
+    const glyphs = await glyphsOf(String.raw`\usepackage[T1]{fontenc}
+\usefonttheme{serif}`, String.raw`
+$\mathit{ab}_{\mathit{c}_{\mathit{d}}}\mathrm{e}_{\mathrm{g}_{\mathrm{h}}}\mathbf{k}_{\mathbf{m}_{\mathbf{n}}}\mathsf{p}_{\mathsf{q}_{\mathsf{r}}}\mathtt{s}_{\mathtt{t}_{\mathtt{u}}}$
+`);
+    expectTexGlyphs(glyphs, [
+      ["cmti10", "a", 28.45275, 114.53944], ["cmti10", "b", 34.04939, 114.53944], ["cmti8", "c", 39.77754, 116.18193],
+      ["cmti7", "d", 43.72755, 117.59303], ["cmr10", "e", 48.90376, 114.53944], ["cmr8", "g", 53.77043, 116.18193],
+      ["cmr6", "h", 58.02049, 117.59304], ["cmbx10", "k", 63.076, 114.53944], ["cmbx8", "m", 69.722, 116.18193],
+      ["cmbx6", "n", 77.88873, 117.18193], ["cmss10", "p", 83.4998, 114.53944], ["cmss8", "q", 89.15731, 116.18193],
+      ["cmss8", "r", 93.54626, 117.18193], ["cmtt10", "s", 96.8119, 114.53944], ["cmtt8", "t", 102.56059, 116.18193],
+      ["cmtt8", "u", 106.81065, 117.18193],
+    ]);
+  });
+
+  // \boldmath: beamerbasefont.sty's bold version declares the alphabets
+  // with \bfdefault (b), which T1 and T2A cmss and cmtt lack (medium ecss,
+  // ectt: \mathit is upright), while cmr/b/n is ecrb (larb); the letters
+  // are sansmathaccent's mathkerncmss/bx/sl and the digits numbers/b/n
+  // (ecss). latex + dvitype. The preview used cmmib10, cmssbx10 and the
+  // medium ecsi/ecrm faces, and lost the + before \mathit.
+  const boldmath = String.raw`\newcommand\m{$x1+\mathit{ab}_{\mathit{c}}\mathrm{d}_{\mathrm{e}}\mathbf{f}_{\mathbf{g}}\mathsf{h}_{\mathsf{k}}\mathtt{m}_{\mathtt{n}}$}`;
+  it.each([
+    { encoding: "T1", faces: ["ecss1095", "ecss0800", "ecrb1095", "ecrb0800", "ectt1095", "ectt0800"] },
+    // LH has no Type 1 larb: pdfLaTeX draws METAFONT bitmaps, the preview larb's metrics in the bold extended outlines.
+    { encoding: "T2A", faces: ["lass1095", "lass0800", "larb1095", "larb0800", "latt1095", "latt0800"] },
+  ] as const)("sets \\boldmath's alphabets, letters and digits as pdfLaTeX ($encoding)", async ({ encoding, faces: [ss, ss8, rb, rb8, tt, tt8] }) => {
+    const glyphs = await glyphsOf(String.raw`\usepackage[${encoding}]{fontenc}
+${boldmath}`, String.raw`
+\m\par
+{\boldmath\m}
+`);
+    expectTexGlyphs(glyphs.filter(glyph => glyph.y > 115), [
+      ["mathkerncmssxi10", "x", 28.45275, 122.6996], [ss, "1", 34.95704, 122.6996], ["cmssbx10", "+", 43.19532, 122.6996],
+      [ss, "a", 55.36198, 122.6996], [ss, "b", 60.57528, 122.6996], [ss8, "c", 66.16632, 124.34208],
+      [rb, "d", 70.44317, 122.6996], [rb8, "e", 76.48815, 124.34208], [ss, "f", 80.95246, 122.6996],
+      [ss8, "g", 84.27693, 124.34208], [ss, "h", 89.14392, 122.6996], [ss8, "k", 94.73495, 124.49934],
+      [tt, "m", 99.38671, 122.6996], [tt8, "n", 105.04509, 124.34208],
+    ]);
+  });
+
+  it("sets \\boldmath's alphabets, letters and digits in Latin Modern's bold faces", async () => {
+    // lualatex's \showbox: TU/lmss/bx/sl for letters and \mathit, lmss/bx/n
+    // for digits, \mathbf and \mathsf, lmr/b/n (lmromandemi10) for \mathrm,
+    // lmtt/b/n (lmmonolt10) for \mathtt; + is OT1/cmss/bx/n.
+    const glyphs = await glyphsOf(boldmath, String.raw`{}
+\par{\boldmath\m}
+`);
+    expect([...glyphs].sort((left, right) => left.x - right.x).map(glyph => [String.fromCodePoint(glyph.code), glyph.fontName, glyph.fontSize])).toEqual([
+      ["x", "lmsans10-boldoblique", 10.95], ["1", "lmsans10-bold", 10.95], ["+", "cmssbx10", 10.95],
+      ["a", "lmsans10-boldoblique", 10.95], ["b", "lmsans10-boldoblique", 10.95], ["c", "lmsans10-boldoblique", 8],
+      ["d", "lmromandemi10-regular", 10.95], ["e", "lmromandemi10-regular", 8], ["f", "lmsans10-bold", 10.95],
+      ["g", "lmsans10-bold", 8], ["h", "lmsans10-bold", 10.95], ["k", "lmsans10-bold", 8],
+      ["m", "lmmonolt10-bold", 10.95], ["n", "lmmonolt10-bold", 8],
+    ]);
+  });
+
+  it("keeps the + of a formula that starts a frame's second paragraph", async () => {
+    // TeX discards only the glue and math-on node at a line break, never a
+    // character: the preview dropped a + next to \mathrm{...} at a line's start.
+    const glyphs = await glyphsOf(String.raw`\usepackage[T1]{fontenc}`, String.raw`
+A\par
+$x+\mathrm{d}$
+`);
+    expect(glyphs.map(glyph => [String.fromCodePoint(glyph.code), glyph.fontName])).toEqual([
+      ["A", "ecss1095"], ["x", "mathkerncmssi10"], ["+", "cmss10"], ["d", "ecrm1095"],
+    ]);
+  });
 });
 
 describe("Russian hyphenation", () => {

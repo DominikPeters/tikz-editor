@@ -79,6 +79,25 @@ const DEFAULT_FONTS = [
   "mathkerncmssi10",
   "mathkerncmssi12",
   "mathkerncmssi17",
+  // The rest of LaTeX's OT1 cmr/m/it, cmr/bx/n and cmtt/m/n designs (ot1cmr.fd,
+  // ot1cmtt.fd, beamerbasefont.sty, type1cm.sty), which \mathit, \mathbf and
+  // \mathtt load at script sizes and at sizes other than 10pt.
+  "cmti8",
+  "cmti9",
+  "cmti12",
+  "cmbx6",
+  "cmbx8",
+  "cmbx9",
+  "cmbx12",
+  "cmtt9",
+  "cmtt12",
+  // sansmathaccent's bold math letters for Beamer under pdfLaTeX
+  // (OT1/mathkerncmss/bx/sl, \boldmath): virtual fonts over ecso and cmssbx10.
+  "mathkerncmssxi8",
+  "mathkerncmssxi9",
+  "mathkerncmssxi10",
+  "mathkerncmssxi12",
+  "mathkerncmssxi17",
 ];
 const DEFERRED_FONT_NAMES = new Set(DEFAULT_FONTS.slice(DEFAULT_FONTS.indexOf("cmr12")));
 const DEFERRED_OTF_FONT_NAMES = new Set(["lmromandemi10-regular", "firasans-light", "firasans-lightitalic", "firasans-regular", "firasans-italic"]);
@@ -859,12 +878,23 @@ function extractSvgGlyphPaths(fontName, codes) {
     const xmlStart = output.indexOf("<?xml");
     const svg = xmlStart >= 0 ? output.slice(xmlStart) : output;
     const glyphs = {};
-    const pathPattern = /<path\s+id='g0-(\d+)'\s+d='([^']*)'\/>/g;
-    let match = pathPattern.exec(svg);
-    while (match) {
+    const paths = new Map([...svg.matchAll(/<path\s+id='(g(\d+)-(\d+))'\s+d='([^']*)'\/>/g)].map((match) => [match[1], { font: match[2], code: match[3], path: match[4] }]));
+    if (new Set([...paths.values()].map(({ font }) => font)).size > 1) {
+      // A virtual font (sansmathaccent's mathkerncmssxi) draws from several
+      // fonts, under their own codes: the n-th glyph placed is the n-th
+      // character set (its MAP sets one character, with no moves).
+      const placed = [...svg.matchAll(/<use x='[^']*' y='[^']*' xlink:href='#(g\d+-\d+)'\/>/g)].map((match) => match[1]);
+      const set = codes.filter((code) => Number.isInteger(code) && code >= 0 && code <= 255).sort((a, b) => a - b);
+      if (placed.length !== set.length) throw new Error(`${fontName}: ${placed.length} glyphs placed for ${set.length} characters`);
+      set.forEach((code, index) => {
+        const glyph = paths.get(placed[index]);
+        if (glyph) glyphs[code] = scaleSvgPath(glyph.path, BIG_POINTS_TO_POINTS);
+      });
+      return glyphs;
+    }
+    for (const { code, path } of paths.values()) {
       // dvisvgm writes big points; the renderer draws a 10pt outline in TeX points.
-      glyphs[match[1]] = scaleSvgPath(match[2], BIG_POINTS_TO_POINTS);
-      match = pathPattern.exec(svg);
+      glyphs[code] = scaleSvgPath(path, BIG_POINTS_TO_POINTS);
     }
     return glyphs;
   } finally {

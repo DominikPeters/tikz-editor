@@ -492,6 +492,8 @@ function buildTexSharedLayout(params: {
         ? { fontProfile: params.mathFontProfile }
         : {}),
       ...(params.mathFontPackages ? { mathFontPackages: params.mathFontPackages } : {}),
+      // \text in node math is set in the node's text font, as TeX's current font.
+      textFontProfile,
     }),
     ...(params.graphicsResolver
       ? { graphicsResolver: params.graphicsResolver }

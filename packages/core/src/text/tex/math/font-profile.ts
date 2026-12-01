@@ -46,6 +46,8 @@ export interface TexMathAlphabetFontRequest {
   readonly style: TexMathStyle;
   readonly baseAtPt: TexLength;
   readonly text: string;
+  /** The bold math version (\boldmath, amsbsy's \boldsymbol): the alphabet's \SetMathAlphabet{..}{bold} font. */
+  readonly mathVersion?: "bold";
 }
 
 export interface TexMathFontManifestEntry {
@@ -156,6 +158,8 @@ export interface TexMathFontProfile {
   ) => ResolvedTexFont | null;
   /** What symbol-font packages (bbold, dsfont's `sans`) change in math alphabets (package-fonts.ts). */
   readonly mathFontPackages?: TexMathFontPackages;
+  /** Set on the bold math version of a profile (boldMathVersion): math alphabets take their bold fonts. */
+  readonly mathVersion?: "bold";
 }
 
 const defaultManifest = [
@@ -463,6 +467,69 @@ export function resolveType1cmBoldMathOpticalFont(
 /** type1cm's OT1/cmss/m/n, which replaces beamerbasefont.sty's discrete sizes. */
 export function resolveType1cmSansMathOpticalFont(atPt: TexLength): "cmss8" | "cmss9" | "cmss10" | "cmss12" | "cmss17" {
   return atPt < 9 ? "cmss8" : atPt < 10 ? "cmss9" : atPt < 12 ? "cmss10" : atPt < 17 ? "cmss12" : "cmss17";
+}
+
+/**
+ * The design and size NFSS loads for a math alphabet's font at a math
+ * style's size: `fontId` names the alphabet's design family (cmr, cmti,
+ * cmbx, cmtt, cmss, msam/msbm, eufm/eufb, rsfs, with any design number),
+ * chosen here by the shape's size declarations. LaTeX's ot1cmr.fd,
+ * ot1cmtt.fd and ot1cmss.fd (which beamerbasefont.sty repeats, adding sizes
+ * outside 5-24.88pt) and ursfs.fd declare discrete sizes, so a size they lack
+ * loads the nearest one; umsa.fd, umsb.fd and ueuf.fd declare ranges.
+ * type1cm.sty replaces the CM shapes with ranges, each design scaled to the
+ * size. At 10.95pt, script \mathit is cmti8 and scriptscript \mathbf cmbx6.
+ */
+export function resolveComputerModernAlphabetFont(
+  fontId: string,
+  atPt: TexLength,
+  sizes: TexComputerModernSizeDeclarations = "latex"
+): { readonly fontId: string; readonly atPt: TexLength } {
+  const prefix = /^(cmr|cmti|cmbx|cmtt|cmss|cmmib|cmbsy|msam|msbm|eufm|eufb|rsfs)\d+$/u.exec(fontId)?.[1];
+  if (prefix === undefined) return { fontId, atPt };
+  if (sizes === "type1cm") {
+    switch (prefix) {
+      case "cmr": return { fontId: resolveComputerModernMathOpticalFont("operators", atPt, false, "type1cm"), atPt };
+      case "cmss": return { fontId: resolveType1cmSansMathOpticalFont(atPt), atPt };
+      case "cmmib": return { fontId: resolveType1cmBoldMathOpticalFont("letters", atPt), atPt };
+      case "cmbsy": return { fontId: resolveType1cmBoldMathOpticalFont("symbols", atPt), atPt };
+      case "cmti": return { fontId: `cmti${atPt < 8 ? 7 : atPt < 9 ? 8 : atPt < 10 ? 9 : atPt < 12 ? 10 : 12}`, atPt };
+      case "cmbx": return { fontId: `cmbx${atPt < 6 ? 5 : atPt < 7 ? 6 : atPt < 8 ? 7 : atPt < 9 ? 8 : atPt < 10 ? 9 : atPt < 12 ? 10 : 12}`, atPt };
+      case "cmtt": return { fontId: `cmtt${atPt < 9 ? 8 : atPt < 10 ? 9 : atPt < 12 ? 10 : 12}`, atPt };
+      // type1cm leaves rsfs alone.
+      case "rsfs": return resolveComputerModernAlphabetFont(fontId, atPt, "latex");
+      default: return { fontId: `${prefix}${atPt < 7 ? 5 : atPt < 10 ? 7 : 10}`, atPt };
+    }
+  }
+  switch (prefix) {
+    case "msam":
+    case "msbm":
+    case "eufm":
+    case "eufb":
+      // <-6> 5, <6-8> 7, <8-> 10.
+      return { fontId: `${prefix}${atPt < 6 ? 5 : atPt < 8 ? 7 : 10}`, atPt };
+    case "cmmib":
+    case "cmbsy":
+      // gen*cmmib and gen*cmbsy at 5-9pt: the tables lack the 6, 8 and 9 designs.
+      return { fontId, atPt };
+    default:
+      break;
+  }
+  const loaded = nearestNfssSize(atPt, LATEX_COMPUTER_MODERN_SIZES);
+  const design = (cuts: readonly (readonly [number, number])[], last: number) => cuts.find(([below]) => loaded < below)?.[1] ?? last;
+  switch (prefix) {
+    case "cmr": return { fontId: resolveComputerModernMathOpticalFont("operators", loaded, false), atPt: loaded };
+    // <-7> cmti7, <8> cmti8, <9> cmti9, <10><10.95> cmti10, <12-> cmti12.
+    case "cmti": return { fontId: `cmti${design([[7.5, 7], [8.5, 8], [9.5, 9], [11.5, 10]], 12)}`, atPt: loaded };
+    // <-9> gen*cmbx (cmbx5 below 5pt), <10><10.95> cmbx10, <12-> cmbx12.
+    case "cmbx": return { fontId: `cmbx${design([[5.5, 5], [6.5, 6], [7.5, 7], [8.5, 8], [9.5, 9], [11.5, 10]], 12)}`, atPt: loaded };
+    // <-8> cmtt8, <9> cmtt9, <10><10.95> cmtt10, <12-> cmtt12.
+    case "cmtt": return { fontId: `cmtt${design([[8.5, 8], [9.5, 9], [11.5, 10]], 12)}`, atPt: loaded };
+    // <-8> cmss8, <9> cmss9, <10><10.95> cmss10, <12><14.4> cmss12, <17.28-> cmss17.
+    case "cmss": return { fontId: `cmss${design([[8.5, 8], [9.5, 9], [11.5, 10], [15.84, 12]], 17)}`, atPt: loaded };
+    // <5><6> rsfs5, <7> rsfs7, <8-> rsfs10.
+    default: return { fontId: `rsfs${design([[6.5, 5], [7.5, 7]], 10)}`, atPt: loaded };
+  }
 }
 
 /** The sizes LaTeX's omlcmm.fd, omscmsy.fd and ot1cmr.fd declare. */
