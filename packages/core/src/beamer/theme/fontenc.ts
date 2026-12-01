@@ -57,8 +57,18 @@ export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTex
 /** The preamble's text encoding (above), and what babel's main language changes in text layout. */
 export function scanBeamerLanguageSetup(document: BeamerDocumentModel): BeamerLanguageSetup {
   const preamble = document.preamble.span;
-  if (!/fontenc|babel/u.test(document.source.slice(preamble.from, preamble.to))) return { textEncoding: null, frenchSpacing: false, hyphenation: null };
-  return texPreambleLanguageSetup(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source));
+  const text = document.source.slice(preamble.from, preamble.to);
+  const setup = /fontenc|babel/u.test(text)
+    ? texPreambleLanguageSetup(beamerPreamblePackageLoads(document), () => beamerTexEngine(document.source))
+    : { textEncoding: null, frenchSpacing: false, hyphenation: null };
+  if (!/frenchspacing/u.test(text)) return setup;
+  // \frenchspacing or \nonfrenchspacing in the preamble, outside a group or
+  // definition, holds for the document (the last one).
+  const { syntax } = createBeamerSyntaxContext(document.source);
+  const declaration = syntax.controlsIn(preamble).filter(control =>
+    (control.name === "frenchspacing" || control.name === "nonfrenchspacing") &&
+    !syntax.groups.some(group => group.span.from < control.span.from && control.span.to <= group.span.to)).at(-1);
+  return declaration ? { ...setup, frenchSpacing: declaration.name === "frenchspacing" } : setup;
 }
 
 /** A font package a preamble loads (times, helvet, newtxtext, …), at its \usepackage. */

@@ -30,6 +30,18 @@ describe("TeX recovery", () => {
     expect(scanTexRecovery(firstText)).toEqual(first);
   });
 
+  // alltt and semiverbatim keep \, { and } (their groups and commands are
+  // TeX's) and make %, $ and the other specials characters.
+  it.each(["alltt", "semiverbatim"])("recovers %s's groups and reads its %% and $ as text", name => {
+    expect(scanTexRecovery(String.raw`\begin{${name}}\textbf{a} 100% $5 \alert{b}\end{${name}}`).closers).toEqual([]);
+    expect(recovered(String.raw`\begin{${name}}\textbf{a % $ b
+c\end{${name}} After.`)).toBe(String.raw`\begin{${name}}\textbf{a % $ b
+c⟨}⟩\end{${name}} After.`);
+    expect(recovered(String.raw`\begin{${name}}x}\end{${name}}`)).toBe(String.raw`\begin{${name}}x⟪}⟫\end{${name}}`);
+    // Outside the environment, % is a comment again.
+    expect(recovered(String.raw`\begin{${name}}%\end{${name}} {a % }`)).toBe(String.raw`\begin{${name}}%\end{${name}} {a % }⟨}⟩`);
+  });
+
   it("reuses one recovery larger than the memory budget", () => {
     const text = `large {${"x".repeat(1100000)}`;
     expect(scanTexRecovery(text)).toBe(scanTexRecovery(text));

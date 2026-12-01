@@ -51,7 +51,15 @@ const MATCHING_DELIMITERS: Readonly<Record<string, string>> = {
 };
 
 /** Environments whose body TeX does not read as tokens. */
-const OPAQUE_ENVIRONMENTS = new Set(["verbatim", "verbatim*", "Verbatim", "BVerbatim", "semiverbatim", "lstlisting", "minted", "alltt", "comment"]);
+const OPAQUE_ENVIRONMENTS = new Set(["verbatim", "verbatim*", "Verbatim", "BVerbatim", "lstlisting", "minted", "comment"]);
+
+/**
+ * Environments whose body TeX reads with `\`, `{` and `}` as usual but
+ * `%`, `$` and the other specials as characters (alltt, Beamer's
+ * semiverbatim): their groups and commands are recovered, their `%` and `$`
+ * are text.
+ */
+const VERBATIM_CATCODE_ENVIRONMENTS = new Set(["alltt", "semiverbatim"]);
 
 /** Commands whose argument is text even in math. */
 const TEXT_ARGUMENT = new Set(["text", "textrm", "textsf", "texttt", "textbf", "textit", "textsl", "textsc", "textup", "textmd",
@@ -216,9 +224,16 @@ function scan(text: string): TexRecovery {
     }
   };
 
+  /** Inside alltt or semiverbatim, at any depth of groups and environments. */
+  const verbatimCatcodes = () => stack.some((frame) => frame.kind === "env" && VERBATIM_CATCODE_ENVIRONMENTS.has(frame.name));
+
   let index = 0;
   while (index < text.length) {
     const char = text[index];
+    if ((char === "%" || char === "$") && verbatimCatcodes()) {
+      index += 1;
+      continue;
+    }
     if (char === "%") {
       const end = text.indexOf("\n", index);
       comments.push({ from: index, to: end < 0 ? text.length : end });

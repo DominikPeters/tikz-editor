@@ -309,6 +309,58 @@ w
   });
 });
 
+const PREAMBLE = [
+  // page 1
+  "ecss1095:65@28.453,19.29 ecss1095:46@35.666,19.29 ecss1095:66@42.315,19.29 ecss1095:63@49.549,19.29 ecss1095:67@58.313,19.29 ecss1095:58@65.265,19.29 ecss1095:68@71.913,19.29 ecss1095:59@79.751,19.29 ecss1095:69@86.4,19.29 ecss1095:44@92.903,19.29 ecss1095:70@99.552,19.29 ecss1095:97@109.379,19.29 ecss1095:46@114.592,19.29 ecss1095:98@122.45,19.29 ecss1095:63@128.041,19.29 ecss1095:99@138.014,19.29 ecss1095:58@142.85,19.29 ecss1095:100@150.708,19.29 ecss1095:59@156.299,19.29 ecss1095:101@162.948,19.29 ecss1095:44@167.783,19.29 ecss1095:102@174.432,19.29 ecss1095:97@181.383,19.29 ecss1095:46@186.596,19.29 ecss1095:98@193.245,19.29 ecss1095:97@28.453,32.89 ecss1095:46@33.666,32.89 ecss1095:98@41.524,32.89 ecss1095:99@50.742,32.89 ecss1095:46@55.577,32.89 ecss1095:100@62.226,32.89 ecss1095:101@71.444,32.89 ecss1095:46@76.279,32.89 ecss1095:102@84.137,32.89",
+  // page 2
+  "ectt1095:120@28.453,28.29 ectt1095:46@34.111,28.29 ectt1095:121@45.428,28.29 ectt1095:122@56.745,28.29 ectt1095:92@62.403,28.29 ectt1095:119@68.061,28.29 ectt1095:118@79.378,28.29 ecss1095:84@28.453,50.89 ecss1095:97@34.975,50.89 ecss1095:105@40.188,50.89 ecss1095:108@42.757,50.89 ecss1095:46@45.326,50.89 ecss1095:101@51.975,50.89 ecss1095:110@56.81,50.89 ecss1095:100@62.402,50.89",
+];
+const IN_FRAME =
+  "ecss1095:65@28.453,19.29 ecss1095:46@35.666,19.29 ecss1095:66@42.315,19.29 ecss1095:63@49.549,19.29 ecss1095:67@58.313,19.29 ecss1095:58@65.265,19.29 ecss1095:68@71.913,19.29 ecss1095:46@79.751,19.29 ecss1095:69@86.4,19.29 ecss1095:44@92.903,19.29 ecss1095:70@99.552,19.29 ecss1095:97@109.379,19.29 ecss1095:46@114.592,19.29 ecss1095:98@122.45,19.29 ecss1095:63@128.041,19.29 ecss1095:99@138.014,19.29 ecss1095:58@142.85,19.29 ecss1095:100@150.708,19.29 ecss1095:59@156.299,19.29 ecss1095:101@162.948,19.29 ecss1095:44@167.783,19.29 ecss1095:102@174.432,19.29 ecss1095:97@181.383,19.29 ecss1095:46@186.596,19.29 ecss1095:98@193.245,19.29 ecss1095:97@28.453,32.89 ecss1095:46@33.666,32.89 ecss1095:98@41.524,32.89 ecss1095:99@50.742,32.89 ecss1095:46@55.577,32.89 ecss1095:100@62.226,32.89 ecss1095:101@71.444,32.89 ecss1095:46@76.279,32.89 ecss1095:102@84.137,32.89";
+
+describe("\\frenchspacing and \\nonfrenchspacing", () => {
+  beforeAll(async () => {
+    await loadAllEncodedTexFonts();
+    await loadAllTexGlyphOutlines();
+  });
+  const body = (preamble: string, first: string) => String.raw`\documentclass{beamer}
+\usepackage[T1]{fontenc}
+${preamble}
+\begin{document}
+\begin{frame}[t]
+${first}
+{\nonfrenchspacing a. b? c: d; e, f} a. b
+
+\nonfrenchspacing a. b {\frenchspacing c. d} e. f
+\end{frame}
+\begin{frame}[t]
+\begin{semiverbatim}
+x. y  z\\ w
+v
+\end{semiverbatim}
+Tail. end
+\end{frame}
+\end{document}`;
+  // pdfLaTeX: \sfcode assignments are local to their group, a preamble's
+  // hold for the document; semiverbatim outside a fragile frame is one
+  // paragraph set with \frenchspacing, and \\ takes the space after it.
+  it.each([
+    { preamble: String.raw`\frenchspacing`, first: "A. B? C: D; E, F", frameIndex: 0, expected: PREAMBLE[0] },
+    { preamble: String.raw`\frenchspacing`, first: "A. B? C: D; E, F", frameIndex: 1, expected: PREAMBLE[1] },
+    { preamble: "", first: String.raw`A. B? \frenchspacing C: D. E, F`, frameIndex: 0, expected: IN_FRAME },
+  ])("sets frame $frameIndex with $preamble $first as pdfLaTeX does", async ({ preamble, first, frameIndex, expected }) => {
+    const render = await prepareBeamerDocument(body(preamble, first)).renderFrame({ frameIndex });
+    expect(render.diagnostics).toEqual([]);
+    const glyphs = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs).sort(byLine);
+    const tex = parse(expected ?? "").sort(byLine);
+    expect(glyphs.map(glyph => `${glyph.fontName}:${glyph.code}`)).toEqual(tex.map(glyph => `${glyph.font}:${glyph.code}`));
+    glyphs.forEach((glyph, index) => {
+      expect(Math.abs(glyph.x - (tex[index]?.x ?? 0))).toBeLessThan(2e-3);
+      expect(Math.abs(glyph.y - (tex[index]?.y ?? 0))).toBeLessThan(2e-3);
+    });
+  });
+});
+
 describe("verbatim material outside a fragile frame", () => {
   const frame = (options: string, body: string) => String.raw`\documentclass{beamer}
 \begin{document}
@@ -333,6 +385,64 @@ x
 \end{verbatim}`)).renderFrame({ frameIndex: 0 });
     expect(verbatim.diagnostics).toEqual([expect.objectContaining({ severity: "error", code: "beamer-verbatim-needs-fragile" })]);
     expect(verbatim.layout.items.some(item => item.kind === "unsupported")).toBe(false);
+  });
+
+  // pdfLaTeX (latex, the log's errors between \message markers): \verb in an
+  // argument fails, "\verb illegal in argument" where the command sets the
+  // argument in a group, "\verb ended by end of line" where it does not
+  // (\only, a one-parameter macro); a group, \hbox's box, math and plain
+  // brackets are not arguments.
+  it("reports \\verb in a command's or an environment's argument", async () => {
+    const source = String.raw`\documentclass{beamer}
+\begin{document}
+\begin{frame}[fragile]{Title}
+A \textbf{\verb|a|} x
+
+B {\bfseries \verb|b|} x
+
+C \textcolor{red}{\verb|c|} x
+
+D \color{red}{\verb|d|} x
+
+E \only<1>{\verb|e|} x
+
+F \mbox{\verb|f|} x
+
+G \hbox{\verb|g|} x
+
+H \footnote{\verb|h|} x
+
+I \newcommand{\unknownmacro}[1]{#1}\unknownmacro{\verb|i|} x
+
+J $\verb|j|$ x
+
+K [\verb|k|] x
+\begin{itemize}
+\item[\verb|l|] L
+\end{itemize}
+\begin{block}{\verb|m|}
+M
+\end{block}
+\begin{block}{Title}
+N {\verb|n|}
+\end{block}
+O \alert % comment
+  {\verb|o|} x
+\end{frame}
+\begin{frame}[fragile]
+\frametitle{\verb|p|}
+P
+\end{frame}
+\end{document}`;
+    const deck = prepareBeamerDocument(source);
+    const reported = new Set<string>();
+    for (const frameIndex of [0, 1]) {
+      const render = await deck.renderFrame({ frameIndex });
+      expect(render.diagnostics.every(diagnostic => diagnostic.code === "beamer-verb-in-argument")).toBe(true);
+      expect(new Set(render.diagnostics.map(diagnostic => diagnostic.span.from)).size).toBe(render.diagnostics.length);
+      for (const diagnostic of render.diagnostics) reported.add(/\|(\w)\|/u.exec(source.slice(diagnostic.span.from, diagnostic.span.to))?.[1] ?? "");
+    }
+    expect([...reported].sort()).toEqual(["a", "c", "e", "f", "h", "i", "l", "m", "o", "p"]);
   });
 
   it("follows beamerbaseframe.sty's fragile and containsverbatim keys", () => {

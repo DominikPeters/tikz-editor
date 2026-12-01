@@ -52,4 +52,17 @@ describe("preformatted editing", () => {
     const alert = semiverbatim.nodes.find(node => node.command === "alert")!;
     expect(semiverbatim.slots[alert.slots[0]].mode).toBe("verbatim");
   });
+  it("reads semiverbatim's \\\\ as the backslash it prints, alltt's as a line break", () => {
+    const semiverbatim = buildEditTree(String.raw`\begin{semiverbatim}
+a \\ b \{
+\end{semiverbatim}`);
+    expect(checkEditTree(semiverbatim)).toEqual([]);
+    expect(semiverbatim.nodes.filter(node => node.command === "\\").map(node => node.kind)).toEqual(["symbol"]);
+    expect(semiverbatim.nodes.some(node => node.kind === "break")).toBe(false);
+    const alltt = buildEditTree(String.raw`\begin{alltt}
+a \\ b
+\end{alltt}`);
+    expect(checkEditTree(alltt)).toEqual([]);
+    expect(alltt.nodes.some(node => node.kind === "break")).toBe(true);
+  });
 });
