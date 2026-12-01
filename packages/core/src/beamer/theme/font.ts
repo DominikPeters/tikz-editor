@@ -31,7 +31,7 @@ const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 
  * Loads the T1/T2A families a theme's roles set text in, the typewriter
  * family, and the main language's hyphenation patterns, before a render
  * lays the frame out. Other families
- * (\textrm in a sans deck, small caps, which come from cmr) load when first
+ * (\textrm in a sans deck, T2A's small caps, which come from cmr) load when first
  * used, and the render after that sets them.
  */
 export function loadBeamerThemeEncodedFonts(fonts: Readonly<Record<string, BeamerThemeFont>>): Promise<void> {
@@ -172,7 +172,7 @@ export function createBeamerTexTextFontProfile(
     if (role.typeface === "fira" && state.family === "sans") return null;
     const family = encoding.romanOnly || state.family === "roman" ? "cmr" : state.family === "typewriter" ? "cmtt" : "cmss";
     const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
-    return encodedTexFontFace(encoding.encoding, family, state.series === "bold" ? "bx" : "m", shape, atPt) ?? null;
+    return encodedTexFontFace(encoding.encoding, family, state.series === "bold" ? "bx" : "m", shape, atPt, "beamer") ?? null;
   };
   // A family a font package (times, helvet, newtxtext) sets is in its faces,
   // read from the TeX installation; Beamer's \bfdefault is b.
@@ -314,6 +314,21 @@ function beamerSuppressesMathReplacements(role: BeamerThemeFont): boolean {
   return role.suppressMathReplacements === true || (role.mathFamily === "serif" && beamerPdfLatexCmFamily(role, "rm"));
 }
 
+/**
+ * The face of beamerbasefont.sty's \mathbf, \mathfamilydefault/\bfdefault/n
+ * with \bfdefault b, which a math alphabet takes without NFSS's text series
+ * fallback to bx. The EC and LH cmss families have no b series, so under T1
+ * and T2A \mathbf is T1/cmss/m/n (ecss: "Font shape T1/cmss/b/n undefined");
+ * Latin Modern's TU/lmr/b/n is lmromandemi; elsewhere b is the bold face
+ * (TU/lmss/b/n is lmss/bx/n, a font package's b its bold).
+ */
+function beamerMathBoldFace(role: BeamerThemeFont): "medium" | "lmromandemi" | "bold" {
+  const family = role.mathFamily ?? role.family;
+  if (family === "sans" && role.textEncoding && !role.textEncoding.romanOnly && beamerPdfLatexCmFamily(role, "sf")) return "medium";
+  if (family === "serif" && role.typeface === undefined && !role.textEncoding && !role.textPackages) return "lmromandemi";
+  return "bold";
+}
+
 /** ot1mathkerncmss.fd's sizes of the m/sl shape, loaded at the size asked for. */
 function mathkernCmssLetterFont(atPt: number): string {
   return atPt < 8.5 ? "mathkerncmssi8" : atPt < 9.5 ? "mathkerncmssi9" : atPt < 11.5 ? "mathkerncmssi10" : atPt < 15.7 ? "mathkerncmssi12" : "mathkerncmssi17";
@@ -336,6 +351,7 @@ export function createBeamerTexMathFontProfile(
   const textFontProfile = createBeamerTexTextFontProfile(role);
   const mathLettersProfile = role.mathFamily ? createBeamerTexTextFontProfile({ ...role, family: role.mathFamily }) : textFontProfile;
   const mathkernLetters = beamerMathkernCmssLetters(role);
+  const mathBoldFace = beamerMathBoldFace(role);
   const profile: TexMathFontProfile = {
     ...base,
     id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}${mathkernLetters ? "-mathkerncmss" : ""}`,
@@ -415,22 +431,40 @@ export function createBeamerTexMathFontProfile(
           atPt: base.resolveMathStyleAtPt(request.style, request.baseAtPt),
         });
       }
-      if (
-        (request.alphabet !== "mathbf" && request.alphabet !== "mathrm" && request.alphabet !== "boldsymbol" && request.alphabet !== "bm") ||
-        !/^[A-Za-z0-9]$/.test(request.text)
-      ) {
+      if (!/^[A-Za-z0-9]$/.test(request.text)) return base.resolveMathAlphabetFont?.(request) ?? null;
+      const atPt = base.resolveMathStyleAtPt(request.style, request.baseAtPt);
+      // beamerbasefont.sty declares \mathit as \mathfamilydefault/m/it,
+      // \mathsf as \sfdefault/m/n and \mathtt as \ttdefault/m/n, all in
+      // \encodingdefault: the text faces at the math style's size (T1's ecsi,
+      // ecss and ectt; Latin Modern's lmsans oblique, lmsans and lmmono).
+      // A fontspec family or Fira keeps the standard alphabets.
+      if ((request.alphabet === "mathit" || request.alphabet === "mathsf" || request.alphabet === "mathtt") && typeof role.typeface !== "object" && role.typeface !== "fira") {
+        return (request.alphabet === "mathit" ? mathLettersProfile : textFontProfile).resolveTextFont(
+          {
+            ...textFontProfile.defaultFontState,
+            family: request.alphabet === "mathit" ? "normal" : request.alphabet === "mathsf" ? "sans" : "typewriter",
+            series: "medium",
+            shape: request.alphabet === "mathit" ? "italic" : "upright",
+          },
+          atPt,
+          computerModernTexMetricProvider
+        );
+      }
+      if (request.alphabet !== "mathbf" && request.alphabet !== "mathrm" && request.alphabet !== "boldsymbol" && request.alphabet !== "bm") {
         return base.resolveMathAlphabetFont?.(request) ?? null;
       }
+      const boldFace = request.alphabet === "mathbf" ? mathBoldFace : "bold";
+      if (boldFace === "lmromandemi") return computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt });
       return mathLettersProfile.resolveTextFont(
         {
           ...textFontProfile.defaultFontState,
           // beamerbasefont.sty resets \mathrm to the current Roman text
           // family; its \mathbf declaration uses the active math family.
           family: request.alphabet === "mathrm" ? "roman" : "normal",
-          series: request.alphabet === "mathrm" ? "medium" : "bold",
+          series: request.alphabet === "mathrm" || boldFace === "medium" ? "medium" : "bold",
           shape: (request.alphabet === "boldsymbol" || request.alphabet === "bm") && /^[A-Za-z]$/.test(request.text) ? "italic" : "upright",
         },
-        base.resolveMathStyleAtPt(request.style, request.baseAtPt),
+        atPt,
         computerModernTexMetricProvider
       );
     },

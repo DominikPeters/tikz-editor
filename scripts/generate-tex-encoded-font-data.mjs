@@ -45,8 +45,8 @@ function withTempDir(callback) {
   }
 }
 
-function pdflatex(dir, body) {
-  writeFileSync(join(dir, "probe.tex"), String.raw`\documentclass{article}
+function pdflatex(dir, body, documentClass = "article") {
+  writeFileSync(join(dir, "probe.tex"), String.raw`\documentclass{${documentClass}}
 \usepackage[T1,T2A]{fontenc}
 \usepackage[utf8]{inputenc}
 \showboxdepth=5 \showboxbreadth=100
@@ -63,8 +63,14 @@ ${body}
   return readFileSync(join(dir, "probe.log"), "latin1");
 }
 
-/** `\fontname\font` for every encoding, family, series, shape and size. */
-function probeFaces() {
+/**
+ * `\fontname\font` for every encoding, family, series, shape and size, in
+ * `documentClass`. Beamer declares its own T1/cmr and T1/cmss shapes
+ * (beamerbasefont.sty's \EC@family, which T2A's .fd files also take): every
+ * size its own face, where t1cmss.fd sets 5–8pt in ecss0800, and no T1/cmss
+ * small caps.
+ */
+function probeFaces(documentClass) {
   return withTempDir((dir) => {
     const probes = [];
     for (const encoding of ENCODINGS) {
@@ -78,7 +84,7 @@ function probeFaces() {
     }
     const log = pdflatex(dir, probes.map(({ encoding, family, series, shape, size }) =>
       String.raw`\fontsize{${size}}{${size}}\usefont{${encoding}}{${family}}{${series}}{${shape}}\message{FACE ${encoding}/${family}/${series}/${shape}/${size}=\fontname\font=}`
-    ).join("\n")).replace(/\r?\n/gu, "");
+    ).join("\n"), documentClass).replace(/\r?\n/gu, "");
     return probes.map((probe) => {
       const key = `${probe.encoding}/${probe.family}/${probe.series}/${probe.shape}/${probe.size}`;
       const match = new RegExp(`FACE ${key.replace(/[./]/gu, "\\$&")}=(?<name>[a-z0-9]+)(?: at [0-9.]+pt)?=`, "u").exec(log);
@@ -326,12 +332,13 @@ function quoted(value) {
 }
 
 function main() {
-  const probed = probeFaces();
+  const probed = probeFaces("article");
+  const beamerProbed = probeFaces("beamer");
   const vectors = { T1: encodingVector("cm-super-t1.enc"), T2A: encodingVector("cm-super-t2a.enc"), OT1: OT1_NAMES };
   const codesByEncoding = Object.fromEntries(TABLE_ENCODINGS.map((encoding) => [encoding, slotCodes(encoding, probeEncoding(encoding), vectors[encoding])]));
   const map = pdftexMap();
   const encodingOf = new Map();
-  for (const { face, encoding } of probed) {
+  for (const { face, encoding } of [...probed, ...beamerProbed]) {
     if (encodingOf.has(face) && encodingOf.get(face) !== encoding) throw new Error(`${face} serves two encodings`);
     encodingOf.set(face, encoding);
   }
@@ -374,11 +381,19 @@ export default ${quoted(outlines)};
   }
 
   // NFSS's choice for every encoding/family/series/shape, by size.
-  const table = {};
-  for (const entry of probed) {
-    const key = `${entry.encoding}/${entry.family}/${entry.series}/${entry.shape}`;
-    (table[key] ??= []).push([entry.size, entry.face]);
-  }
+  const shapeTable = (entries) => {
+    const table = {};
+    for (const entry of entries) {
+      const key = `${entry.encoding}/${entry.family}/${entry.series}/${entry.shape}`;
+      (table[key] ??= []).push([entry.size, entry.face]);
+    }
+    return table;
+  };
+  const table = shapeTable(probed);
+  // Beamer's choices for the shapes where they differ from the standard
+  // classes' (whole tables: they compress better than the differences).
+  const beamerTable = Object.fromEntries(Object.entries(shapeTable(beamerProbed))
+    .filter(([key, entries]) => JSON.stringify(entries) !== JSON.stringify(table[key])));
   const faces = [...encodingOf.keys()].sort().map((face) => {
     const encoding = encodingOf.get(face);
     const master = MASTER_OF[faceShape(face)];
@@ -415,6 +430,15 @@ ${Object.keys(MASTERS).map((master) => `  ${JSON.stringify(master)}: () => impor
  */
 export const ENCODED_TEX_FONT_SHAPES: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
 ${Object.entries(table).map(([key, entries]) => `  ${JSON.stringify(key)}: ${JSON.stringify(entries)},`).join("\n")}
+};
+
+/**
+ * Beamer's faces for the shapes where they differ from the table above:
+ * beamerbasefont.sty declares its own T1/cmr and T1/cmss shapes, every size
+ * in its own face (t1cmss.fd sets 5–8pt in ecss0800) and no T1/cmss small caps.
+ */
+export const ENCODED_TEX_FONT_BEAMER_SHAPES: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
+${Object.entries(beamerTable).map(([key, entries]) => `  ${JSON.stringify(key)}: ${JSON.stringify(entries)},`).join("\n")}
 };
 `);
   console.log(`Wrote ${encodingOf.size} faces in ${modules.size} modules and ${Object.keys(MASTERS).length} outline masters to ${OUT_DIR}`);
