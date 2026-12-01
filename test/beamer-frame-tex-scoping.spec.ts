@@ -109,17 +109,34 @@ describe("TeX groups and glue in Beamer frames", () => {
     }
   });
 
-  it("sets a list read as the frame subtitle in Beamer's list fonts", async () => {
+  it("sets a list read as the frame subtitle where pdfLaTeX does", async () => {
     // `{T}` and the group on the next line are the frame's title and subtitle.
-    // pdfLaTeX sets the items in ecss0900 behind msam10 triangles; their
-    // positions in the title box are not yet TeX's (the list ignores the
-    // colorbox's sep there and starts with \topsep).
-    const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{T}
+    // The template's \strut starts a line that the list's \par ships empty
+    // above the list's \topsep, and the list's \raggedright drops the title
+    // box's sep: the items sit \leftmargin from the box's left edge, in its
+    // full width, behind msam10 triangles at the subtitle's size.
+    const source = deck(String.raw`\begin{frame}{T}
 {\footnotesize\begin{itemize}\item One\item Two\end{itemize}}
-\end{frame}`));
+\end{frame}
+\begin{frame}[t]{T}
+{\footnotesize\begin{itemize}\item One\item Two that is a long item which wraps over more than a single line of text here and goes on and on so that we can see where it wraps\end{itemize}}
+Body.
+\end{frame}`);
+    const { diagnostics, starts } = await lineStarts(source);
     expect(diagnostics).toEqual([]);
     expect(starts.map(start => [start?.role, start?.fontName, String.fromCodePoint(start?.code ?? 0)])).toEqual([
       ["frame-subtitle", "msam10", "I"], ["frame-subtitle", "ecss0900", "O"], ["frame-subtitle", "msam10", "I"], ["frame-subtitle", "ecss0900", "T"],
+    ]);
+    expectLines(starts, [
+      ["msam10", "I", 9.42504, 49.14534], ["ecss0900", "O", 21.90007, 50.39534],
+      ["msam10", "I", 9.42504, 64.14534], ["ecss0900", "T", 21.90007, 65.39534],
+    ]);
+    const wrapped = await lineStarts(source, 1);
+    expect(wrapped.diagnostics).toEqual([]);
+    expectLines(wrapped.starts, [
+      ["msam10", "I", 9.42504, 49.14534], ["ecss0900", "O", 21.90007, 50.39534],
+      ["msam10", "I", 9.42504, 64.14534], ["ecss0900", "T", 21.90007, 65.39534],
+      ["ecss0900", "o", 21.90007, 76.39534], ["ecss1095", "B", 28.45275, 110.46524],
     ]);
   });
 

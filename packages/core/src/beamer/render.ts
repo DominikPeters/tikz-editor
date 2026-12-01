@@ -276,7 +276,9 @@ function beamerDescriptionLabelWidths(text: string, measure: (tex: string) => nu
 
 function beamerListLayoutProfile(
   theme: ResolvedBeamerTheme,
-  cramped = false
+  cramped = false,
+  /** The size of the paragraph's own font, whose em the markers are given in. */
+  emBasePt = theme.fonts["normal-text"].sizePt
 ): TexListLayoutProfile {
   const markerCache = new Map<number, ReturnType<typeof resolveBeamerItemizeMarkers>>();
   const sizes = beamerFontSizeProfile(theme);
@@ -303,7 +305,7 @@ function beamerListLayoutProfile(
       const size = sizePt ?? theme.fonts["normal-text"].sizePt;
       let markers = markerCache.get(size);
       if (!markers) {
-        const scale = size / theme.fonts["normal-text"].sizePt;
+        const scale = size / emBasePt;
         markers = resolveBeamerItemizeMarkers(theme, size).map(marker => ({ ...marker,
           widthEm: marker.widthEm * scale, heightEm: marker.heightEm * scale, depthEm: marker.depthEm * scale,
           ...(marker.rightEdgeOffsetEm === undefined ? {} : { rightEdgeOffsetEm: marker.rightEdgeOffsetEm * scale }),
@@ -771,8 +773,8 @@ async function renderBeamerFrameStep(params: {
         projection.mapped, createGeneratedMappedText("}" + (struts?.end ?? "\\strut"), "Beamer heading strut", value.span)]);
       const font = theme.fonts[role];
       const measured = layoutParagraph({ mapped, sourceSpan: value.contentSpan, paragraphId: `${frame.id}:${role}:measure`, role,
-        bounds: { x: 0, y: 0, width, height: 0 }, font, alignment: "left", macroBindings,
-        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt, listProfile: beamerListLayoutProfile(theme, references.crampedLists),
+        bounds: { x: 0, y: 0, width: isBeamerHeadingList(projection.mapped.text) ? page.frameArea.width : width, height: 0 }, font, alignment: "left", macroBindings,
+        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt, listProfile: beamerListLayoutProfile(theme, references.crampedLists, font.sizePt),
         references: { ...references, renderDiagnostics: [] }, ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width });
       return measured ? { firstHeight: paragraphStartingMaterialHeight(measured), extent: paragraphMaterialExtent(measured),
         endingDepth: paragraphEndingMaterialDepth(measured), baselineSkip: paragraphStartingBaselineSkip(measured, font.lineHeightPt),
@@ -922,7 +924,7 @@ async function renderBeamerFrameStep(params: {
   const continuationCount = continuationPages?.length ?? 1;
   if (continuationIndex > continuationCount) throw new RangeError(`Beamer continuation page ${continuationIndex} is outside the frame's ${continuationCount} pages.`);
   const preambleTextScopes: Span[] = [];
-  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references, ...(context.poster ? { metadata: document.preamble.metadata, preambleText: { syntax: context.syntax, preamble: document.preamble.span, scopes: preambleTextScopes } } : {}),
+  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references, frameArea: { x: page.frameArea.x, width: page.frameArea.width }, ...(context.poster ? { metadata: document.preamble.metadata, preambleText: { syntax: context.syntax, preamble: document.preamble.span, scopes: preambleTextScopes } } : {}),
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width,
     overlays: bodyIr.overlays, step,
     ...(continuationPages ? { continuationSuffix: beamerContinuationTitleSuffix(document, continuationIndex, continuationCount) } : {}),
@@ -1406,6 +1408,8 @@ function renderChrome(params: {
    * (`\footercontent{…}`) is editable; each such argument is added to `scopes`.
    */
   preambleText?: { syntax: TexSyntaxIndex; preamble: Span; scopes: Span[] };
+  /** The frame's area: the frame title box's left edge and its width, which is the `\linewidth` a list in it sees. */
+  frameArea?: { x: number; width: number };
 }): void {
   const { chrome, theme, items, paragraphs, modelBuilder } = params;
   for (const primitive of chrome.primitives) {
@@ -1469,10 +1473,16 @@ function renderChrome(params: {
     let mapped = primitive.fontRole === "frame-title" && params.continuationSuffix != null
       ? concatMappedText([projection.mapped, createGeneratedMappedText(params.continuationSuffix, "Beamer continuation title", primitive.sourceSpan)])
       : templateMapped;
-    if (isFrameHeading && params.references.inlineFlow?.some(box => primitive.sourceSpan.from <= box.span.from && box.span.to <= primitive.sourceSpan.to)) {
+    // The template's `\strut` starts a line, which the list's `\par` ships
+    // empty above the list's top skips; the list sits in the box's full width.
+    const headingList = isFrameHeading && params.frameArea !== undefined && isBeamerHeadingList(mapped.text);
+    if (isFrameHeading && (headingList || params.references.inlineFlow?.some(box => primitive.sourceSpan.from <= box.span.from && box.span.to <= primitive.sourceSpan.to))) {
       mapped = concatMappedText([createGeneratedMappedText("\\strut {", "Beamer structural heading strut", primitive.sourceSpan), mapped,
         createGeneratedMappedText("}\\strut", "Beamer structural heading strut", primitive.sourceSpan)]);
     }
+    const bounds = headingList && params.frameArea
+      ? { ...primitive.bounds, x: params.frameArea.x, width: params.frameArea.width }
+      : primitive.bounds;
     const font = primitive.font ?? theme.fonts[primitive.fontRole];
     const field = params.metadata && !isFrameHeading ? metadataFieldFor(params.metadata, mapped) : null;
     const textArgument = !field && !isFrameHeading && params.preambleText ? preambleTextArgument(params.preambleText.syntax, params.preambleText.preamble,
@@ -1485,12 +1495,12 @@ function renderChrome(params: {
       sourceSpan: field ? withinField(primitive.sourceSpan, field.span) : textArgument ? withinField(primitive.sourceSpan, textArgument) : primitive.sourceSpan,
       paragraphId: primitive.id,
       role: field?.role ?? (textArgument ? "preamble-text" : paragraphRole(primitive.fontRole)),
-      bounds: primitive.bounds,
+      bounds,
       font,
       colorResolver: beamerAlertColorResolver(theme),
       alignment: primitive.alignment,
       ...(primitive.baselineSkipPt !== undefined ? { initialBaselineSkipPt: primitive.baselineSkipPt } : {}),
-      ...(isFrameHeading ? { listProfile: beamerListLayoutProfile(theme, params.references.crampedLists) } : {}),
+      ...(isFrameHeading ? { listProfile: beamerListLayoutProfile(theme, params.references.crampedLists, font.sizePt) } : {}),
       ...(primitive.justify !== undefined ? { justify: primitive.justify } : {}),
       ...(primitive.interwordSpacePt !== undefined ? { interwordSpacePt: primitive.interwordSpacePt } : {}),
       ...(primitive.disableAutomaticHyphenation !== undefined ? { disableAutomaticHyphenation: primitive.disableAutomaticHyphenation } : {}),
@@ -1508,7 +1518,7 @@ function renderChrome(params: {
       : primitive.baselineY - firstLineBaselineOffset(laid);
     positionParagraphLayout(
       laid.layout,
-      svgPoint(pt(primitive.bounds.x), pt(y))
+      svgPoint(pt(bounds.x), pt(y))
     );
     paragraphs.push(laid.layout);
     items.push({
@@ -1527,12 +1537,23 @@ function renderChrome(params: {
       elementId: null,
       markup: paragraphMarkup(
         laid.svgBody,
-        primitive.bounds.x,
+        bounds.x,
         y,
         primitive.colorHex ?? textColor(theme, primitive.colorRole)
       ),
     });
   }
+}
+
+/**
+ * A frame heading that is only a list. The list's `\raggedright` drops the
+ * heading box's `\leftskip` and `\rightskip` (its sep), so its items sit
+ * `\leftmargin` from the box's left edge, in the box's width (its `\hsize`,
+ * which is `\linewidth` there). Text beside the list keeps the sep, which a
+ * paragraph here cannot mix with it.
+ */
+function isBeamerHeadingList(text: string): boolean {
+  return /^[\s{]*(?:\\[A-Za-z]+\s*)*\\begin\s*\{(itemize|enumerate|description)\}[\s\S]*\\end\s*\{\1\}[\s}]*$/u.test(text);
 }
 
 function verticallyAlignedParagraphY(
