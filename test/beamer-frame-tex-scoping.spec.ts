@@ -232,6 +232,27 @@ left\vspace*{\fill} foot
     }
   });
 
+  it("reads `\\ ` and `\\` at a line end as control spaces", async () => {
+    // TeX drops a line's trailing spaces, so `\ ` there is `\` and the line end,
+    // `\^^M`, which LaTeX defines as `\ `; after it TeX skips blanks.
+    const body = ["Text one\\ ", "two words.", "", "\\texttt{Mono\\ ", "next} end.", "", "Mr.\\ Smith and Mr.\\", "Jones. A\\ \\ B.", "",
+      "X\\", "", "Y\\ \\", "Z."].join("\n");
+    const render = await withTexGlyphOutlines(() => prepareBeamerDocument(deck(`\\begin{frame}{T}\n${body}\n\\end{frame}`)).renderFrame({ frameIndex: 0 }));
+    expect(render.diagnostics).toEqual([]);
+    const glyphs = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs);
+    expect(glyphs.some(glyph => String.fromCodePoint(glyph.code) === "\\")).toBe(false);
+    const tex: readonly TexLine[] = [
+      ["ecss1095", "t", 71.8461, 107.96351], ["ectt1095", "n", 56.74461, 121.56352], ["ecss1095", "J", 118.46154, 135.16352],
+      ["ecss1095", "B", 165.94163, 135.16352], ["ecss1095", "X", 28.45275, 148.76353], ["ecss1095", "Z", 42.91981, 162.36354],
+    ];
+    for (const [font, char, x, y] of tex) {
+      const glyph = glyphs.filter(candidate => candidate.fontName === font && String.fromCodePoint(candidate.code) === char && Math.abs(candidate.y - y) < .5)
+        .sort((first, second) => Math.abs(first.x - x) - Math.abs(second.x - x))[0];
+      expect(Math.abs((glyph?.x ?? 0) - x), `${char} x`).toBeLessThan(5e-4);
+      expect(Math.abs((glyph?.y ?? 0) - y), `${char} y`).toBeLessThan(5e-4);
+    }
+  });
+
   it("spaces the lines of a text width node by the frame's \\baselineskip", async () => {
     const { diagnostics, starts } = await lineStarts(deck(String.raw`\begin{frame}{T}
 \begin{tikzpicture}

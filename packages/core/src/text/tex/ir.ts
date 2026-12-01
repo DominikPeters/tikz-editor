@@ -2385,7 +2385,9 @@ function scanSimpleTexProseControl(
     start
   );
   const commandEnd = command?.commandSpan.to ?? start;
-  const escaped = command?.kind === "symbol" ? command.name : undefined;
+  // The fragment grammar does not read `\` before a line end as a control symbol.
+  const escaped = command?.kind === "symbol" ? command.name
+    : command === undefined && text[start] === "\\" && (text[start + 1] === "\n" || text[start + 1] === "\r") ? "\n" : undefined;
   const escapedReplacements: Readonly<Record<string, string>> = {
     "%": "%",
     "&": "&",
@@ -2408,16 +2410,20 @@ function scanSimpleTexProseControl(
       unsupportedCommand: false,
     };
   }
-  if (escaped === " ") {
+  if (escaped === " " || escaped === "\n" || escaped === "\r") {
+    // A `\` that ends a line is `\^^M`, which LaTeX defines as `\ `. After
+    // either, TeX skips blanks (state S), so the line end and the next line's
+    // indentation add no second space.
+    const end = skipSimpleTexControlSpaceBlanks(text, escaped === " " ? commandEnd : start + 1);
     return {
       node: {
         kind: "space",
         controlSpace: true,
-        text: text.slice(start, commandEnd),
+        text: text.slice(start, end),
         sourceStart,
-        sourceEnd: sourceOffset + commandEnd,
+        sourceEnd: sourceOffset + end,
       },
-      end: commandEnd,
+      end,
       unsupportedCommand: false,
     };
   }
@@ -4709,6 +4715,17 @@ function firstParagraphEndingBreak(nodes: readonly SimpleTexNode[]): number | un
     }
   }
   return undefined;
+}
+
+/** The blanks TeX skips after a control space: spaces, then one line end and the next line's indentation, but not a blank line (a paragraph break). */
+function skipSimpleTexControlSpaceBlanks(text: string, start: number): number {
+  let index = start;
+  while (text[index] === " " || text[index] === "\t") index += 1;
+  const lineEnd = text.startsWith("\r\n", index) ? index + 2 : text[index] === "\n" || text[index] === "\r" ? index + 1 : null;
+  if (lineEnd === null) return index;
+  let next = lineEnd;
+  while (text[next] === " " || text[next] === "\t") next += 1;
+  return text[next] === "\n" || text[next] === "\r" ? index : next;
 }
 
 function skipSimpleTexControlWordSpaces(text: string, start: number): number {

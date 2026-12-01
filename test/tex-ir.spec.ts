@@ -26,6 +26,16 @@ import {
 } from "../packages/core/src/text/tex/vlist/index.js";
 
 describe("simple TeX paragraph IR", () => {
+  it("reads `\\` at a line end as a control space and skips the blanks after a control space", () => {
+    const spaces = (source: string) => {
+      const ir = parseSimpleTexParagraphIr(source);
+      return ir.blocks.map(block => block.nodes.map(node => node.kind === "space" ? (node.controlSpace ? "cs" : "sp") : node.kind === "text" ? node.text : node.kind));
+    };
+    expect(spaces("one\\ \n  two")).toEqual([["one", "cs", "two"]]);
+    expect(spaces("one\\\n  two")).toEqual([["one", "cs", "two"]]);
+    // A blank line after it still ends the paragraph.
+    expect(spaces("one\\\n\ntwo")).toEqual([["one", "cs"], ["two"]]);
+  });
   it("retains and restores bare font declarations across scoped block children", () => {
     const ir = parseSimpleTexParagraphIr(String.raw`Base\par{\bfseries\begin{center}Bold\end{center}Still\par}Base`);
     expect(ir.unsupportedCommand).toBe(false);
