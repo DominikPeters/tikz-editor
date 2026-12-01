@@ -408,6 +408,18 @@ function planSimpleTexParagraphVerticalSkipsInto(
         trivlistVerticalSkipBefore > 0) {
       listVerticalSkipBefore = texLength(Math.max(0, listVerticalSkipBefore - trivlistVerticalSkipBefore));
     }
+    // An item's closing trivlist (center, flushleft, verbatim) and the next
+    // item: \endtrivlist's \addvspace\@topsepadd and \item's
+    // \addvspace\itemsep, of which the larger survives; then the item's
+    // paragraph adds \parskip (the list's \parsep).
+    if (!state.hasInterveningPenalty && exitsTrivlistScope && trivlistVerticalSkipBefore > 0 &&
+        scope.listContext && state.previousEmittedListContext && scope.listContext.showLabel &&
+        scope.listContext.depth === state.previousEmittedListContext.depth &&
+        scope.listContext.listStart === state.previousEmittedListContext.listStart &&
+        scope.listContext.itemIndex !== state.previousEmittedListContext.itemIndex) {
+      listVerticalSkipBefore = texLength(Math.max(0, listVerticalSkipBefore - trivlistVerticalSkipBefore) +
+        texArticleListParagraphSkip(scope.listContext.depth, font, resolvedListProfile));
+    }
 
     skips.push({
       blockIndex: paragraph.blockIndex,

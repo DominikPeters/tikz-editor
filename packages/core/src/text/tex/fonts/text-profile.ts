@@ -166,6 +166,13 @@ export function luaLatexDefaultFontIdForState(
   atPt = texLength(10)
 ): DefaultComputerModernTextFont {
   if (state.family === "typewriter") {
+    // \asciispace (the visible space of \verb* and verbatim*) is slot 32 of
+    // the typewriter font, which Latin Modern's OpenType faces lack: LaTeX's
+    // \verbvisiblespace under LuaLaTeX takes it from OT1/cmtt (ot1cmtt.fd),
+    // as pdfLaTeX does from its default OT1 typewriter face.
+    if (state.textCompanion === "visiblespace") {
+      return atPt < 8.5 ? "cmtt8" : atPt < 9.5 ? "cmtt9" : atPt < 11 ? "cmtt10" : "cmtt12";
+    }
     // tulmtt.fd: bold (b, and bx by ssub) is lmmonolt10 at every size; the
     // undeclared bold small-caps shape falls back to the series' n shape.
     if (state.series === "bold") {

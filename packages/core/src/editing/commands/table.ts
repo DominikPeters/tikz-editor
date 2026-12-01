@@ -291,7 +291,7 @@ const DISPLAY_ALIGNMENT = ["align", "align*", "flalign", "flalign*", "gather", "
 const INLINE_MATH_ALIGNMENT = ["aligned", "gathered", "split", "cases", "dcases", "matrix", "pmatrix", "bmatrix",
   "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix", "array", "subarray", "alignedat"];
 const TEXT_ALIGNMENT = ["tabular", "tabular*", "tabularx"];
-const OPAQUE = ["tikzpicture", "verbatim", "verbatim*", "Verbatim", "BVerbatim", "semiverbatim", "lstlisting",
+const OPAQUE = ["tikzpicture", "Verbatim", "BVerbatim", "lstlisting",
   "minted", "alltt", "columns", "column", "picture", "pgfpicture"];
 const FLOATS = ["figure", "figure*", "table", "table*"];
 const LIST_ITEM = { command: "item", args: [overlay, slot("label", "optional", "text")] };
@@ -313,7 +313,10 @@ function environmentEntry(name: string): EnvironmentSchema | null {
   if (name === "lstlisting") {
     return { name, node: "container", body: "literal", args: [value("options", "optional")] };
   }
-  if (name === "alltt") return { name, node: "container", body: "flow", args: [] };
+  // verbatim prints its source as it stands; alltt and Beamer's semiverbatim
+  // keep \, { and } (commands and groups) and print the other specials.
+  if (name === "verbatim" || name === "verbatim*") return { name, node: "container", body: "literal", args: [] };
+  if (name === "alltt" || name === "semiverbatim") return { name, node: "container", body: "flow", args: [] };
   if (name === "subfigure") return { name, node: "container", body: "flow", args: [value("options", "optional"), value("dimension")] };
   if (FLOATS.includes(name)) {
     return { name, node: "container", body: "flow", args: [value("options", "optional")] };

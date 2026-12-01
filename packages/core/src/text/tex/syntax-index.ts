@@ -297,6 +297,100 @@ export function getRecoveredTexSyntaxIndex(
   return cachedIndex(recoveredIndexCache, parser, source, () => buildTexSyntaxIndex(source, parser, { parseSource }));
 }
 
+const OPAQUE_ENVIRONMENT_BEGIN = new RegExp(`\\\\begin\\{(${OPAQUE_ENVIRONMENT_NAMES.map(name => name.replace("*", "\\*")).join("|")})\\}`, "uy");
+const TOKENIZED_VERBATIM_BOUNDARY = /\\(begin|end)\{(alltt|semiverbatim)\}/uy;
+
+/**
+ * The text as LaTeX reads its verbatim material, for the parser (same
+ * length):
+ *
+ * - The material of each `\verb` (and `\verb*`) is masked: LaTeX reads it
+ *   with every special character made other, from the delimiter after the
+ *   command to that delimiter's next occurrence on the line, so its braces,
+ *   `%` and `\end{frame}` are characters, not structure. The command stays;
+ *   the rest is the mask `0`, text that never joins a control word.
+ * - With `tokenizeEnvironments`, alltt and Beamer's semiverbatim, whose
+ *   `\`, `{` and `}` keep their meaning: their commands, groups and overlay
+ *   specifications are TeX's. Their names are masked (capitalized) so the
+ *   parser does not take them as opaque environments, and the specials they
+ *   make other (`%$&#^_~`) are masked as text. The shared index keeps them
+ *   opaque, so that their source cannot change the document's structure.
+ *
+ * Comments and opaque environments' bodies are left as they are.
+ */
+export function maskTexVerbatimSyntax(text: string, tokenizeEnvironments = false): string {
+  if (!text.includes("\\verb") && !(tokenizeEnvironments && (text.includes("{alltt}") || text.includes("{semiverbatim}")))) return text;
+  const masked = text.split("");
+  const state = { changed: false };
+  const mask = (from: number, to: number, replacement?: string) => {
+    for (let index = from; index < to; index++) masked[index] = replacement?.[index - from] ?? "0";
+    state.changed = true;
+  };
+  let tokenized: string | null = null;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (tokenized !== null && "%$&#^_~".includes(char ?? "")) {
+      mask(at, at + 1);
+    } else if (char === "%") {
+      const end = text.indexOf("\n", at);
+      if (end < 0) break;
+      at = end;
+    } else if (char === "\\") {
+      TOKENIZED_VERBATIM_BOUNDARY.lastIndex = at;
+      const boundary = TOKENIZED_VERBATIM_BOUNDARY.exec(text);
+      if (tokenizeEnvironments && boundary && (boundary[1] === "begin" ? tokenized === null : tokenized === boundary[2])) {
+        const name = boundary[2] ?? "";
+        const nameFrom = at + (boundary[1] ?? "").length + 2;
+        mask(nameFrom, nameFrom + 1, name.charAt(0).toUpperCase());
+        tokenized = boundary[1] === "begin" ? name : null;
+        at += boundary[0].length - 1;
+        continue;
+      }
+      OPAQUE_ENVIRONMENT_BEGIN.lastIndex = at;
+      const opaque = tokenized === null ? OPAQUE_ENVIRONMENT_BEGIN.exec(text) : null;
+      if (opaque) {
+        const end = text.indexOf(`\\end{${opaque[1]}}`, at + opaque[0].length);
+        if (end < 0) break;
+        at = end;
+        continue;
+      }
+      if (!text.startsWith("verb", at + 1) || /[A-Za-z@]/u.test(text[at + 5] ?? "")) {
+        at++;
+        continue;
+      }
+      let from = at + 5;
+      if (text[from] === "*") from++;
+      while (text[from] === " " || text[from] === "\t") from++;
+      const delimiter = text[from];
+      if (delimiter === undefined || delimiter === "\n" || delimiter === "\r") {
+        at = from - 1;
+        continue;
+      }
+      let to = from + 1;
+      while (to < text.length && text[to] !== delimiter && text[to] !== "\n" && text[to] !== "\r") to++;
+      if (text[to] === delimiter) to++;
+      mask(from, to);
+      at = to - 1;
+    }
+  }
+  return state.changed ? masked.join("") : text;
+}
+
+const tokenizedVerbatimIndexCache = new WeakMap<LRParser, TexWeightedLruCache<string, TexSyntaxIndex>>();
+
+/**
+ * The index of `index`'s source with alltt and semiverbatim read as TeX
+ * reads them (maskTexVerbatimSyntax's `tokenizeEnvironments`), for what
+ * executes inside them, such as overlay specifications; `index` itself
+ * when the source has neither.
+ */
+export function tokenizedVerbatimTexSyntaxIndex(index: TexSyntaxIndex, parser: LRParser): TexSyntaxIndex {
+  const parseSource = maskTexVerbatimSyntax(index.parseSource, true);
+  if (parseSource === index.parseSource) return index;
+  // Sources that differ only where they are masked parse alike: key by both.
+  return cachedIndex(tokenizedVerbatimIndexCache, parser, `${index.source}\u0000${parseSource}`, () => buildTexSyntaxIndex(index.source, parser, { parseSource }));
+}
+
 export function buildTexSyntaxIndex(
   source: string,
   parser: LRParser,
@@ -310,7 +404,7 @@ export function buildTexSyntaxIndex(
     previous?: TexSyntaxIndex;
   } = {}
 ): TexSyntaxIndex {
-  const parseSource = options.parseSource ?? source;
+  const parseSource = maskTexVerbatimSyntax(options.parseSource ?? source);
   if (parseSource.length !== source.length) {
     throw new Error("A TeX syntax parse source must preserve source length.");
   }

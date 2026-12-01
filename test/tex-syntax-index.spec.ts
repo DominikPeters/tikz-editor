@@ -17,6 +17,29 @@ import { collectTestGarbage } from "./setup/gc.js";
 
 describe("shared TeX syntax index", () => {
 
+  // LaTeX reads \verb's material with every special made other: its braces,
+  // % and \end{...} are characters (pdfLaTeX sets `\verb|{|` as a brace
+  // and the frame goes on).
+  it("reads \\verb's material as characters, not structure", () => {
+    const source = String.raw`\begin{frame}[fragile]
+Rate \verb|100%| and \verb*+{+ here, \\verb{x}
+After \verb|\end{frame}| x.
+% \verb|{
+\begin{verbatim}
+\verb|{
+\end{verbatim}
+\end{frame}`;
+    const index = buildTexSyntaxIndex(source, beamerDocumentParser);
+    expect(index.parseSource).toHaveLength(source.length);
+    expect(index.parseSource).toContain(String.raw`Rate \verb000000 and \verb*000 here, \\verb{x}`);
+    expect(index.parseSource).toContain(String.raw`% \verb|{`);
+    expect(index.parseSource).toContain("\\begin{verbatim}\n\\verb|{\n\\end{verbatim}");
+    expect(index.comments.map(comment => source.slice(comment.from, comment.to))).toEqual([String.raw`% \verb|{`]);
+    expect(index.controls.filter(control => control.name === "verb")).toHaveLength(3);
+    expect([...matchTexSyntaxEnvironments(index).values()].map(env => env.name).sort()).toEqual(["frame", "verbatim"]);
+    expect(index.opaqueEnvironments.map(env => env.name)).toEqual(["verbatim"]);
+  });
+
   it.each(["alltt", "lstlisting"])("keeps %s opaque after inserting an unclosed bracket", name => {
     const before = `Before.\n\\begin{${name}}\necho hello%\n\\end{${name}}\nAfter.`;
     const previous = buildTexSyntaxIndex(before, beamerDocumentParser);

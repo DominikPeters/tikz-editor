@@ -17,7 +17,8 @@ import {
   beamerEnvironmentBoundariesIn,
   type BeamerSyntaxContext,
 } from "./syntax.js";
-import { matchTexSyntaxEnvironments, type TexSyntaxIndex } from "../text/tex/syntax-index.js";
+import { matchTexSyntaxEnvironments, tokenizedVerbatimTexSyntaxIndex, type TexSyntaxIndex } from "../text/tex/syntax-index.js";
+import { beamerDocumentParser } from "@tikz-editor/lezer-tex";
 import type {
   BeamerDelimitedSourceValue,
   BeamerFrameModel,
@@ -231,7 +232,11 @@ export function scanBeamerFrameOverlays(
   frame: BeamerFrameModel,
   syntax?: TexSyntaxIndex
 ): BeamerOverlayModel {
-  const context = beamerSyntaxContext(source, syntax);
+  const shared = beamerSyntaxContext(source, syntax);
+  // alltt and semiverbatim keep \, { and }: their overlay specifications execute.
+  const context = /\\begin\s*\{(?:alltt|semiverbatim)\}/u.test(source.slice(frame.bodySpan.from, frame.bodySpan.to))
+    ? { source, syntax: tokenizedVerbatimTexSyntaxIndex(shared.syntax, beamerDocumentParser) }
+    : shared;
   const pending: PendingSpec[] = [];
   // Frame title arguments are stored before the body but executed when the
   // frame-title box is built. Their overlays can create pages even when the

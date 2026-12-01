@@ -328,7 +328,7 @@ class Binder {
   }
 
   private inAlltt(offset: number): boolean {
-    return [...this.environments.values()].some(env => env.name === "alltt" && env.contentSpan.from <= offset && offset < env.contentSpan.to);
+    return [...this.environments.values()].some(env => (env.name === "alltt" || env.name === "semiverbatim") && env.contentSpan.from <= offset && offset < env.contentSpan.to);
   }
 
   private matchDelimited(
@@ -1020,7 +1020,7 @@ class Binder {
         break;
       }
       case "flow": {
-        const mode = name === "alltt" ? "verbatim" : "text";
+        const mode = name === "alltt" || name === "semiverbatim" ? "verbatim" : "text";
         const slot = this.slot(node, "flow", { from: cursor, to: bodyEnd }, { mode, flow: true });
         this.scanSlot(slot, mode, cursor, bodyEnd, NO_STOPS, { flow: true, trim: true });
         break;

@@ -516,7 +516,7 @@ export function texFileFontFamilyFilesMissingMessage(command: string, family: st
 }
 
 /** The TS1 symbols the preview sets in TS1 faces, by the TS1 slot each is in. */
-const COMPANION_SLOTS: Readonly<Record<TexCompanionSymbol, number>> = { quotesingle: 39, asciigrave: 96 };
+const COMPANION_SLOTS: Readonly<Record<Exclude<TexCompanionSymbol, "visiblespace">, number>> = { quotesingle: 39, asciigrave: 96 };
 /** The series and shapes of the generated TS1 table's faces, in its order (\bfdefault is b). */
 const COMPANION_SHAPE_KEYS = ["m/n", "m/it", "m/sl", "m/sc", "b/n", "b/it", "b/sl", "b/sc"];
 
@@ -539,6 +539,8 @@ export function texFileFontCompanionFont(
   symbol: TexCompanionSymbol,
   standIn: string
 ): { readonly id: TexFileFontId; readonly atPt: number; readonly slot: number } | null {
+  // \asciispace is the current font's own slot 32, not a TS1 symbol.
+  if (symbol === "visiblespace") return null;
   const series = bold ? "b" : "m";
   const index = COMPANION_SHAPE_KEYS.indexOf(`${series}/${shape}`);
   const derivedFrom = Object.hasOwn(TEX_FILE_FONT_DERIVED, family) ? TEX_FILE_FONT_DERIVED[family]?.from : undefined;

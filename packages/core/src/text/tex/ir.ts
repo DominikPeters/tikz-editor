@@ -195,8 +195,13 @@ export interface SimpleTexTextNode extends SimpleTexSourceRange {
   readonly textCompanion?: TexCompanionSymbol;
 }
 
-/** The TS1 symbols the preview sets in TS1 faces: \textquotesingle (slot 39) and \textasciigrave (slot 96). */
-export type TexCompanionSymbol = "quotesingle" | "asciigrave";
+/**
+ * The TS1 symbols the preview sets in TS1 faces: \textquotesingle (slot 39)
+ * and \textasciigrave (slot 96); and \asciispace, `\char32` of the current
+ * font (the visible space of \verb* and verbatim*), which a typewriter face
+ * without that slot takes from cmtt, as LaTeX's \verbvisiblespace does.
+ */
+export type TexCompanionSymbol = "quotesingle" | "asciigrave" | "visiblespace";
 
 export interface SimpleTexSpaceNode extends SimpleTexSourceRange {
   readonly kind: "space";
@@ -2488,6 +2493,7 @@ function scanSimpleTexProseControl(
     ["textasciitilde", "~", undefined],
     ["textquotesingle", "'", "quotesingle"],
     ["textasciigrave", "`", "asciigrave"],
+    ["asciispace", "\u2423", "visiblespace"],
     ["textellipsis", "\u2026", undefined],
     ["ldots", "\u2026", undefined],
   ] as const) {

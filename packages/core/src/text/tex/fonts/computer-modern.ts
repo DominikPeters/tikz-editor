@@ -28,6 +28,8 @@ export const DEFAULT_COMPUTER_MODERN_TEXT_FONTS = [
   "cmbxti10",
   "cmtt10",
   "cmtt8",
+  "cmtt9",
+  "cmtt12",
   "cmss10",
   "cmss8",
   "cmssi10",

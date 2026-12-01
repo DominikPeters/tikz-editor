@@ -103,7 +103,7 @@ export const FEATURE_IDS = [
   "text_dirac_notation", // Fixed braket delimiters and scalable Bra/Ket with source-owned math.
   "text_font_packages", // TikZ documents' preamble text fonts: font packages read from a TeX installation and their options, families named by hand, T1/T2A, \familydefault.
   "beamer_scientific_notation", // Default decimal/scientific quantities and named units.
-  "beamer_preformatted", // Bounded listings and alltt blocks.
+  "beamer_preformatted", // Bounded listings, alltt, verbatim, semiverbatim and \verb.
   "text_transform_boxes", // Source-backed graphicx transforms of text/math and paragraph boxes.
   "beamer_document_scan",
   "beamer_document_inspector", // Safe document-scoped theme, page, navigation, short-metadata and color-side edits.
