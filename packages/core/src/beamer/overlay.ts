@@ -581,7 +581,7 @@ export function scanBeamerFrameOverlays(
   }
 
   pending.sort((left, right) => left.sourceOrder - right.sourceOrder);
-  const defaultSpecDeclarations = controls.filter(control => control.name === "beamerdefaultoverlayspecification" && control.from >= frame.bodySpan.from)
+  const defaultSpecDeclarations = controls.filter(control => control.name === "beamerdefaultoverlayspecification" && control.from >= frame.headerSpan.from)
     .map(control => ({ from: control.from, to: beamerRequiredArgumentAfter(context, control.to, frame.bodySpan.to)?.span.to ?? control.to }));
   const commands: BeamerOverlayCommand[] = [];
   const referenceSpecs: BeamerOverlayReference[] = [];

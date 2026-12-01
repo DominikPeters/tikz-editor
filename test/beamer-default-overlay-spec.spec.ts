@@ -139,6 +139,26 @@ Text \action{acted} \begin{onlyenv}only\end{onlyenv}
     expect(await pages(document, 3)).toEqual(["F3 | I | X | I | Y | Textactedonly"]);
   });
 
+  it("is not shown in a frame title or subtitle, and does not reach the body from there", async () => {
+    // pdfLaTeX: one page each; the declarations were shown as source text.
+    const document = String.raw`\documentclass{beamer}
+\begin{document}
+\begin{frame}{Title}{\beamerdefaultoverlayspecification{<+->}Sub}
+\begin{itemize}
+\item One
+\item Two
+\end{itemize}
+\end{frame}
+\begin{frame}
+\frametitle{\beamerdefaultoverlayspecification{}Head}
+\framesubtitle{\beamerdefaultoverlayspecification{<+->}Low}
+Body
+\end{frame}
+\end{document}`;
+    expect(await pages(document, 0)).toEqual(["Title | Sub | I | One | I | Two"]);
+    expect(await pages(document, 1)).toEqual(["Head | Low | Body"]);
+  });
+
   it("lists inherited rules in the builds panel as not editable", () => {
     const model = buildBeamerBuildModel(String.raw`${preamble}\begin{frame}{F}
 \begin{itemize}

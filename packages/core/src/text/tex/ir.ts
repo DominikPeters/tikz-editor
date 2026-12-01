@@ -127,8 +127,10 @@ export type SimpleTexScopePathRole =
       readonly depth: number;
       /** The environment's `\begin`: consecutive quotes are separate boxes. */
       readonly sourceStart?: number;
-      /** verse's lines start where quote's do (\leftmargin 1.5em wider, outdented 1.5em). */
+      /** verse: \leftmargin 1.5em wider, every paragraph outdented 1.5em. */
       readonly variant?: "quotation" | "verse";
+      /** It begins in vertical mode (after \par, a blank line or another environment), not after text. */
+      readonly verticalStart?: true;
     }
   | {
       readonly kind: "trivlist";
@@ -3238,6 +3240,24 @@ function isInsideMatchedSimpleTexListEnvironment(
   );
 }
 
+/**
+ * Whether a quote environment whose source starts after `before` begins in
+ * vertical mode: nothing but blanks since a blank line, \par, \\, \item or
+ * an environment boundary. After text it continues the paragraph, and
+ * Beamer's quote box is set in that paragraph's line.
+ */
+function quoteStartsInVerticalMode(before: string): boolean {
+  let trimmed = before.replace(/%[^\n]*/gu, "");
+  // Declarations do not start a paragraph.
+  for (let previous = ""; previous !== trimmed;) {
+    previous = trimmed;
+    trimmed = trimmed.replace(/\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|normalfont|rmfamily|sffamily|ttfamily|bfseries|mdseries|itshape|slshape|upshape|scshape|em|centering|raggedright|raggedleft|relax|color\s*\{[^{}]*\})\s*$/u, "");
+  }
+  if (/\n[ \t]*\n\s*$/u.test(trimmed)) return true;
+  const tail = trimmed.trimEnd();
+  return tail === "" || /(?:\\par|\\\\(?:\*?\s*\[[^\]]*\])?|\\item(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?|\\(?:begin|end)\s*\{[^{}]*\}(?:\s*\[[^\]]*\])?)$/u.test(tail);
+}
+
 function isSimpleTexQuoteEnvironmentName(name: string): name is SimpleTexQuoteEnvironmentName {
   return name === "quote" || name === "quotation" || name === "verse";
 }
@@ -5571,7 +5591,8 @@ function buildSimpleTexParagraphBlocksFromNodes(
 
   const beginQuote = (
     name: SimpleTexQuoteEnvironmentName,
-    sourceStart: number
+    sourceStart: number,
+    verticalStart: boolean
   ): Extract<SimpleTexScopePathRole, { readonly kind: "quote" }> => {
     currentQuoteDepth += 1;
     quoteNameStack.push(name);
@@ -5586,6 +5607,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
       depth: currentQuoteDepth,
       sourceStart,
       ...(name !== "quote" ? { variant: name } : {}),
+      ...(verticalStart ? { verticalStart: true } : {}),
     };
   };
 
@@ -5631,13 +5653,12 @@ function buildSimpleTexParagraphBlocksFromNodes(
     listStack.length > 0 ||
     scopeStack.some((role) => role.kind === "trivlist");
 
-  // quotation's \listparindent 1.5em. verse's lines start 1.5em left of its
-  // \leftmargin (\itemindent and \listparindent -1.5em), which the verse
-  // role's margin stands for: wrapped lines do not hang.
+  // quotation's \listparindent 1.5em; verse's -1.5em (\itemindent and
+  // \listparindent), its \leftmargin 1.5em wider: wrapped lines hang.
   const quotationFirstLineIndentEm = (): number | undefined =>
-    currentQuotationDepth > 0 && listStack.length === 0 && quoteNameStack.at(-1) !== "verse"
-      ? latexArticleQuotationFirstLineIndentEm
-      : undefined;
+    listStack.length > 0 ? undefined
+      : quoteNameStack.at(-1) === "verse" ? -latexArticleQuotationFirstLineIndentEm
+        : currentQuotationDepth > 0 ? latexArticleQuotationFirstLineIndentEm : undefined;
 
   const noIndentForCurrentScope = (
     prefixNoIndent: boolean
@@ -5821,7 +5842,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
       if (node.boundary === "begin") {
         let scopeRole: ActiveSimpleTexEnvironment["scopeRole"];
         if (isSimpleTexQuoteEnvironmentName(node.name)) {
-          scopeRole = beginQuote(node.name, node.sourceStart);
+          scopeRole = beginQuote(node.name, node.sourceStart, quoteStartsInVerticalMode(textSliceAtSourceOffsets(sourceOffset, node.sourceStart)));
         } else if (isSimpleTexTrivlistEnvironmentName(node.name)) {
           scopeRole = beginTrivlist(node.name);
         } else if (isSimpleTexListEnvironmentName(node.name)) {

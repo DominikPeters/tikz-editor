@@ -273,8 +273,10 @@ export type TexVBoxRole =
       readonly depth: number;
       /** The environment's `\begin`: consecutive quotes are separate boxes. */
       readonly sourceStart?: number;
-      /** verse's lines start where quote's do (\leftmargin 1.5em wider, outdented 1.5em). */
+      /** verse: \leftmargin 1.5em wider, every paragraph outdented 1.5em. */
       readonly variant?: "quotation" | "verse";
+      /** It begins in vertical mode (after \par, a blank line or another environment), not after text. */
+      readonly verticalStart?: true;
     }
   | {
       readonly kind: "trivlist";
@@ -304,6 +306,12 @@ export type TexVBoxRole =
 export interface TexVBoxLayout {
   readonly leftMarginWidth: TexLength;
   readonly rightMarginWidth: TexLength;
+  /**
+   * Added to the paragraphs' \leftskip but not to where their lines are
+   * placed: verse's extra 1.5em, which its lines' -1.5em indent takes back
+   * (wrapped lines hang).
+   */
+  readonly paragraphLeftIndentWidth?: TexLength;
   readonly list?: TexVBoxListLayout;
   readonly listItem?: TexVBoxListItemLayout;
   readonly paragraphPolicy?: TexVBoxParagraphPolicy;
@@ -382,6 +390,12 @@ export interface TexVBoxItem {
   readonly height?: TexDimenExpr;
   readonly items: readonly TexVListItem[];
   readonly alignment?: "top" | "center" | "bottom";
+  /**
+   * A box painted behind the vbox's material (a boxed quote's colour box):
+   * its color, and its left edge relative to the vbox's; it spans the
+   * report's width and the vbox's height.
+   */
+  readonly background?: { readonly color: string; readonly x: TexLength };
 }
 
 export interface TexGlueItem {

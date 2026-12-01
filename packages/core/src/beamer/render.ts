@@ -4614,18 +4614,102 @@ function projectBeamerAlertWeight(mapped: MappedText, owner: Span): MappedText {
  * Beamer fonts (\usebeamerfont{quote}): beamerfontthemedefault.sty makes
  * quotation (and quote, its child) \itshape and verse \rmfamily\itshape.
  */
-function projectBeamerQuoteFonts(mapped: MappedText, owner: Span): MappedText {
+function projectBeamerQuoteFonts(mapped: MappedText, owner: Span, theme?: ResolvedBeamerTheme): MappedText {
   if (!/\\begin\s*\{(?:quote|quotation|verse)\}/u.test(mapped.text)) return mapped;
   const parts: MappedText[] = [];
   let cursor = 0;
   for (const match of mapped.text.matchAll(/\\begin\s*\{(quote|quotation|verse)\}/gu)) {
     const position = match.index + match[0].length;
+    // \usebeamercolor{quote}: its foreground, when it has one.
+    const fg = theme ? /^#([0-9a-f]{6})$/iu.exec(resolveBeamerThemeColor(theme, match[1] ?? "quote").fg ?? "")?.[1] : undefined;
     parts.push(sliceMappedText(mapped, cursor, position),
-      createGeneratedMappedText(match[1] === "verse" ? "\\rmfamily\\itshape " : "\\itshape ", "Beamer quote font", owner));
+      createGeneratedMappedText(`${fg ? `\\color[HTML]{${fg.toUpperCase()}}` : ""}${match[1] === "verse" ? "\\rmfamily\\itshape " : "\\itshape "}`, "Beamer quote font", owner));
     cursor = position;
   }
   parts.push(sliceMappedText(mapped, cursor, mapped.text.length));
   return concatMappedText(parts);
+}
+
+/** Beamer's font names (\setbeamerfont) for the theme's font roles. */
+const BEAMER_FONT_ROLE_NAMES: Readonly<Record<string, BeamerThemeFontRole>> = {
+  "normal text": "normal-text", title: "title", subtitle: "subtitle", author: "author", institute: "institute", date: "date",
+  frametitle: "frame-title", framesubtitle: "frame-subtitle", headline: "headline", footline: "footline",
+  "section in head/foot": "section-in-head-foot", "subsection in head/foot": "subsection-in-head-foot",
+  "title in sidebar": "title-in-sidebar", "author in sidebar": "author-in-sidebar", "section in sidebar": "section-in-sidebar",
+  "subsection in sidebar": "subsection-in-sidebar", "page number in head/foot": "page-number",
+  "block title": "block-title", "block title alerted": "block-title", "block title example": "block-title",
+  "block body": "block-body", "block body alerted": "block-body", "block body example": "block-body",
+};
+
+/**
+ * \usebeamerfont{name} and \usebeamercolor[fg]{name} in frame text, as the
+ * declarations they amount to: the font's size, family, series and shape
+ * where the theme sets them (all of them, after \normalfont, for the starred
+ * form; quote and quotation are \itshape, verse \rmfamily\itshape), and
+ * the color's foreground (or background, with [bg]) as the current color.
+ * Without [fg] or [bg] \usebeamercolor selects no color; a font or color
+ * the preview has no record of changes nothing.
+ */
+function projectBeamerFontColorCommands(mapped: MappedText, owner: Span, themeAt: (index: number) => ResolvedBeamerTheme): MappedText {
+  if (!/\\usebeamer(?:font|color)(?![A-Za-z@])/u.test(mapped.text)) return mapped;
+  const syntax = createBeamerSyntaxContext(mapped.text).syntax;
+  const replacements: { from: number; to: number; text: string }[] = [];
+  const familyDeclaration = { serif: "\\rmfamily", sans: "\\sffamily", monospace: "\\ttfamily" } as const;
+  const seriesDeclaration = { medium: "\\mdseries", bold: "\\bfseries" } as const;
+  const shapeDeclaration = { upright: "\\upshape", italic: "\\itshape", slanted: "\\slshape", "small-caps": "\\scshape" } as const;
+  for (const control of syntax.controls) {
+    if (control.name !== "usebeamerfont" && control.name !== "usebeamercolor") continue;
+    if (replacements.some(entry => entry.from <= control.span.from && control.span.from < entry.to)) continue;
+    const starred = control.starSpan !== null;
+    const option = control.name === "usebeamercolor" ? syntax.argumentAfter(control.span.to, "optional", mapped.text.length) : null;
+    const argument = syntax.argumentAfter(option?.span.to ?? control.span.to, "required", mapped.text.length);
+    if (!argument?.complete) continue;
+    const name = mapped.text.slice(argument.contentSpan.from, argument.contentSpan.to).trim().replace(/\s+/gu, " ");
+    const theme = themeAt(control.span.from);
+    const normal = theme.fonts["normal-text"];
+    let text = "";
+    if (control.name === "usebeamerfont") {
+      const role = BEAMER_FONT_ROLE_NAMES[name];
+      const font = role ? theme.fonts[role] : undefined;
+      const overrides = role ? theme.fontRoleOverrides?.[role] ?? [] : [];
+      if (font) {
+        if (starred) text += "\\normalfont";
+        if (starred || font.sizePt !== normal.sizePt || font.lineHeightPt !== normal.lineHeightPt) text += `\\fontsize{${font.sizePt}pt}{${font.lineHeightPt}pt}\\selectfont`;
+        if (starred || overrides.includes("family") || font.family !== normal.family) text += familyDeclaration[font.family];
+        if (starred || overrides.includes("series") || font.series !== normal.series) text += seriesDeclaration[font.series];
+        if (starred || overrides.includes("shape") || font.shape !== normal.shape) text += shapeDeclaration[font.shape];
+      } else if (name === "quote" || name === "quotation") text = "\\itshape";
+      else if (name === "verse") text = "\\rmfamily\\itshape";
+    } else {
+      const field = option ? mapped.text.slice(option.contentSpan.from, option.contentSpan.to).trim() : "";
+      if (field === "fg" || field === "bg") {
+        const color = resolveBeamerThemeColor(theme, name)[field] ?? (starred ? resolveBeamerThemeColor(theme, "normal text")[field] : undefined);
+        const hex = /^#([0-9a-f]{6})$/iu.exec(color ?? "")?.[1];
+        if (hex) text = `\\color[HTML]{${hex.toUpperCase()}}`;
+      }
+    }
+    replacements.push({ from: control.span.from, to: argument.span.to, text: text ? `${text} ` : "" });
+  }
+  if (!replacements.length) return mapped;
+  const parts: MappedText[] = [];
+  let cursor = 0;
+  for (const replacement of replacements.sort((left, right) => left.from - right.from)) {
+    parts.push(sliceMappedText(mapped, cursor, replacement.from));
+    if (replacement.text) parts.push(createGeneratedMappedText(replacement.text, "Beamer font and color", owner));
+    cursor = replacement.to;
+  }
+  parts.push(sliceMappedText(mapped, cursor, mapped.text.length));
+  return concatMappedText(parts);
+}
+
+/** The backgrounds \setbeamercolor gives quote, quotation and verse (their \beamercolorbox). */
+function beamerQuoteBackgrounds(theme?: ResolvedBeamerTheme): Pick<TexListLayoutProfile, "quoteBackgrounds"> {
+  if (!theme) return {};
+  const backgrounds = Object.fromEntries((["quote", "quotation", "verse"] as const).flatMap(role => {
+    const bg = resolveBeamerThemeColor(theme, role).bg;
+    return bg ? [[role, bg]] : [];
+  }));
+  return Object.keys(backgrounds).length ? { quoteBackgrounds: backgrounds } : {};
 }
 
 /**
@@ -4675,6 +4759,16 @@ function layoutParagraph(params: {
   if (ambient) params = { ...params, mapped: concatMappedText([
     createGeneratedMappedText((params.alignment !== "left" || params.justify ? ambient.replace(/\\(?:centering|raggedleft|raggedright)\b/gu, "") : ambient) + " ", "Inherited TeX text declarations", params.sourceSpan), params.mapped,
   ]) };
+  // Before the scoped theme blanks \usebeamercolor out as a declaration.
+  if (params.references.theme) {
+    const baseTheme = params.references.theme;
+    const scoped = params.references.scopedTheme;
+    const themeAt = (index: number): ResolvedBeamerTheme => {
+      const origin = params.mapped.sourceMap.charOrigins[index];
+      return scoped && origin?.kind === "direct" ? scoped.at(origin.from) : baseTheme;
+    };
+    params = { ...params, mapped: projectBeamerFontColorCommands(params.mapped, params.sourceSpan, themeAt) };
+  }
   if (params.references.scopedTheme) params = { ...params, mapped: params.references.scopedTheme.project(params.mapped) };
   params = { ...params, mapped: projectBeamerOverlayPictureBoxes(projectBeamerSpeakerNotes(params.mapped), params.references.tikzLayer === true, params.references.overlayPictures) };
   params = { ...params, mapped: projectBeamerInlinePictures(params.mapped, params.references.inlinePictures) };
@@ -4727,7 +4821,7 @@ function layoutParagraph(params: {
   mapped = projectBeamerDateRegisters(mapped, params.references.compilationDate);
   mapped = projectBeamerLengthRegisters(mapped, params.references.lengthRegisters);
   if (params.references.theme?.options["alert-bold"] === true) mapped = projectBeamerAlertWeight(mapped, params.sourceSpan);
-  mapped = projectBeamerQuoteFonts(mapped, params.sourceSpan);
+  mapped = projectBeamerQuoteFonts(mapped, params.sourceSpan, params.references.theme);
   mapped = projectBeamerScientificNotation(mapped, params.references.renderDiagnostics, params.references.source);
   const namedSize = activeBeamerNamedSize(mapped.text, params.references.theme);
   const namedSizes = beamerNamedFontSizes(params.references.theme);
@@ -4874,6 +4968,11 @@ function layoutParagraph(params: {
     listProfile: {
       ...spacingProfile,
       ...listSpacing,
+      ...beamerQuoteBackgrounds(params.references.theme),
+      verseEmPt: (sizePt: number) => {
+        const verseFont = textFontProfile.resolveTextFont({ ...textFontProfile.defaultFontState, family: "roman", shape: "italic" }, texLength(sizePt), metricProvider);
+        return Number(verseFont.atPt) * verseFont.data.fontdimen.quad;
+      },
       ...(listDepthOffset > 0 ? { sizeOverrides: [] } : {}),
       fontDepthOffset: params.references.ambientTextAt?.itemDepthAt?.(params.sourceSpan.from) ?? 0,
       ...(params.listProfile?.bodyFontSizePtByDepth ? {

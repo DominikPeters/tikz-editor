@@ -536,6 +536,9 @@ function renderTexVBoxSvgMetadata(
   const pieces = [
     `<g transform="translate(${formatPt(texVListSvgTranslateX(item.x, options.originX))} ${formatPt(texVListSvgTranslateY(texVListY(item.y), options.originY))})" pointer-events="none">`,
     `<rect x="0" y="0" width="${formatPt(boxWidth)}" height="${formatPt(boxHeight)}" fill="none" />`,
+    ...(item.item.background
+      ? [`<rect x="${formatPt(item.item.background.x)}" y="0" width="${formatPt(width)}" height="${formatPt(boxHeight)}" fill="${escapeXmlAttribute(item.item.background.color)}" />`]
+      : []),
   ];
   if (options.close ?? true) {
     pieces.push("</g>");

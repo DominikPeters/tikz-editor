@@ -192,6 +192,14 @@ export function prepareTexLayoutParagraphsFromVList(
     let segmentFontState = paragraphFontState;
     for (const [segmentIndex, segment] of segments.entries()) {
       const carriedFontState = segmentFontState !== paragraphFontState ? segmentFontState : undefined;
+      // The font the segment's leading declarations select, in which a
+      // list's \listparindent (quotation, verse) is evaluated.
+      const leadingDeclarations = segment.nodes.slice(0, Math.max(0, segment.nodes.findIndex(node =>
+        node.kind !== "space" && node.kind !== "comment" && node.kind !== "font-declaration" && node.kind !== "style-declaration")));
+      const indentFont = leadingDeclarations.some(node => node.kind === "font-declaration" || node.kind === "style-declaration")
+        ? textFontProfile.resolveTextFont(simpleTexFontStateAfterNodes(leadingDeclarations, segmentFontState),
+          paragraph.fontSizePt ?? texFontSizePt(params.font), params.metricProvider)
+        : paragraphFont;
       segmentFontState = simpleTexFontStateAfterNodes(segment.nodes, segmentFontState);
       const materialOffset = (node: SimpleTexInlineNode): number | undefined => node.kind === "group"
         ? node.children.map(materialOffset).find(offset => offset !== undefined)
@@ -257,10 +265,10 @@ export function prepareTexLayoutParagraphsFromVList(
           hbox: listAttachments.marginLabelHBox,
         });
       }
-      // \listparindent is in em of the paragraph's own size.
+      // \listparindent is in em of the paragraph's own font.
       const quotationPrefix = texQuotationFirstLinePrefix({
         segment,
-        font: paragraphFont,
+        font: indentFont,
       });
       const leadingInterwordSpace =
         segment.leadingInterwordSpace === true

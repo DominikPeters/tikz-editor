@@ -131,6 +131,10 @@ export function resolveBeamerTheme(
     if (hyphenation) font.hyphenation = hyphenation;
   }
   applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
+  if (emTextMargins.has(state)) {
+    state.dimensions.textMarginLeftPt = themeFontEmPt(preambleFont(state));
+    state.dimensions.textMarginRightPt = themeFontEmPt(preambleFont(state));
+  }
   const mathFontPackages = scanBeamerMathFontPackages(preamble).packages;
   if (mathFontPackages) for (const font of Object.values(state.fonts)) font.mathFontPackages = mathFontPackages;
   const lineSpread = Number(state.options["line-spread"] ?? 1);
@@ -948,6 +952,10 @@ function createDefaultTheme(classFontSize = "11", poster: BeamerPosterSettings |
       "lower separation line foot": { parent: "separation line" },
       "alerted text": { fg: "#ff0000" },
       "example text": { fg: "#008000", fgRgb: [0, 0.5, 0] },
+      // beamercolorthemedefault.sty: quote inherits quotation; both and verse are empty.
+      quotation: {},
+      quote: { parent: "quotation" },
+      verse: {},
       "block body": {},
       "block body alerted": {},
       "block body example": {},
@@ -2047,9 +2055,11 @@ const outerThemeAppliers = new Map<string, ComponentApplier>([
     state.colors["date in head/foot"] = { parent: "palette primary" };
     state.colors["section in head/foot"] = { parent: "palette tertiary" };
     state.colors["subsection in head/foot"] = { parent: "palette primary" };
-    // beamerouterthemeinfolines.sty: text margin left/right=1em.
+    // beamerouterthemeinfolines.sty: text margin left/right=1em, the quad of
+    // the normal font, which fontenc and font packages, read later, can change.
     state.dimensions.textMarginLeftPt = preambleFont(state).sizePt;
     state.dimensions.textMarginRightPt = preambleFont(state).sizePt;
+    emTextMargins.add(state);
   }],
   ["metropolis", applyModernOuter("metropolis")],
   ["moloch", applyModernOuter("moloch")],
@@ -2402,6 +2412,16 @@ function optionLengthPt(
  */
 function preambleFont(state: MutableTheme): BeamerThemeFont {
   return { ...state.fonts["normal-text"], ...beamerNamedFontSize(String(state.options["class-font-size"] ?? "11"), "normalsize") };
+}
+
+/** Themes whose text margins are 1em of the normal font (infolines). */
+const emTextMargins = new WeakSet<MutableTheme>();
+
+/** An em: the quad of the font (0.99361 of the size in ecss1095). */
+function themeFontEmPt(font: BeamerThemeFont): number {
+  const profile = createBeamerTexTextFontProfile(font);
+  const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
+  return Math.round(Number(resolved.atPt) * resolved.data.fontdimen.quad * 65_536) / 65_536;
 }
 
 function themeFontXHeightPt(font: BeamerThemeFont): number {

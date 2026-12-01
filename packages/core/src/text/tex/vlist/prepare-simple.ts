@@ -64,13 +64,15 @@ function boxSimpleTexVListQuotes(
   items: readonly TexVListItem[],
   font: ResolvedTexFont,
   profile: TexListLayoutProfile,
-  listDepth: number
+  listDepth: number,
+  outerLeftMargin = 0
 ): TexVListItem[] {
   return items.map((item): TexVListItem => {
     if (item.kind !== "vbox") return item;
     const role = item.role;
     const depth = role?.kind === "quote" || role?.kind === "list" ? listDepth + 1 : listDepth;
-    const children = boxSimpleTexVListQuotes(item.items, font, profile, depth);
+    const children = boxSimpleTexVListQuotes(item.items, font, profile, depth,
+      role?.kind === "quote" ? 0 : outerLeftMargin + Number(item.layout?.leftMarginWidth ?? 0));
     if (role?.kind !== "quote") return { ...item, items: children };
     const level = Math.min(depth, profile.topsepPtByDepth.length) - 1;
     const fontSizePt = children.find(child => child.kind === "paragraph")?.paragraph.fontSizePt;
@@ -89,8 +91,9 @@ function boxSimpleTexVListQuotes(
     const topsep = () => glue(size?.topsepPt ?? profile.topsepPtByDepth[level] ?? 0,
       size?.topsepStretchPt ?? profile.topsepStretchPtByDepth?.[level] ?? 0, size?.topsepShrinkPt ?? profile.topsepShrinkPtByDepth?.[level] ?? 0);
     // quotation: \parsep 0pt plus 1pt; verse: .75em plus .25em minus .25em
-    // (in the base font's em; a `\\` cancels it); quote: the depth's \parsep.
-    const em = Number(font.atPt) * font.data.fontdimen.quad;
+    // (in verse's font; a `\\` cancels it); quote: the depth's \parsep.
+    const em = role.variant === "verse" && profile.verseEmPt
+      ? profile.verseEmPt(Number(fontSizePt ?? font.atPt)) : Number(font.atPt) * font.data.fontdimen.quad;
     const parsep = role.variant === "quotation" ? [0, 1, 0] as const
       : role.variant === "verse" ? [.75 * em, .25 * em, .25 * em] as const
         : [size?.parsepPt ?? profile.parsepPtByDepth[level] ?? 0, size?.parsepStretchPt ?? profile.parsepStretchPtByDepth?.[level] ?? 0,
@@ -105,13 +108,23 @@ function boxSimpleTexVListQuotes(
     });
     const margin = texLength((profile.leftMarginEmByDepth[Math.min(depth, profile.leftMarginEmByDepth.length) - 1] ?? 2) *
       (profile.dimensionFontSizePt ?? Number(font.atPt)));
+    // The box is \textwidth wide (\beamercolorbox), its list \leftmargin in
+    // from both sides whatever lists it is in. After text it is set in that
+    // paragraph's line, which a list indents; in vertical mode it is not.
+    const left = role.verticalStart ? margin - outerLeftMargin : margin;
+    const right = role.verticalStart ? margin : margin - outerLeftMargin;
+    const background = profile.quoteBackgrounds?.[role.variant ?? "quote"];
     return {
       ...item,
       material: { command: "quote" },
       alignment: "bottom",
+      // \beamercolorbox fills the whole box, \textwidth wide.
+      ...(background ? { background: { color: background, x: texLength(left - margin) } } : {}),
       // \list sets \rightskip to \@rightskip, 0pt in Beamer: the quote is justified.
-      layout: { leftMarginWidth: margin, rightMarginWidth: margin,
-        paragraphPolicy: { resetInheritedAlignment: true, resetAlignment: "justified", resetSpaceGlueProfile: false } },
+      // verse: \advance\leftmargin 1.5em; its lines outdent 1.5em (also after a \\).
+      layout: { leftMarginWidth: texLength(left), rightMarginWidth: texLength(right),
+        ...(role.variant === "verse" ? { paragraphLeftIndentWidth: texLength(1.5 * em) } : {}),
+        paragraphPolicy: { resetInheritedAlignment: true, resetAlignment: "justified", resetSpaceGlueProfile: false, allowForcedBreakIndent: true } },
       items: [topsep(), ...body, topsep()],
     };
   });
