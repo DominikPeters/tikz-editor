@@ -138,6 +138,19 @@ Body.
       ["msam10", "I", 9.42504, 64.14534], ["ecss0900", "T", 21.90007, 65.39534],
       ["ecss0900", "o", 21.90007, 76.39534], ["ecss1095", "B", 28.45275, 110.46524],
     ]);
+    // Text around the list keeps the box's sep (8.5359pt); the list and the
+    // list nested in it count from the box's edges, out to its right edge.
+    const mixed = await lineStarts(deck(String.raw`\begin{frame}[t]{Title}
+{Sub text before \begin{itemize}\item One that is a long item which wraps over more than a single line of text here and goes on and on so that we can see where it wraps \begin{itemize}\item Inner item that also wraps over the end of the line so we can see its right edge too\end{itemize}\item Two\end{itemize} After the list a long tail of text that wraps over the end of the line as well, to see the sep}
+Body.
+\end{frame}`));
+    expect(mixed.diagnostics).toEqual([]);
+    expectLines(mixed.starts, [
+      ["ecss0900", "S", 8.53591, 35.39534], ["msam10", "I", 9.42504, 50.14534], ["ecss0900", "O", 21.90007, 51.39534],
+      ["ecss0900", "o", 21.90007, 63.39534], ["msam10", "I", 30.54731, 77.89534], ["ecss1000", "I", 43.80012, 79.39534],
+      ["ecss1000", "e", 43.80012, 91.39534], ["msam10", "I", 9.42504, 105.14534], ["ecss0900", "T", 21.90007, 106.39534],
+      ["ecss0900", "A", 8.53591, 121.39534], ["ecss1095", "B", 28.45275, 140.46524],
+    ]);
   });
 
   it("supports \\vfill and \\vfil after declarations carried into a paragraph", async () => {

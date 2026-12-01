@@ -773,8 +773,10 @@ async function renderBeamerFrameStep(params: {
         projection.mapped, createGeneratedMappedText("}" + (struts?.end ?? "\\strut"), "Beamer heading strut", value.span)]);
       const font = theme.fonts[role];
       const measured = layoutParagraph({ mapped, sourceSpan: value.contentSpan, paragraphId: `${frame.id}:${role}:measure`, role,
-        bounds: { x: 0, y: 0, width: isBeamerHeadingList(projection.mapped.text) ? page.frameArea.width : width, height: 0 }, font, alignment: "left", macroBindings,
-        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt, listProfile: beamerListLayoutProfile(theme, references.crampedLists, font.sizePt),
+        bounds: { x: 0, y: 0, width, height: 0 }, font, alignment: "left", macroBindings,
+        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt,
+        // The heading box spans the frame area, its sep on both sides of `width`.
+        listProfile: beamerHeadingListProfile(theme, references.crampedLists, font.sizePt, -(page.frameArea.width - width) / 2, -(page.frameArea.width - width) / 2),
         references: { ...references, renderDiagnostics: [] }, ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width });
       return measured ? { firstHeight: paragraphStartingMaterialHeight(measured), extent: paragraphMaterialExtent(measured),
         endingDepth: paragraphEndingMaterialDepth(measured), baselineSkip: paragraphStartingBaselineSkip(measured, font.lineHeightPt),
@@ -1474,15 +1476,15 @@ function renderChrome(params: {
       ? concatMappedText([projection.mapped, createGeneratedMappedText(params.continuationSuffix, "Beamer continuation title", primitive.sourceSpan)])
       : templateMapped;
     // The template's `\strut` starts a line, which the list's `\par` ships
-    // empty above the list's top skips; the list sits in the box's full width.
-    const headingList = isFrameHeading && params.frameArea !== undefined && isBeamerHeadingList(mapped.text);
+    // empty above the list's top skips.
+    const headingList = isFrameHeading && isBeamerHeadingList(mapped.text);
     if (isFrameHeading && (headingList || params.references.inlineFlow?.some(box => primitive.sourceSpan.from <= box.span.from && box.span.to <= primitive.sourceSpan.to))) {
       mapped = concatMappedText([createGeneratedMappedText("\\strut {", "Beamer structural heading strut", primitive.sourceSpan), mapped,
         createGeneratedMappedText("}\\strut", "Beamer structural heading strut", primitive.sourceSpan)]);
     }
-    const bounds = headingList && params.frameArea
-      ? { ...primitive.bounds, x: params.frameArea.x, width: params.frameArea.width }
-      : primitive.bounds;
+    const bounds = primitive.bounds;
+    const boxLeft = params.frameArea?.x ?? bounds.x;
+    const boxRight = params.frameArea ? params.frameArea.x + params.frameArea.width : bounds.x + bounds.width;
     const font = primitive.font ?? theme.fonts[primitive.fontRole];
     const field = params.metadata && !isFrameHeading ? metadataFieldFor(params.metadata, mapped) : null;
     const textArgument = !field && !isFrameHeading && params.preambleText ? preambleTextArgument(params.preambleText.syntax, params.preambleText.preamble,
@@ -1500,7 +1502,8 @@ function renderChrome(params: {
       colorResolver: beamerAlertColorResolver(theme),
       alignment: primitive.alignment,
       ...(primitive.baselineSkipPt !== undefined ? { initialBaselineSkipPt: primitive.baselineSkipPt } : {}),
-      ...(isFrameHeading ? { listProfile: beamerListLayoutProfile(theme, params.references.crampedLists, font.sizePt) } : {}),
+      ...(isFrameHeading ? { listProfile: beamerHeadingListProfile(theme, params.references.crampedLists, font.sizePt,
+        boxLeft - bounds.x, bounds.x + bounds.width - boxRight) } : {}),
       ...(primitive.justify !== undefined ? { justify: primitive.justify } : {}),
       ...(primitive.interwordSpacePt !== undefined ? { interwordSpacePt: primitive.interwordSpacePt } : {}),
       ...(primitive.disableAutomaticHyphenation !== undefined ? { disableAutomaticHyphenation: primitive.disableAutomaticHyphenation } : {}),
@@ -1546,12 +1549,17 @@ function renderChrome(params: {
 }
 
 /**
- * A frame heading that is only a list. The list's `\raggedright` drops the
- * heading box's `\leftskip` and `\rightskip` (its sep), so its items sit
- * `\leftmargin` from the box's left edge, in the box's width (its `\hsize`,
- * which is `\linewidth` there). Text beside the list keeps the sep, which a
- * paragraph here cannot mix with it.
+ * A list in a frame heading: its `\raggedright` drops the heading box's
+ * `\leftskip` and `\rightskip` (its sep), so its items sit `\leftmargin`
+ * from the box's left edge, out to its right edge (`\linewidth` there is the
+ * box's `\hsize`), while the heading's text keeps the sep. The margins are
+ * the box's edges against the paragraph's (negative, in pt).
  */
+function beamerHeadingListProfile(theme: ResolvedBeamerTheme, cramped: boolean | undefined, emBasePt: number, left: number, right: number): TexListLayoutProfile {
+  return { ...beamerListLayoutProfile(theme, cramped, emBasePt), outerMarginsPt: { left, right } };
+}
+
+/** A frame heading that is only a list. */
 function isBeamerHeadingList(text: string): boolean {
   return /^[\s{]*(?:\\[A-Za-z]+\s*)*\\begin\s*\{(itemize|enumerate|description)\}[\s\S]*\\end\s*\{\1\}[\s}]*$/u.test(text);
 }

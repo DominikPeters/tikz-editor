@@ -31,7 +31,8 @@ export function texVBoxLayoutForScopeRole(
   role: TexVBoxRole,
   font: ResolvedTexFont,
   dimensionFontSizePt = Number(font.atPt),
-  labelSepEm = 0.5
+  labelSepEm = 0.5,
+  listOuterMarginsPt?: { readonly left: number; readonly right: number }
 ): TexVBoxLayout {
   if (role.kind === "quote") {
     const ownMarginWidth = texArticleQuoteOwnMarginWidth(role.depth, font);
@@ -68,13 +69,14 @@ export function texVBoxLayoutForScopeRole(
   }
 
   const listDimensionSize = role.listKind === "bibliography" ? Number(font.atPt) : dimensionFontSizePt;
-  const leftMarginWidth = texLength(role.totalLeftMarginEm * listDimensionSize);
+  const outerLeft = listOuterMarginsPt?.left ?? 0;
+  const leftMarginWidth = texLength(role.totalLeftMarginEm * listDimensionSize + outerLeft);
   return {
     leftMarginWidth,
-    rightMarginWidth: texLength(0),
+    rightMarginWidth: texLength(listOuterMarginsPt?.right ?? 0),
     list: {
       ownLeftMarginWidth: texLength(role.ownLeftMarginEm * listDimensionSize),
-      labelRightEdge: texLength(role.totalLeftMarginEm * listDimensionSize - labelSepEm * listDimensionSize),
+      labelRightEdge: texLength(role.totalLeftMarginEm * listDimensionSize + outerLeft - labelSepEm * listDimensionSize),
       descriptionLabelSepWidth: texLength(role.listKind === "bibliography" ? 0 : labelSepEm * listDimensionSize),
     },
     paragraphPolicy: {
