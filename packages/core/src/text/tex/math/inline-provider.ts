@@ -66,6 +66,7 @@ import {
 import { TexWeightedLruCache } from "../cache.js";
 import { texGlyphOutlineGeneration } from "../fonts/glyph-outlines.js";
 import { withTexMathFontPackages, type TexMathFontPackages } from "./package-fonts.js";
+import type { TexTextFontProfile } from "../fonts/text-profile.js";
 
 type MathBoxLayout = {
   readonly list: TexMathList;
@@ -96,12 +97,32 @@ export interface TexDerivedInlineMathBoxProviderOptions {
   readonly deferInlineSvg?: boolean;
   /** What the document's symbol-font packages change in math alphabets (bbold's \mathbb). */
   readonly mathFontPackages?: TexMathFontPackages;
+  /**
+   * The text font around the formulas (its default state the current
+   * family, series and shape), which \text and \textrm, \textbf etc. set
+   * their text in, as TeX's current text font: a document's package or EC
+   * faces rather than the math profile's Latin Modern.
+   */
+  readonly textFontProfile?: TexTextFontProfile;
+}
+
+const textProfiled = new WeakMap<TexMathFontProfile, WeakMap<TexTextFontProfile, TexMathFontProfile>>();
+
+/** A math font profile whose text (\text, and the text font math spacing reads) is in `textFontProfile`. The id is kept: it names the math fonts. */
+function withTexMathTextFontProfile(profile: TexMathFontProfile, textFontProfile: TexTextFontProfile | undefined): TexMathFontProfile {
+  if (!textFontProfile || profile.textFontProfile === textFontProfile) return profile;
+  let byText = textProfiled.get(profile);
+  if (!byText) textProfiled.set(profile, byText = new WeakMap());
+  let derived = byText.get(textFontProfile);
+  if (!derived) byText.set(textFontProfile, derived = Object.freeze({ ...profile, textFontProfile }));
+  return derived;
 }
 
 export function createTexDerivedInlineMathBoxProvider(
   options: TexDerivedInlineMathBoxProviderOptions = {}
 ): TexMathBoxProvider {
-  const configuredFontProfile = options.fontProfile ? withTexMathFontPackages(options.fontProfile, options.mathFontPackages) : undefined;
+  const textFontProfile = options.textFontProfile;
+  const configuredFontProfile = options.fontProfile ? withTexMathTextFontProfile(withTexMathFontPackages(options.fontProfile, options.mathFontPackages), textFontProfile) : undefined;
   const packages = options.mathFontPackages;
   const baseAtPt = texLength(options.baseAtPt ?? 10);
   const renderInlineSvg = !options.deferInlineSvg;
@@ -112,13 +133,13 @@ export function createTexDerivedInlineMathBoxProvider(
   return {
     ...(configuredFontProfile ? { fontProfile: configuredFontProfile } : {}),
     getInlineMathBox: (params) => {
-      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg, params.mathVersion, packages);
+      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg, params.mathVersion, packages, textFontProfile);
     },
     getDisplayMathBox: (params) => {
-      return getMathBox(params, "display", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, true, undefined, packages);
+      return getMathBox(params, "display", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, true, undefined, packages, textFontProfile);
     },
     getDisplayMathAlignment: (params) => {
-      return withCaretBudget(budget => getDisplayMathAlignment(params, configuredFontProfile, params.atPt ?? baseAtPt, budget, packages));
+      return withCaretBudget(budget => getDisplayMathAlignment(params, configuredFontProfile, params.atPt ?? baseAtPt, budget, packages, textFontProfile));
     },
   };
 }
@@ -142,7 +163,8 @@ function getMathBox(
   baseAtPt: TexLength,
   renderSvg = true,
   mathVersion?: "bold",
-  packages?: TexMathFontPackages
+  packages?: TexMathFontPackages,
+  textFontProfile?: TexTextFontProfile
 ): TexMathBox | null {
   const requestedLabel = params.displayLabel ? {
     ...params.displayLabel,
@@ -166,7 +188,7 @@ function getMathBox(
   if (cached !== undefined) {
     return cached;
   }
-  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt, mathVersion, packages);
+  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt, mathVersion, packages, textFontProfile);
   if (!layout) {
     cache.boxes.set(key, null, key.length * 2 + 64);
     return null;
@@ -241,14 +263,15 @@ function getMathBoxLayout(
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
   mathVersion?: "bold",
-  packages?: TexMathFontPackages
+  packages?: TexMathFontPackages,
+  textFontProfile?: TexTextFontProfile
 ): MathBoxLayout | null {
   // The node engine creates a provider for each paragraph build. Copying/freezing a reusable
   // relative graph cost more than parsing/layout for repeated formulas in the
   // benchmark catalog. Exact final boxes still reuse their complete metadata.
   const parsed = parseMathBoxContent(params, style);
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) return null;
-  const versionProfile = configuredFontProfile ?? withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages);
+  const versionProfile = configuredFontProfile ?? withTexMathTextFontProfile(withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages), textFontProfile);
   const fontProfile = displayFontProfile(mathVersion === "bold" ? boldMathVersion(versionProfile, baseAtPt) : versionProfile, params.baselineSkip);
   const laidOut = layoutTexMathList(parsed.list, { style, fontProfile, baseAtPt });
   if (!laidOut.supported) return null;
@@ -1428,7 +1451,8 @@ function getDisplayMathAlignment(
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
   budget: { remaining: number },
-  packages?: TexMathFontPackages
+  packages?: TexMathFontPackages,
+  textFontProfile?: TexTextFontProfile
 ): TexMathDisplayAlignment | null {
   if (!texMathDisplayAlignmentDelimiter(params.delimiter)) {
     return null;
@@ -1443,7 +1467,7 @@ function getDisplayMathAlignment(
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
     return null;
   }
-  const fontProfile = displayFontProfile(configuredFontProfile ?? withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages), params.baselineSkip);
+  const fontProfile = displayFontProfile(configuredFontProfile ?? withTexMathTextFontProfile(withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages), textFontProfile), params.baselineSkip);
   const laidOut = layoutTexMathList(parsed.list, {
     style: "display",
     fontProfile,
