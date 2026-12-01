@@ -318,6 +318,8 @@ const PREAMBLE = [
 const IN_FRAME =
   "ecss1095:65@28.453,19.29 ecss1095:46@35.666,19.29 ecss1095:66@42.315,19.29 ecss1095:63@49.549,19.29 ecss1095:67@58.313,19.29 ecss1095:58@65.265,19.29 ecss1095:68@71.913,19.29 ecss1095:46@79.751,19.29 ecss1095:69@86.4,19.29 ecss1095:44@92.903,19.29 ecss1095:70@99.552,19.29 ecss1095:97@109.379,19.29 ecss1095:46@114.592,19.29 ecss1095:98@122.45,19.29 ecss1095:63@128.041,19.29 ecss1095:99@138.014,19.29 ecss1095:58@142.85,19.29 ecss1095:100@150.708,19.29 ecss1095:59@156.299,19.29 ecss1095:101@162.948,19.29 ecss1095:44@167.783,19.29 ecss1095:102@174.432,19.29 ecss1095:97@181.383,19.29 ecss1095:46@186.596,19.29 ecss1095:98@193.245,19.29 ecss1095:97@28.453,32.89 ecss1095:46@33.666,32.89 ecss1095:98@41.524,32.89 ecss1095:99@50.742,32.89 ecss1095:46@55.577,32.89 ecss1095:100@62.226,32.89 ecss1095:101@71.444,32.89 ecss1095:46@76.279,32.89 ecss1095:102@84.137,32.89";
 
+const JUSTIFIED =
+  "ecsi1095:73@66.673,17.682 ecsi1095:110@69.655,17.682 ecsi1095:99@75.246,17.682 ecsi1095:111@80.082,17.682 ecsi1095:109@85.522,17.682 ecsi1095:112@94.135,17.682 ecsi1095:114@99.424,17.682 ecsi1095:101@103.126,17.682 ecsi1095:104@107.962,17.682 ecsi1095:101@113.553,17.682 ecsi1095:110@118.388,17.682 ecsi1095:115@123.979,17.682 ecsi1095:105@128.15,17.682 ecsi1095:98@130.719,17.682 ecsi1095:105@136.31,17.682 ecsi1095:108@138.879,17.682 ecsi1095:105@141.448,17.682 ecsi1095:116@144.016,17.682 ecsi1095:121@147.643,17.682 ecsi1095:46@151.723,17.682 ecsi1095:67@170.99,17.682 ecsi1095:104@177.941,17.682 ecsi1095:97@183.532,17.682 ecsi1095:114@188.443,17.682 ecsi1095:97@192.145,17.682 ecsi1095:99@197.358,17.682 ecsi1095:116@202.194,17.682 ecsi1095:101@206.123,17.682 ecsi1095:114@210.958,17.682 ecsi1095:105@214.661,17.682 ecsi1095:115@217.229,17.682 ecsi1095:116@221.4,17.682 ecsi1095:105@225.329,17.682 ecsi1095:99@227.898,17.682 ecsi1095:97@232.733,17.682 ecsi1095:108@237.947,17.682 ecsi1095:108@240.515,17.682 ecsi1095:121@243.084,17.682 ecsi1095:63@248.071,17.682 ecsi1095:73@269.441,17.682 ecsi1095:110@272.423,17.682 ecsi1095:116@278.014,17.682 ecsi1095:101@281.943,17.682 ecsi1095:114@286.779,17.682 ecsi1095:100@290.481,17.682 ecsi1095:105@296.072,17.682 ecsi1095:115@298.641,17.682 ecsi1095:99@302.812,17.682 ecsi1095:105@307.647,17.682 ecsi1095:45@310.216,17.682 ecsi1095:112@50.353,31.282 ecsi1095:108@55.944,31.282 ecsi1095:105@58.513,31.282 ecsi1095:110@61.081,31.282 ecsi1095:97@66.672,31.282 ecsi1095:114@71.584,31.282 ecsi1095:121@75.286,31.282 ecsi1095:33@80.272,31.282 ecsi1095:82@88.876,31.282 ecsi1095:101@95.895,31.282 ecsi1095:115@100.73,31.282 ecsi1095:112@104.901,31.282 ecsi1095:111@110.794,31.282 ecsi1095:110@116.234,31.282 ecsi1095:115@121.825,31.282 ecsi1095:105@125.996,31.282 ecsi1095:98@128.565,31.282 ecsi1095:105@134.156,31.282 ecsi1095:108@136.725,31.282 ecsi1095:105@139.294,31.282 ecsi1095:116@141.862,31.282 ecsi1095:105@145.791,31.282 ecsi1095:101@148.36,31.282 ecsi1095:115@153.196,31.282 ecsi1095:58@157.366,31.282 ecsi1095:117@165.54,31.282 ecsi1095:110@171.131,31.282 ecsi1095:113@176.722,31.282 ecsi1095:117@182.313,31.282 ecsi1095:101@187.904,31.282 ecsi1095:115@192.739,31.282 ecsi1095:116@196.91,31.282 ecsi1095:105@200.839,31.282 ecsi1095:111@203.408,31.282 ecsi1095:110@208.848,31.282 ecsi1095:97@214.439,31.282 ecsi1095:98@219.652,31.282 ecsi1095:108@225.243,31.282 ecsi1095:121@227.812,31.282 ecsi1095:59@232.798,31.282 ecsi1095:105@240.97,31.282 ecsi1095:110@243.539,31.282 ecsi1095:116@249.13,31.282 ecsi1095:101@253.059,31.282 ecsi1095:114@257.894,31.282 ecsi1095:110@261.596,31.282 ecsi1095:97@267.188,31.282 ecsi1095:116@272.401,31.282 ecsi1095:105@276.33,31.282 ecsi1095:111@278.898,31.282 ecsi1095:110@284.338,31.282 ecsi1095:97@289.93,31.282 ecsi1095:108@295.143,31.282 ecsi1095:105@297.712,31.282 ecsi1095:122@300.28,31.282 ecsi1095:97@305.003,31.282 ecsi1095:45@310.216,31.282 ecsi1095:116@50.353,44.882 ecsi1095:105@54.282,44.882 ecsi1095:111@56.85,44.882 ecsi1095:110@62.29,44.882 ecsi1095:44@67.882,44.882 ecsi1095:111@74.53,44.882 ecsi1095:118@79.97,44.882 ecsi1095:101@84.957,44.882 ecsi1095:114@89.793,44.882 ecsi1095:119@93.495,44.882 ecsi1095:104@100.899,44.882 ecsi1095:101@106.49,44.882 ecsi1095:108@111.326,44.882 ecsi1095:109@113.894,44.882 ecsi1095:105@122.508,44.882 ecsi1095:110@125.077,44.882 ecsi1095:103@130.668,44.882 ecsi1095:108@136.108,44.882 ecsi1095:121@138.676,44.882 ecsi1095:46@142.756,44.882";
 describe("\\frenchspacing and \\nonfrenchspacing", () => {
   beforeAll(async () => {
     await loadAllEncodedTexFonts();
@@ -353,6 +355,36 @@ Tail. end
     expect(render.diagnostics).toEqual([]);
     const glyphs = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs).sort(byLine);
     const tex = parse(expected ?? "").sort(byLine);
+    expect(glyphs.map(glyph => `${glyph.fontName}:${glyph.code}`)).toEqual(tex.map(glyph => `${glyph.font}:${glyph.code}`));
+    glyphs.forEach((glyph, index) => {
+      expect(Math.abs(glyph.x - (tex[index]?.x ?? 0))).toBeLessThan(2e-3);
+      expect(Math.abs(glyph.y - (tex[index]?.y ?? 0))).toBeLessThan(2e-3);
+    });
+  });
+
+  // Beamer loads amsmath, whose amsgen.sty redefines \frenchspacing with
+  // babel's codes (1006 to 1001, \show\frenchspacing), not the kernel's
+  // 1000: in justified text (quotation) a space after punctuation then
+  // stretches a little more. pdfLaTeX, the same from the preamble or the frame.
+  it.each([
+    { preamble: String.raw`\frenchspacing`, frame: "" },
+    { preamble: "", frame: String.raw`\frenchspacing` },
+  ])("stretches justified text as amsgen.sty's \\frenchspacing does ($preamble$frame)", async ({ preamble, frame }) => {
+    const source = String.raw`\documentclass{beamer}
+\usepackage[T1]{fontenc}
+${preamble}
+\begin{document}
+\begin{frame}[t]
+${frame}
+\begin{quotation}
+Incomprehensibility. Characteristically? Interdisciplinary! Responsibilities: unquestionably; internationalization, overwhelmingly.
+\end{quotation}
+\end{frame}
+\end{document}`;
+    const render = await prepareBeamerDocument(source).renderFrame({ frameIndex: 0 });
+    expect(render.diagnostics).toEqual([]);
+    const glyphs = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines.flatMap(line => line.glyphs).sort(byLine);
+    const tex = parse(JUSTIFIED).sort(byLine);
     expect(glyphs.map(glyph => `${glyph.fontName}:${glyph.code}`)).toEqual(tex.map(glyph => `${glyph.font}:${glyph.code}`));
     glyphs.forEach((glyph, index) => {
       expect(Math.abs(glyph.x - (tex[index]?.x ?? 0))).toBeLessThan(2e-3);
@@ -443,6 +475,43 @@ P
       for (const diagnostic of render.diagnostics) reported.add(/\|(\w)\|/u.exec(source.slice(diagnostic.span.from, diagnostic.span.to))?.[1] ?? "");
     }
     expect([...reported].sort()).toEqual(["a", "c", "e", "f", "h", "i", "l", "m", "o", "p"]);
+  });
+
+  // pdfLaTeX (latex, the log's errors between \message markers): a macro
+  // reads as many arguments as its definition takes, \newcommand's, \def's
+  // or xparse's ("\verb ended by end of line" in the second); a group after
+  // them is a group.
+  it("takes a user macro's arguments from its definition", async () => {
+    const source = String.raw`\documentclass{beamer}
+\newcommand{\two}[2]{#1 #2}
+\def\dtwo#1#2{#1 #2}
+\NewDocumentCommand{\xtwo}{o m m}{#2 #3}
+\newcommand{\opt}[2][d]{#1 #2}
+\newcommand{\one}[1]{#1}
+\begin{document}
+\begin{frame}[fragile]
+A \two{a}{\verb|a|} x
+
+B \dtwo{b}{\verb|b|} x
+
+C \xtwo[o]{c}{\verb|c|} x
+
+D \opt{d}{\verb|d|} x
+
+E \one{e}{\verb|e|} x
+
+F \xtwo{f}{\verb|f|} x
+
+\newcommand{\local}[3]{#1#2#3}
+G \local{g}{g}{\verb|g|} x
+
+H \renewcommand{\two}[1]{#1}\two{h}{\verb|h|} x
+\end{frame}
+\end{document}`;
+    const render = await prepareBeamerDocument(source).renderFrame({ frameIndex: 0 });
+    expect(render.diagnostics.every(diagnostic => diagnostic.code === "beamer-verb-in-argument")).toBe(true);
+    expect(render.diagnostics.map(diagnostic => /\|(\w)\|/u.exec(source.slice(diagnostic.span.from, diagnostic.span.to))?.[1]).sort())
+      .toEqual(["a", "b", "c", "f", "g"]);
   });
 
   it("follows beamerbaseframe.sty's fragile and containsverbatim keys", () => {

@@ -177,7 +177,8 @@ export interface SimpleTexFontState {
   /** A TS1 symbol's font: the family's TS1 face, where the profile has one (SimpleTexTextNode.textCompanion). */
   readonly textCompanion?: TexCompanionSymbol;
   /**
-   * LaTeX's \frenchspacing (true: sentence punctuation's \sfcode is 1000)
+   * \frenchspacing (true: sentence punctuation's \sfcode is 1000, or with
+   * amsmath amsgen.sty's 1006 to 1001; layout-inline-items.ts)
    * or \nonfrenchspacing (false), where the text selects one; otherwise the
    * profile's.
    */

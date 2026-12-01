@@ -2819,12 +2819,14 @@ function texTokenTextForFont(
 const ENCODED_TYPEWRITER_FACE = /^(?:ec|la)(?:tt|st|it|tc)\d{4}$/u;
 
 /**
- * The \sfcode table text is set with: LaTeX's \frenchspacing or
- * \nonfrenchspacing where the text selects one, else babel's
- * \frenchspacing where the profile's language selects it.
+ * The \sfcode table text is set with: \frenchspacing or \nonfrenchspacing
+ * where the text selects one, else babel's \frenchspacing where the
+ * profile's language selects it. \frenchspacing is the kernel's (codes
+ * 1000) or, with amsmath loaded (Beamer loads it), amsgen.sty's, which
+ * gives babel's codes (1006 to 1001, so a space after them stretches more).
  */
 function texFrenchSpacing(fontState: SimpleTexFontState, profile: TexTextFontProfile): "latex" | "babel" | false {
-  if (fontState.frenchSpacing !== undefined) return fontState.frenchSpacing ? "latex" : false;
+  if (fontState.frenchSpacing !== undefined) return fontState.frenchSpacing ? profile.amsFrenchSpacing === true ? "babel" : "latex" : false;
   return profile.babelFrenchSpacing === true ? "babel" : false;
 }
 

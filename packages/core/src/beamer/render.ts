@@ -4804,7 +4804,7 @@ function layoutParagraph(params: {
       : params.alignment === "right"
         ? "ragged-left"
         : "ragged-right";
-  params = { ...params, mapped: projectBeamerPreformatted(params.mapped, params.references.source, params.references.renderDiagnostics, params.references.theme, params.font) };
+  params = { ...params, mapped: projectBeamerPreformatted(params.mapped, params.references.source, params.references.renderDiagnostics, params.references.theme, params.font, params.references.macroBindingsAt) };
   const visibleMacros = params.references.macroBindingsAt?.(params.sourceSpan.from) ?? params.macroBindings;
   let mapped = visibleMacros ? expandBeamerLocalMacros(params.mapped, visibleMacros).mapped : params.mapped;
   if (params.role === "body" && params.alignment !== "left") {

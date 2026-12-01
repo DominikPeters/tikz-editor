@@ -7,6 +7,7 @@ import { createBeamerSyntaxContext } from "./syntax.js";
 import { matchTexSyntaxEnvironments, type TexSyntaxControlSequence, type TexSyntaxIndex } from "../text/tex/syntax-index.js";
 import { createCommandTable, type CommandTable } from "../editing/commands/table.js";
 import type { Span } from "../ast/types.js";
+import type { MacroBinding } from "../macros/types.js";
 import { scanTexPreamble } from "../text/tex/fonts/preamble-fonts.js";
 
 /** Comma-separated package keys, with brace-owned styles kept intact. */
@@ -80,23 +81,54 @@ function fragileFrameAt(source: string, frames: readonly { readonly span: { read
  */
 const NO_BRACED_ARGUMENT = new Set(["hbox", "vbox", "vtop", "item", "par", "newline", "linebreak", "pagebreak", "newpage", "indent", "noindent", "relax", "and", "selectfont", "begingroup", "endgroup"]);
 let commandTable: CommandTable | undefined;
+const DOCUMENT_COMMANDS = new Set(["NewDocumentCommand", "RenewDocumentCommand", "ProvideDocumentCommand", "DeclareDocumentCommand"]);
+
+/**
+ * The braced mandatory arguments (`m`, `+m`) of the xparse commands the
+ * document defines, by name and where: an argument specification's
+ * defaults and processors (`O{…}`, `>{…}`) are not arguments, and its `o`,
+ * `d`, `r`, `v` ones are not braced. A use takes the last definition before it.
+ */
+function documentCommandArities(syntax: TexSyntaxIndex): (name: string, at: number) => number | undefined {
+  const arities: { readonly name: string; readonly from: number; readonly count: number }[] = [];
+  const text = syntax.source;
+  for (const control of syntax.controls) {
+    if (!DOCUMENT_COMMANDS.has(control.name)) continue;
+    const braced = syntax.argumentAfter(control.span.to, "required", text.length);
+    const bare = braced ? null : /^\s*(\\[A-Za-z@]+)/u.exec(text.slice(control.span.to, control.span.to + 80));
+    const name = braced ? text.slice(braced.contentSpan.from, braced.contentSpan.to).trim() : bare?.[1];
+    const spec = syntax.argumentAfter(braced ? braced.span.to : control.span.to + (bare?.[0].length ?? 0), "required", text.length);
+    if (!name?.startsWith("\\") || !spec) continue;
+    let depth = 0, count = 0;
+    for (const char of text.slice(spec.contentSpan.from, spec.contentSpan.to)) {
+      if (char === "{") depth++;
+      else if (char === "}") depth--;
+      else if (char === "m" && depth === 0) count++;
+    }
+    arities.push({ name: name.slice(1), from: control.span.from, count });
+  }
+  return (name, at) => arities.filter(arity => arity.name === name && arity.from < at).at(-1)?.count;
+}
 
 /**
  * Whether a place is in a command's argument (or an environment's): the
  * argument has been read as tokens, so \verb there fails ("\verb illegal in
  * argument"). A braced group is an argument when the command before it
  * (past its other arguments, spaces and comments) has a mandatory argument
- * in its place; a command the table does not know is taken to have one. A
+ * in its place (a user macro's or xparse command's from its definition); a
+ * command neither the table nor the document defines is taken to have one. A
  * bracketed or overlay argument after a command always is one.
  */
-function commandArgumentTest(syntax: TexSyntaxIndex): (at: number) => boolean {
+function commandArgumentTest(syntax: TexSyntaxIndex, macros?: ReadonlyMap<string, MacroBinding>): (at: number) => boolean {
   const text = syntax.source;
   const ends = <T extends { readonly span: Span }>(items: readonly T[]) => new Map(items.map(item => [item.span.to, item] as const));
   const groupEnds = ends(syntax.groups), optionalEnds = ends(syntax.optionalArguments), overlayEnds = ends(syntax.overlayArguments);
   const controlEnds = ends(syntax.controls);
   const beginEnds = ends(syntax.environmentBoundaries.filter(boundary => boundary.kind === "begin"));
   const commentEnds = new Map(syntax.comments.map(comment => [comment.to, comment] as const));
-  const table = commandTable ??= createCommandTable();
+  const documentCommands = documentCommandArities(syntax);
+  // User macros (\newcommand, \def, …) take the arguments they define.
+  const table = macros?.size ? createCommandTable({ macros }) : commandTable ??= createCommandTable();
   const owner = (argument: Span): { readonly braced: number; readonly command?: TexSyntaxControlSequence; readonly environment?: string } | null => {
     let braced = text[argument.from] === "{" ? 1 : 0;
     let position = argument.from;
@@ -137,6 +169,8 @@ function commandArgumentTest(syntax: TexSyntaxIndex): (at: number) => boolean {
     if (!command) return false;
     if (text[argument.from] !== "{") return true;
     if (NO_BRACED_ARGUMENT.has(command.name)) return false;
+    const defined = documentCommands(command.name, command.span.from);
+    if (defined !== undefined) return found.braced <= defined;
     const schema = table.command(command.name, "text");
     if (!schema) return command.kind === "word" && found.braced <= 1;
     return found.braced <= schema.args.filter(arg => arg.kind === "mandatory").length;
@@ -176,7 +210,7 @@ function readVerb(text: string, from: number): { readonly star: boolean; readonl
  * semiverbatim retain TeX control sequences and groups; verbatim, `\verb`
  * and listings treat them as literal code.
  */
-export function projectBeamerPreformatted(mapped: MappedText, source: string, diagnostics: Diagnostic[], theme?: ResolvedBeamerTheme, surroundingFont?: { sizePt: number; lineHeightPt: number }): MappedText {
+export function projectBeamerPreformatted(mapped: MappedText, source: string, diagnostics: Diagnostic[], theme?: ResolvedBeamerTheme, surroundingFont?: { sizePt: number; lineHeightPt: number }, macrosAt?: (offset: number) => ReadonlyMap<string, MacroBinding>): MappedText {
   if (!PREFORMATTED_SOURCE.test(mapped.text)) return mapped;
   const { syntax } = createBeamerSyntaxContext(mapped.text);
   const document = createBeamerSyntaxContext(source).syntax;
@@ -184,7 +218,13 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
   const scopes = [...document.groups, ...documentEnvironments];
   const frames = documentEnvironments.filter(env => env.name === "frame").map(env => ({ span: env.span, beginEnd: env.begin.span.to }));
   let upquote: ReturnType<typeof preambleUpquote> | undefined;
-  let inArgument: ((at: number) => boolean) | undefined;
+  // One test per set of macros in effect (a frame's definitions change it).
+  const argumentTests = new Map<ReadonlyMap<string, MacroBinding> | undefined, (at: number) => boolean>();
+  const argumentTest = (macros: ReadonlyMap<string, MacroBinding> | undefined) => {
+    let test = argumentTests.get(macros);
+    if (!test) argumentTests.set(macros, test = commandArgumentTest(document, macros));
+    return test;
+  };
   // A paragraph can be laid out more than once in a render: report each once.
   const report = (diagnostic: Diagnostic) => {
     if (!diagnostics.some(each => each.code === diagnostic.code && each.span.from === diagnostic.span.from && each.span.to === diagnostic.span.to)) diagnostics.push(diagnostic);
@@ -209,7 +249,7 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
       const fragile = fragileFrameAt(source, frames, owner.from);
       if (!fragile) {
         report({ severity: "error", code: "beamer-verbatim-needs-fragile", message: "\\verb needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX reports an error here.", span: owner });
-      } else if ((inArgument ??= commandArgumentTest(document))(owner.from)) {
+      } else if (argumentTest(macrosAt?.(owner.from))(owner.from)) {
         report({ severity: "error", code: "beamer-verb-in-argument", message: "\\verb cannot be used in a command's argument: LaTeX reads the argument first and reports an error here.", span: owner });
       } else if (!verb.closed) {
         report({ severity: "error", code: "beamer-verb-unterminated", message: "\\verb has no closing delimiter on its line. LaTeX ends it at the line end and reports an error.", span: owner });

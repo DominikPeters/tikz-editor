@@ -28,6 +28,11 @@ export interface TexTextFontProfile {
    * extra space after sentence punctuation (layout-inline-items.ts).
    */
   readonly babelFrenchSpacing?: boolean;
+  /**
+   * amsmath is loaded (Beamer always loads it): amsgen.sty's \frenchspacing
+   * sets babel's codes, 1006 to 1001, not the kernel's 1000.
+   */
+  readonly amsFrenchSpacing?: boolean;
   /** The patterns babel's language selects (paragraph-break.ts); English's when unset. */
   readonly hyphenationLanguage?: TexHyphenationLanguage;
   readonly metricProvider: TexMetricProvider;

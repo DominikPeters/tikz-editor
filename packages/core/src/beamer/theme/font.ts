@@ -239,6 +239,8 @@ export function createBeamerTexTextFontProfile(
     ...luaLatexDefaultTextFontProfile,
     defaultFontState: { ...luaLatexDefaultTextFontProfile.defaultFontState, emphasisStyle: "beamer" },
     ...(role.frenchSpacing ? { babelFrenchSpacing: true } : {}),
+    // Beamer loads amsmath, whose amsgen.sty redefines \frenchspacing.
+    amsFrenchSpacing: true,
     ...(role.hyphenation ? { hyphenationLanguage: role.hyphenation } : {}),
     id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${JSON.stringify(role.textPackages)}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
     label: `LuaLaTeX Beamer ${role.family}`,
