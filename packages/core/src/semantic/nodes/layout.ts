@@ -64,7 +64,15 @@ export function resolveNodeLayout(
   const ambientSize = style.fontContext?.fontSize ?? DEFAULT_TEXT_FONT_SIZE;
   let em = ambientSize;
   let ex = 0.430554 * ambientSize;
-  if (style.nodeFont) {
+  const shapeFont = { fontSize: ambientSize, fontFamily: style.fontContext?.fontFamily ?? "serif",
+    fontWeight: style.fontContext?.fontWeight ?? "normal", fontStyle: style.fontContext?.fontStyle ?? "normal", ...style.nodeFont };
+  // The document's own fonts (EC's quad is a little less than its size).
+  const documentDimensions = textEngine?.fontDimensions?.({ fontStyle: shapeFont.fontStyle, fontWeight: shapeFont.fontWeight,
+    fontFamily: shapeFont.fontFamily, fontSizePt: shapeFont.fontSize, ...(documentFonts ? { documentFonts } : {}) }) ?? null;
+  if (documentDimensions) {
+    em = documentDimensions.quadPt;
+    ex = documentDimensions.xHeightPt;
+  } else if (style.nodeFont) {
     const font = { fontSize: ambientSize, fontFamily: style.fontContext?.fontFamily ?? "serif",
       fontWeight: style.fontContext?.fontWeight ?? "normal", fontStyle: style.fontContext?.fontStyle ?? "normal", ...style.nodeFont };
     const resolved = defaultTexTextFontProfile.resolveTextFont({

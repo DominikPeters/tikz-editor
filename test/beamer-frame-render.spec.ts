@@ -136,15 +136,15 @@ describe("headless Beamer frame renderer", () => {
       expect.objectContaining({
         x: expect.closeTo(6.935, 6),
         // \vskip1em and \vskip0.5em in whole scaled points, as TeX has them.
-        y: expect.closeTo(6.344441, 6),
+        y: expect.closeTo(6.344442, 6),
         width: expect.closeTo(441.374094, 6),
         height: expect.closeTo(138.493338, 6),
       })
     );
-    expect(baseline(title)).toBeCloseTo(45.453041, 6);
-    expect(baseline(subtitle)).toBeCloseTo(62.653041, 6);
+    expect(baseline(title)).toBeCloseTo(45.453042, 6);
+    expect(baseline(subtitle)).toBeCloseTo(62.653042, 6);
     expect(result.layout.embeddedTikz[0]?.bounds.y).toBeCloseTo(
-      147.059999,
+      147.060000,
       6
     );
     expect(result.svg.svg).toContain(
@@ -312,8 +312,8 @@ describe("headless Beamer frame renderer", () => {
     // to `text width` nodes only): its text matches LuaLaTeX's \hbox to
     // 0.0001pt (251.00682pt at 10.95pt). The picture as a whole is 270.4037pt
     // wide in LuaLaTeX; that 7.3pt gap predates this change.
-    expect(tikz.bounds.width).toBeCloseTo(263.111127, 6);
-    expect(tikz.bounds.height).toBeCloseTo(84.222295, 6);
+    expect(tikz.bounds.width).toBeCloseTo(263.111126, 6);
+    expect(tikz.bounds.height).toBeCloseTo(84.222293, 6);
     expect(result.diagnostics).toEqual([]);
   }, 20_000);
 
@@ -573,15 +573,15 @@ Before \uncover<2->{\includegraphics[width=24pt]{overlay.png}} after
     );
 
     expect(displayBoundaries.map((item) => Number(item.height))).toEqual([
-      expect.closeTo(7.120875, 6),
-      expect.closeTo(7.120875, 6),
+      expect.closeTo(7.120876, 6),
+      expect.closeTo(7.120876, 6),
       0,
       expect.closeTo(4.560438, 6),
       0,
       expect.closeTo(4.560438, 6),
     ]);
     expect(result.layout.embeddedTikz[0]?.bounds.y).toBeCloseTo(
-      160.025921,
+      160.025923,
       6
     );
     expect(result.diagnostics).toEqual([]);
@@ -616,7 +616,7 @@ Before \uncover<2->{\includegraphics[width=24pt]{overlay.png}} after
       expect.closeTo(170.432506, 6),
     ]);
     expect(tikz.bounds.x).toBeCloseTo(secondColumn.bounds.x, 6);
-    expect(tikz.bounds.width).toBeCloseTo(149.060830, 6);
+    expect(tikz.bounds.width).toBeCloseTo(149.060828, 6);
     expect(tikz.bounds.height).toBeCloseTo(83.912161, 6);
     expect(result.diagnostics).toEqual([]);
   }, 20_000);

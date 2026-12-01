@@ -15,6 +15,8 @@ export type NodeTextValidationIssue = {
   message: string;
 };
 
+export type NodeTextFontRequest = Pick<NodeTextMeasureRequest, "fontStyle" | "fontWeight" | "fontFamily" | "fontSizePt" | "documentFonts">;
+
 export type NodeTextMeasureRequest = {
   text: string;
   textWidthPt: number | null;
@@ -111,6 +113,13 @@ export type NodeTextEngine = {
   createRenderScope?(previousContext?: TextLayoutContext | null): NodeTextRenderScope;
   validate(text: string): NodeTextValidationIssue | null;
   measure(request: NodeTextMeasureRequest): NodeTextMetrics | null;
+  /**
+   * The em (\fontdimen6) and ex (\fontdimen5) of the font a node's
+   * lengths are given in, when the document's text fonts (a Beamer frame's,
+   * a TikZ document's packages or encoding) select it; null for the default
+   * fonts.
+   */
+  fontDimensions?(request: NodeTextFontRequest): { readonly quadPt: number; readonly xHeightPt: number } | null;
   /** Reuse layout after an unchanged text fragment moves within the source. */
   rebaseSource?(cacheKey: string, delta: number): NodeTextMetrics | null;
   /** Canvas payload: local coordinates where projection preserves segment topology,

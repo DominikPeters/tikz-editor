@@ -34,6 +34,7 @@ import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type {
   NodeTextColorResolver,
   NodeTextEngine,
+  NodeTextFontRequest,
   NodeTextMeasureRequest,
   NodeTextParagraphAlignment,
   NodeTextRenderPayload,
@@ -294,6 +295,18 @@ async function initializeEngine(
         : null;
       validationCache.set(text, issue, text.length * 2 + (issue?.message.length ?? 0) * 2 + 128);
       return issue;
+    },
+
+    fontDimensions(request: NodeTextFontRequest) {
+      const documentProfile = request.documentFonts?.textFontProfile ?? options.textFontProfile;
+      if (documentProfile === undefined) return null;
+      const profile = texTextFontProfileForNodeFont(request, documentProfile,
+        request.documentFonts?.textFontProfile !== undefined ? request.documentFonts.serifFamily ?? "roman" : "roman");
+      const size = Number.isFinite(request.fontSizePt) && request.fontSizePt > 0 ? request.fontSizePt : TEX_TEXT_BASE_FONT_SIZE;
+      const font = profile.resolveTextFont(profile.defaultFontState, texLength(size), computerModernTexMetricProvider);
+      // TeX holds font dimensions in scaled points.
+      const sp = (value: number) => Math.round(value * Number(font.atPt) * 65_536) / 65_536;
+      return { quadPt: sp(font.data.fontdimen.quad), xHeightPt: sp(font.data.fontdimen.xheight) };
     },
 
     measure(request: NodeTextMeasureRequest) {

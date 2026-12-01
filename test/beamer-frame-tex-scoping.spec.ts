@@ -283,9 +283,9 @@ left\vspace*{\fill} foot
       ["ecss1095", "F", 32.2786, 116.8435], ["ecss1095", "t", 32.2786, 130.4433], ["ecss1095", "l", 32.2786, 144.0431],
       ["ecss1000", "F", 174.5431, 118.0581], ["ecss1000", "t", 174.5431, 130.0579], ["ecss1000", "l", 174.5431, 142.0577],
     ];
-    // The PDF's origins are the glyphs' and the editor's the boxes', which
-    // differ by up to .03pt horizontally; vertically they agree to the PDF's precision.
-    expectLines(starts, tex, { x: 0.03, y: 0.01 });
+    // The nodes' inner sep is .3333em of ecss1095, whose em (quad) is
+    // .99361 of its size; they agree to the PDF's precision (1e-3bp).
+    expectLines(starts, tex, { x: 1e-3, y: 1e-3 });
     for (const font of ["ecss1095", "ecss1000"]) {
       const ys = starts.filter(start => start?.fontName === font).map(start => start?.y ?? 0).sort((a, b) => a - b);
       const skip = font === "ecss1095" ? 13.6 : 12;
