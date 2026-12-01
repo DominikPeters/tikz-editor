@@ -134,10 +134,11 @@ describe("headless Beamer frame renderer", () => {
 
     expect(titlePage.bounds).toEqual(
       expect.objectContaining({
-        x: expect.closeTo(6.935, 6),
+        // The theme margin (1em = 10.95pt) in whole scaled points: 10.949997pt.
+        x: expect.closeTo(6.934997, 6),
         // \vskip1em and \vskip0.5em in whole scaled points, as TeX has them.
         y: expect.closeTo(6.344442, 6),
-        width: expect.closeTo(441.374094, 6),
+        width: expect.closeTo(441.374101, 6),
         height: expect.closeTo(138.493338, 6),
       })
     );
@@ -249,7 +250,7 @@ describe("headless Beamer frame renderer", () => {
     expect(markers).toHaveLength(4);
     expect(markers.map((marker) => marker.bounds)).toEqual([
       expect.objectContaining({
-        x: expect.closeTo(22.221492, 6),
+        x: expect.closeTo(22.221489, 6),
         y: expect.closeTo(104.331728, 6),
         width: expect.closeTo(5.153508, 6),
         height: expect.closeTo(5.153508, 6),
