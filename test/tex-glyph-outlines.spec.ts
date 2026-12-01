@@ -6,6 +6,7 @@ import {
   texGlyphOutline,
 } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import type { TexGlyphOutlines } from "../packages/core/src/text/tex/fonts/types.js";
+import { parseGeneratedTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/generated-data.js";
 
 // Glyphs are placed by reference to one outline definition each.
 const glyphPaths = (svg: string, font: string) =>
@@ -48,8 +49,8 @@ describe("lazily loaded glyph outlines", () => {
   it("drops cached text and math rendered under older outlines", async () => {
     const source = String.raw`\begin{tikzpicture}\node {A $x$};\end{tikzpicture}`;
     await loadTexGlyphOutlines(["lmroman10-regular", "cmmi10"]);
-    const text: TexGlyphOutlines = (await import("../packages/core/src/text/tex/fonts/data/outlines/lmroman10-regular.generated.js")).default;
-    const math: TexGlyphOutlines = (await import("../packages/core/src/text/tex/fonts/data/outlines/cmmi10.generated.js")).default;
+    const text: TexGlyphOutlines = parseGeneratedTexGlyphOutlines((await import("../packages/core/src/text/tex/fonts/data/outlines/lmroman10-regular.generated.js")).default);
+    const math: TexGlyphOutlines = parseGeneratedTexGlyphOutlines((await import("../packages/core/src/text/tex/fonts/data/outlines/cmmi10.generated.js")).default);
     const before = (await renderTikzToSvgAsync(source)).svg.svg;
     expect(glyphPaths(before, "lmroman10-regular")).toContain(text["65"]);
     expect(glyphPaths(before, "cmmi10")).toContain(math["120"]);

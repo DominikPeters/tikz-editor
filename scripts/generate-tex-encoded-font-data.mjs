@@ -335,9 +335,8 @@ function main() {
     modules.get(module).push({ face, metrics: faceMetrics(face, codesByEncoding[encoding]) });
   }
   for (const [module, faces] of modules) {
-    writeFileSync(join(OUT_DIR, `${module}.generated.ts`), `${HEADER}import { parseEncodedTexFontFamily } from "../../encoded-data.js";
-
-export default parseEncodedTexFontFamily(${quoted(packFamily(faces))});
+    writeFileSync(join(OUT_DIR, `${module}.generated.ts`), `${HEADER}// JSON metrics, parsed by encoded-fonts.ts. No imports, so the app's and the worker's builds share the chunk.
+export default ${quoted(packFamily(faces))};
 `);
     console.log(`${module}: ${faces.length} faces`);
   }
@@ -357,9 +356,8 @@ export default parseEncodedTexFontFamily(${quoted(packFamily(faces))});
         }
       }
     }
-    writeFileSync(join(OUT_DIR, "outlines", `${master}.generated.ts`), `${HEADER}import { parseGeneratedTexGlyphOutlines } from "../../../generated-data.js";
-
-export default parseGeneratedTexGlyphOutlines(${quoted(outlines)});
+    writeFileSync(join(OUT_DIR, "outlines", `${master}.generated.ts`), `${HEADER}// JSON glyph outlines, parsed by encoded-fonts.ts. No imports, so builds share the chunk.
+export default ${quoted(outlines)};
 `);
     console.log(`outlines ${master}: ${[...pfbs][0]}`);
   }
@@ -376,22 +374,20 @@ export default parseGeneratedTexGlyphOutlines(${quoted(outlines)});
     if (!master) throw new Error(`${face}: no outline master for shape ${faceShape(face)}`);
     return `  ${JSON.stringify(face)}: [${JSON.stringify(encoding)}, ${JSON.stringify(`${encoding.toLowerCase()}-${FAMILY_OF(faceShape(face))}`)}, ${JSON.stringify(master)}, ${JSON.stringify(MASTERS[master][encoding === "T1" ? 0 : 1])}],`;
   });
-  writeFileSync(join(OUT_DIR, "index.generated.ts"), `${HEADER}import type { EncodedTexFontFamily } from "../../encoded-data.js";
-import type { TexGlyphOutlines } from "../../types.js";
-
-export type EncodedTexFontEncoding = ${ENCODINGS.map((encoding) => JSON.stringify(encoding)).join(" | ")};
+  writeFileSync(join(OUT_DIR, "index.generated.ts"), `${HEADER}export type EncodedTexFontEncoding = ${ENCODINGS.map((encoding) => JSON.stringify(encoding)).join(" | ")};
 
 /** Each face: its encoding, the module of its family's metrics, its outline master, and the master's face in that encoding. */
 export const ENCODED_TEX_FONT_FACES: Readonly<Record<string, readonly [EncodedTexFontEncoding, string, string, string]>> = {
 ${faces.join("\n")}
 };
 
-export const ENCODED_TEX_FONT_FAMILY_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: EncodedTexFontFamily }>>> = {
+/** Each family's metrics as a JSON string (parseEncodedTexFontFamily). */
+export const ENCODED_TEX_FONT_FAMILY_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: string }>>> = {
 ${[...modules.keys()].map((module) => `  ${JSON.stringify(module)}: () => import("./${module}.generated.js"),`).join("\n")}
 };
 
 /** The 10pt outlines faces draw from, shared by T1 and T2A (a key \`T2A:171\` is a glyph only that encoding draws so). */
-export const ENCODED_TEX_FONT_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: TexGlyphOutlines }>>> = {
+export const ENCODED_TEX_FONT_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ readonly default: string }>>> = {
 ${Object.keys(MASTERS).map((master) => `  ${JSON.stringify(master)}: () => import("./outlines/${master}.generated.js"),`).join("\n")}
 };
 

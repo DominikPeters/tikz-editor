@@ -1,5 +1,5 @@
 import { TexWeightedLruCache, freezeTexCacheValue } from "../cache.js";
-import { COMPUTER_MODERN_OT1_FONTS } from "../fonts/data/computer-modern-ot1.generated.js";
+import { COMPUTER_MODERN_OT1_FONTS } from "../fonts/computer-modern-table.js";
 import type {
   GeneratedTexFont,
   ResolvedTexFont,

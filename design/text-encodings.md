@@ -65,10 +65,12 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
 | Face index (loaded at startup) | 4 KB |
 | Russian patterns (pdfTeX, LuaTeX) | 18 + 24 KB |
 
-The desktop frontend was 12.85 MB gzipped before. The app's main bundle and
-the thumbnail worker each get their own copy of every font chunk (as for the
-existing fonts), so the built frontend grows about twice the source figure.
-A deck downloads only what it uses: a T2A sans deck about 46 KB of metrics,
+The desktop frontend was 12.85 MB gzipped before this work. Font data
+modules import nothing (their loaders parse them), so the app's and the
+thumbnail worker's builds emit identical chunks and each is written once;
+the startup metric table is its own `tex-fonts` chunk in both builds
+(`apps/tex-font-chunks.ts`). With that, the frontend is 9.80 MB gzipped,
+T1/T2A included. A deck downloads only what it uses: a T2A sans deck about 46 KB of metrics,
 33–62 KB per design it shows, and 18 KB of patterns.
 
 ## Not implemented

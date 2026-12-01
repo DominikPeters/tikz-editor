@@ -1,4 +1,5 @@
 import { TEX_GLYPH_OUTLINE_LOADERS } from "./data/outlines/index.generated.js";
+import { parseGeneratedTexGlyphOutlines } from "./generated-data.js";
 import type { TexGlyphOutlines } from "./types.js";
 
 // Layout needs only font metrics, which are bundled. Glyph outlines are most of
@@ -108,7 +109,7 @@ export function loadTexGlyphOutlines(fontIds: Iterable<string>): Promise<void> {
     if (!load) {
       const runtimeLoader = runtimeLoaders.get(fontId);
       const generated = Object.hasOwn(TEX_GLYPH_OUTLINE_LOADERS, fontId) ? TEX_GLYPH_OUTLINE_LOADERS[fontId] : undefined;
-      const start = runtimeLoader ?? (generated ? () => generated().then((module): TexGlyphOutlineSource => module.default) : undefined)
+      const start = runtimeLoader ?? (generated ? () => generated().then((module): TexGlyphOutlineSource => parseGeneratedTexGlyphOutlines(module.default)) : undefined)
         ?? providers.map(provider => provider.outlineLoader?.(fontId)).find(loader => loader !== undefined);
       if (!start) continue;
       const loading = start();

@@ -5,7 +5,8 @@ import {
   ENCODED_TEX_FONT_SHAPES,
   type EncodedTexFontEncoding,
 } from "./data/encoded/index.generated.js";
-import { unpackEncodedTexFont, type EncodedTexFontFamily } from "./encoded-data.js";
+import { parseEncodedTexFontFamily, unpackEncodedTexFont, type EncodedTexFontFamily } from "./encoded-data.js";
+import { parseGeneratedTexGlyphOutlines } from "./generated-data.js";
 import { registerTexFontDataProvider, trackTexFontDataLoad, type TexGlyphOutlineSource } from "./glyph-outlines.js";
 import type { GeneratedTexFont, TexGlyphOutlines } from "./types.js";
 
@@ -48,7 +49,7 @@ function loadFamily(module: string): Promise<void> {
   if (families.has(module)) return Promise.resolve();
   const loader = Object.hasOwn(ENCODED_TEX_FONT_FAMILY_LOADERS, module) ? ENCODED_TEX_FONT_FAMILY_LOADERS[module] : undefined;
   if (!loader) return Promise.resolve();
-  return trackTexFontDataLoad(`encoded:${module}`, loader().then(loaded => { families.set(module, loaded.default); }), () => missed.has(module));
+  return trackTexFontDataLoad(`encoded:${module}`, loader().then(loaded => { families.set(module, parseEncodedTexFontFamily(loaded.default)); }), () => missed.has(module));
 }
 
 /**
@@ -125,7 +126,7 @@ function outlineModule(master: string): Promise<TexGlyphOutlines> | undefined {
   if (!module) {
     const loader = Object.hasOwn(ENCODED_TEX_FONT_OUTLINE_LOADERS, master) ? ENCODED_TEX_FONT_OUTLINE_LOADERS[master] : undefined;
     if (!loader) return undefined;
-    module = loader().then(loaded => loaded.default);
+    module = loader().then(loaded => parseGeneratedTexGlyphOutlines(loaded.default));
     // A failed load is retried by a later render.
     module.catch(() => { outlineModules.delete(master); });
     outlineModules.set(master, module);

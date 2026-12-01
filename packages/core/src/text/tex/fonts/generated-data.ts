@@ -59,13 +59,6 @@ export function parseGeneratedTexFontTable(serialized: string): GeneratedTexFont
   return value;
 }
 
-/** One font's metrics, as a lazily loaded font module (data/encoded) holds them. */
-export function parseGeneratedTexFont(serialized: string): GeneratedTexFont {
-  const value: unknown = JSON.parse(serialized);
-  if (!isFont(value)) throw new Error("Invalid generated TeX font metrics.");
-  return value;
-}
-
 /** Outlines are validated only when their font's lazy module is first loaded. */
 export function parseGeneratedTexGlyphOutlines(serialized: string): TexGlyphOutlines {
   const value: unknown = JSON.parse(serialized);

@@ -1,4 +1,4 @@
-import { COMPUTER_MODERN_OT1_FONTS } from "./data/computer-modern-ot1.generated.js";
+import { COMPUTER_MODERN_OT1_FONTS } from "./computer-modern-table.js";
 import { runtimeTexFont } from "./runtime-registry.js";
 import { encodedTexFont, encodedTexFontStandIn, isEncodedTexFontId, requestEncodedTexFont } from "./encoded-fonts.js";
 import type {

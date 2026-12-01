@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { harfbuzzWasm } from "../harfbuzz-wasm-plugin";
+import { texFontChunks } from "../tex-font-chunks";
 import path from "path";
 
 const profilingBuild = process.env.TIKZ_PROFILE_BUILD === "1";
@@ -17,9 +18,9 @@ export default defineConfig(({ command }) => ({
     // Workers draw runtime-font outlines with harfbuzzjs, which needs the same rewrite as the app.
     plugins: () => [harfbuzzWasm()],
     rollupOptions: {
-      // As Vite sets for the app: chunks both bundles share (font outlines)
+      // As Vite sets for the app: chunks both bundles share (font data)
       // then come out identical, so the browser downloads each once.
-      output: { generatedCode: "es2015" }
+      output: { generatedCode: "es2015", manualChunks: texFontChunks }
     }
   },
   build: {
@@ -28,9 +29,8 @@ export default defineConfig(({ command }) => ({
       // browser never runs it, and no stub module joins the app's chunk.
       external: ["node:fs/promises"],
       output: {
-        // Font metrics change rarely; their own chunk stays cached across app releases.
-        // (Glyph outlines are already a lazily loaded chunk per font.)
-        manualChunks: (id) => (id.includes("/packages/core/src/text/tex/fonts/data/computer-modern-ot1.generated.") ? "tex-fonts" : undefined)
+        // Font metrics in a chunk the worker's build shares (apps/tex-font-chunks.ts).
+        manualChunks: texFontChunks
       }
     }
   },
