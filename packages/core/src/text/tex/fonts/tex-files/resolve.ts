@@ -106,12 +106,13 @@ export async function loadTexFontFromFiles(
   files: TexFontFileSource,
   codes?: (slot: number) => readonly number[]
 ): Promise<TexFileFont> {
-  const tfmBytes = await files.read(`${name}.tfm`);
+  // Reads that do not depend on each other go out together: a platform's
+  // source batches them into one round trip (two for a whole virtual font:
+  // this, then its raw fonts' files).
+  const [tfmBytes, mapBytes, vfBytes] = await Promise.all([files.read(`${name}.tfm`), files.read("pdftex.map"), files.read(`${name}.vf`)]);
   if (!tfmBytes) throw new TexFontFileError(`${name}.tfm not found`);
   const tfm = readTfm(tfmBytes);
-  const mapBytes = await files.read("pdftex.map");
   const map = mapBytes ? parsedOnce(mapBytes, bytes => parsePdftexMap(decoder.decode(bytes))) : new Map<string, TexPdfMapEntry>();
-  const vfBytes = await files.read(`${name}.vf`);
   const vf = vfBytes ? readVirtualFont(vfBytes) : null;
 
   const rawFonts = new Map<string, Promise<RawFont>>();
@@ -127,7 +128,8 @@ export async function loadTexFontFromFiles(
   const outlines = new Map<number, string>();
   if (vf) {
     const references = new Map<number, { raw: RawFont; scale: number }>();
-    for (const [number, reference] of vf.fonts) references.set(number, { raw: await raw(reference.name), scale: reference.scale });
+    const loaded = await Promise.all([...vf.fonts].map(async ([number, reference]) => [number, { raw: await raw(reference.name), scale: reference.scale }] as const));
+    for (const [number, reference] of loaded) references.set(number, reference);
     for (const [slot, packet] of vf.chars) outlines.set(slot, virtualOutline(vf, packet, references));
   } else {
     const font = await raw(name);
@@ -147,17 +149,20 @@ export async function loadTexFontFromFiles(
 }
 
 async function loadRawFont(name: string, files: TexFontFileSource, map: ReadonlyMap<string, TexPdfMapEntry>, known?: TexTfmFont): Promise<RawFont> {
-  const tfmBytes = known ? null : await files.read(`${name}.tfm`);
+  // The map entry names the other files, so all three are read together.
+  const entry = map.get(name);
+  const [tfmBytes, fontBytes, encoding] = await Promise.all([
+    known ? null : files.read(`${name}.tfm`),
+    files.read(entry?.fontFile ?? `${name}.pfb`),
+    entry?.encodingFile ? files.read(entry.encodingFile) : null,
+  ]);
   const tfm = known ?? (tfmBytes ? readTfm(tfmBytes) : null);
   if (!tfm) throw new TexFontFileError(`${name}.tfm not found`);
-  const entry = map.get(name);
-  const fontBytes = await files.read(entry?.fontFile ?? `${name}.pfb`);
   const type1 = fontBytes ? parsedOnce(fontBytes, readType1) : null;
   let names: (string | undefined)[] = [];
-  if (entry?.encodingFile) {
-    const encoding = await files.read(entry.encodingFile);
-    if (encoding) names = parsedOnce(encoding, bytes => parseEncodingVector(decoder.decode(bytes)));
-  } else if (type1 && type1.encoding !== "standard") {
+  if (encoding) {
+    names = parsedOnce(encoding, bytes => parseEncodingVector(decoder.decode(bytes)));
+  } else if (!entry?.encodingFile && type1 && type1.encoding !== "standard") {
     const builtin = type1.encoding;
     names = Array.from({ length: 256 }, (_, slot) => builtin.get(slot));
   }

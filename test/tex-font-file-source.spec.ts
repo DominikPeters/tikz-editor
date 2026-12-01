@@ -1,4 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadTexFontFromFiles } from "../packages/core/src/text/tex/fonts/tex-files/resolve.js";
 import { texFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
 import { getActiveEditorPlatform, setActiveEditorPlatform } from "../packages/app/src/platform/current.js";
 import { createTexFontFileSource } from "../packages/app/src/platform/tex-font-files.js";
@@ -113,5 +116,34 @@ describe("TeX font file source", () => {
     expect(() => decodeTexFontFileFrames(frames(["tfm"]), 2)).toThrow(/Truncated/u);
     expect(() => decodeTexFontFileFrames(frames(["tfm"]).slice(0, 6), 1)).toThrow(/Truncated/u);
     expect(() => decodeTexFontFileFrames(frames(["tfm", "x"]), 1)).toThrow(/Unexpected/u);
+  });
+});
+
+describe("reading a TeX font through a batching source", () => {
+  const kpsewhich = (file: string): Uint8Array | null => {
+    try {
+      const path = execFileSync("kpsewhich", [file], { encoding: "utf8" }).trim();
+      return path ? readFileSync(path) : null;
+    } catch {
+      return null;
+    }
+  };
+  const available = kpsewhich("ptmr8t.vf") !== null;
+
+  it.skipIf(!available)("takes two round trips for a virtual font: its own files, then its raw font's", async () => {
+    const batches: string[][] = [];
+    const source = createTexFontFileSource({
+      maxNamesPerRead: 256,
+      read: async (names) => {
+        batches.push([...names]);
+        return names.map(kpsewhich);
+      },
+    });
+    const font = await loadTexFontFromFiles("ptmr8t", source);
+    expect(font.outline(65)).not.toBe("");
+    expect(batches.map(batch => [...batch].sort())).toEqual([
+      ["pdftex.map", "ptmr8t.tfm", "ptmr8t.vf"],
+      ["8r.enc", "ptmr8r.tfm", "ptmr8r.vf", "utmr8a.pfb"],
+    ]);
   });
 });
