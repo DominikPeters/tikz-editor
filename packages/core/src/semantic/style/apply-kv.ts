@@ -650,9 +650,10 @@ const EXACT_KV_HANDLERS = createKvHandlerMap([
       const parsed = parseFontStyle(valueRaw, style.fontContext?.namedSizes);
       const nodeFont = key === "node font" ? parsed ?? {} : style.nodeFont;
       const textFont = key === "font" ? parsed ?? {} : style.textFont;
+      const { fontBaselineSkip: _previousSkip, ...unsized } = colored;
       return {
         style: {
-          ...colored,
+          ...unsized,
           fontStyle: style.fontContext?.fontStyle ?? "normal",
           fontWeight: style.fontContext?.fontWeight ?? "normal",
           fontFamily: style.fontContext?.fontFamily ?? "serif",

@@ -73,7 +73,7 @@ import {
 } from "./multipart.js";
 import type { NodeShape } from "./types.js";
 import { resolveNodeTargetPoint } from "./placement.js";
-import { normalizeNodeTextFontSize } from "./normalize-text.js";
+import { normalizeNodeTextFontSize, withNodeTextFontSize } from "./normalize-text.js";
 import { normalizeOptionValue } from "./utils.js";
 import { resolveFitOverrides } from "./fit.js";
 import { applyNodeDecorations } from "./node-decorations.js";
@@ -222,7 +222,7 @@ export function measureNodeAnchorExtents(
   );
   const nodeTextStyle = normalizedText.fontSizePt === nodeLocalStyle.fontSize
     ? nodeLocalStyle
-    : { ...nodeLocalStyle, fontSize: normalizedText.fontSizePt };
+    : withNodeTextFontSize(nodeLocalStyle, normalizedText.fontSizePt);
   const baseNodeLayout = resolveNodeLayout(
     normalizedText.text,
     expandedNodeOptions,
@@ -482,7 +482,7 @@ export function evaluateNodeItem(
   }
   const nodeTextStyle = normalizedNodeText.fontSizePt === nodeStyle.fontSize
     ? nodeStyle
-    : { ...nodeStyle, fontSize: normalizedNodeText.fontSizePt };
+    : withNodeTextFontSize(nodeStyle, normalizedNodeText.fontSizePt);
 
   const matrixMode = resolveMatrixMode(effectiveNodeOptions);
   if (matrixMode.enabled) {

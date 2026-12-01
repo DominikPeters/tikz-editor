@@ -23,6 +23,8 @@ export type NodeTextMeasureRequest = {
   fontWeight: NodeTextFontWeight;
   fontFamily: NodeTextFontFamily;
   fontSizePt: number;
+  /** The \baselineskip an explicit `\fontsize{size}{skip}` installed; the size's own otherwise. */
+  baselineSkipPt?: number;
   sourceMap?: TextSourceMap;
   graphicsResolver?: DocumentGraphicsResolver;
   colorResolver?: NodeTextColorResolver;

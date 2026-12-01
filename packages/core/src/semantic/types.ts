@@ -540,9 +540,11 @@ export type ResolvedStyle = {
   fontStyle: "normal" | "italic";
   fontWeight: "normal" | "bold";
   fontFamily: "serif" | "sans" | "monospace";
+  /** The \baselineskip an explicit `\fontsize{size}{skip}` set with `fontSize`, in pt. */
+  fontBaselineSkip?: number;
   /** Last /tikz/node font and /tikz/font assignments, executed in that order at a node. */
-  nodeFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
-  textFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontStyle" | "fontWeight" | "fontFamily">>;
+  nodeFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontBaselineSkip" | "fontStyle" | "fontWeight" | "fontFamily">>;
+  textFont?: Partial<Pick<ResolvedStyle, "fontSize" | "fontBaselineSkip" | "fontStyle" | "fontWeight" | "fontFamily">>;
   /** Ambient TeX font, independent of the last /tikz/font assignment. */
   fontContext?: {
     fontSize: number; fontStyle: "normal" | "italic"; fontWeight: "normal" | "bold";

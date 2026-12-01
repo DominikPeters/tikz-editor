@@ -311,6 +311,9 @@ async function initializeEngine(
         Number.isFinite(request.fontSizePt) && request.fontSizePt > 0
           ? request.fontSizePt
           : TEX_TEXT_BASE_FONT_SIZE;
+      const baselineSkipPt = request.baselineSkipPt !== undefined && Number.isFinite(request.baselineSkipPt) && request.baselineSkipPt > 0
+        ? request.baselineSkipPt
+        : null;
       const layoutInput = request.textWidthPt == null
         ? normalizeRestrictedHorizontalModeInput(prepared)
         : prepared;
@@ -323,6 +326,7 @@ async function initializeEngine(
         request.textWidthPt,
         layoutInput.font,
         fontSizePt,
+        baselineSkipPt,
         alignment,
         request.graphicsResolver?.cacheKey ?? null,
         request.colorResolver?.cacheKey ?? null,
@@ -340,6 +344,7 @@ async function initializeEngine(
           textWidthPt: request.textWidthPt,
           font: layoutInput.font,
           fontSizePt,
+          ...(baselineSkipPt !== null ? { baselineSkipPt } : {}),
           alignment,
           requestedAlignment: request.alignment ?? null,
           ...(layoutInput.sourceMap !== undefined ? { sourceMap: layoutInput.sourceMap } : {}),
@@ -411,6 +416,7 @@ function buildTexSharedLayout(params: {
   readonly textWidthPt: number | null;
   readonly font: TextFontOptions;
   readonly fontSizePt: number;
+  readonly baselineSkipPt?: number;
   readonly alignment: NodeTextParagraphAlignment | null;
   readonly graphicsResolver?: DocumentGraphicsResolver;
   readonly colorResolver?: NodeTextColorResolver;
@@ -442,7 +448,7 @@ function buildTexSharedLayout(params: {
   );
   const paragraphId = params.nextParagraphId();
 
-  const baselineSkip = texNodeBaselineSkipPt(renderFont.sizePt ?? renderFont.atPt, params.namedFontSizes);
+  const baselineSkip = params.baselineSkipPt ?? texNodeBaselineSkipPt(renderFont.sizePt ?? renderFont.atPt, params.namedFontSizes);
   const runLayout = (
     width: TexLength,
     alignment: NodeTextParagraphAlignment
@@ -586,6 +592,7 @@ function buildTexTextCacheEntry(params: {
   readonly textWidthPt: number | null;
   readonly font: TextFontOptions;
   readonly fontSizePt: number;
+  readonly baselineSkipPt?: number;
   readonly alignment: NodeTextParagraphAlignment | null;
   readonly requestedAlignment: NodeTextParagraphAlignment | null;
   readonly sourceMap?: TextSourceMap;
@@ -622,7 +629,7 @@ function buildTexTextCacheEntry(params: {
     })),
   };
 
-  const baselineMetrics = texNormalBaselineMetrics(renderFont, params.namedFontSizes);
+  const baselineMetrics = texNormalBaselineMetrics(renderFont, params.namedFontSizes, params.baselineSkipPt);
   const lineHeightPt = baselineMetrics.baselineskip;
   const singleNaturalLine =
     shared.isSingleNaturalLine
@@ -855,7 +862,7 @@ function texVListPlacedLineTop(
   return placement.y;
 }
 
-function texNormalBaselineMetrics(font: ResolvedTexFont, namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"]): {
+function texNormalBaselineMetrics(font: ResolvedTexFont, namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"], baselineSkipPt?: number): {
   readonly baselineskip: TexLength;
   readonly strutHeight: TexLength;
 } {
@@ -863,7 +870,7 @@ function texNormalBaselineMetrics(font: ResolvedTexFont, namedFontSizes?: TexNod
   // for: \fontsize set the baseline skip and strut from that size.
   const sizePt = font.sizePt ?? font.atPt;
   return {
-    baselineskip: texLength(texNodeBaselineSkipPt(sizePt, namedFontSizes)),
+    baselineskip: texLength(baselineSkipPt ?? texNodeBaselineSkipPt(sizePt, namedFontSizes)),
     strutHeight: texLength(sizePt * LATEX_NORMAL_STRUT_HEIGHT_EM),
   };
 }
@@ -958,6 +965,7 @@ function measurementKey(
   textWidthPt: number | null,
   font: TextFontOptions,
   fontSizePt: number,
+  baselineSkipPt: number | null,
   alignment: NodeTextParagraphAlignment | null,
   graphicsResolverCacheKey: string | null,
   colorResolverCacheKey: string | null,
@@ -967,6 +975,7 @@ function measurementKey(
     text,
     textWidthPt: textWidthPt == null ? null : String(textWidthPt),
     fontSizePt,
+    ...(baselineSkipPt !== null ? { baselineSkipPt } : {}),
     alignment,
     graphicsResolverCacheKey,
     colorResolverCacheKey,

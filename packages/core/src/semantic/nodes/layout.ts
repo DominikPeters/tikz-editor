@@ -218,6 +218,7 @@ export function resolveNodeLayout(
         fontWeight: style.fontWeight,
         fontFamily: style.fontFamily,
         fontSizePt: style.fontSize,
+        ...(style.fontBaselineSkip !== undefined ? { baselineSkipPt: style.fontBaselineSkip } : {}),
         ...(measureSourceMap ? { sourceMap: measureSourceMap } : {}),
         ...(graphicsResolver ? { graphicsResolver } : {}),
         ...(colorResolver ? { colorResolver } : {}),

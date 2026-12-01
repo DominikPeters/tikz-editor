@@ -59,7 +59,7 @@ const CONTROL_SEQUENCE_PATTERN = /\\[A-Za-z@]+/g;
 export function parseFontStyle(
   raw: string,
   namedSizes?: Readonly<Record<string, number>>
-): Partial<Pick<ResolvedStyle, "fontStyle" | "fontWeight" | "fontFamily" | "fontSize">> | null {
+): Partial<Pick<ResolvedStyle, "fontStyle" | "fontWeight" | "fontFamily" | "fontSize" | "fontBaselineSkip">> | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return null;
@@ -69,6 +69,7 @@ export function parseFontStyle(
   let fontWeight: ResolvedStyle["fontWeight"] | undefined;
   let fontFamily: ResolvedStyle["fontFamily"] | undefined;
   let fontSize: number | undefined;
+  let fontBaselineSkip: number | undefined;
 
   const commands = extractControlSequences(trimmed);
   for (const command of commands) {
@@ -90,6 +91,7 @@ export function parseFontStyle(
     const mappedScale = FONT_SIZE_COMMAND_FACTORS[command.name];
     if (mappedScale != null) {
       fontSize = namedSizes?.[command.name.slice(1)] ?? DEFAULT_TEXT_FONT_SIZE * mappedScale;
+      fontBaselineSkip = undefined;
       continue;
     }
 
@@ -99,11 +101,12 @@ export function parseFontStyle(
 
     const explicitSize = parseExplicitFontSize(trimmed, command.endIndex);
     if (explicitSize != null) {
-      fontSize = explicitSize;
+      fontSize = explicitSize.size;
+      fontBaselineSkip = explicitSize.baselineSkip ?? undefined;
     }
   }
 
-  const parsed: Partial<Pick<ResolvedStyle, "fontStyle" | "fontWeight" | "fontFamily" | "fontSize">> = {};
+  const parsed: Partial<Pick<ResolvedStyle, "fontStyle" | "fontWeight" | "fontFamily" | "fontSize" | "fontBaselineSkip">> = {};
   if (fontStyle) {
     parsed.fontStyle = fontStyle;
   }
@@ -115,6 +118,9 @@ export function parseFontStyle(
   }
   if (fontSize != null) {
     parsed.fontSize = fontSize;
+  }
+  if (fontBaselineSkip != null) {
+    parsed.fontBaselineSkip = fontBaselineSkip;
   }
   return Object.keys(parsed).length > 0 ? parsed : null;
 }
@@ -365,7 +371,7 @@ function extractControlSequences(input: string): Array<{ name: string; endIndex:
   return commands;
 }
 
-function parseExplicitFontSize(input: string, startIndex: number): number | null {
+function parseExplicitFontSize(input: string, startIndex: number): { size: number; baselineSkip: number | null } | null {
   let cursor = startIndex;
   while (cursor < input.length && /\s/.test(input.charAt(cursor))) {
     cursor += 1;
@@ -389,5 +395,6 @@ function parseExplicitFontSize(input: string, startIndex: number): number | null
   if (parsedSize == null || !Number.isFinite(parsedSize) || parsedSize <= 0) {
     return null;
   }
-  return parsedSize;
+  const parsedSkip = parseLength(baselineBlock.content, "pt");
+  return { size: parsedSize, baselineSkip: parsedSkip != null && Number.isFinite(parsedSkip) && parsedSkip > 0 ? parsedSkip : null };
 }

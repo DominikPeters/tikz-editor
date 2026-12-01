@@ -4,6 +4,8 @@ import { createIdentityMappedText } from "../packages/core/src/text/source-map.j
 import { getTextLayoutReportProvider } from "../packages/core/src/text/layout-context.js";
 import type { DocumentGraphicsResolver } from "../packages/core/src/graphics/index.js";
 import { createTexNodeTextEngine } from "../packages/core/src/text/tex-node-text-engine.js";
+import { renderTikzToSvgAsync } from "../packages/core/src/render/index.js";
+import { parseFontStyle } from "../packages/core/src/semantic/style/option-utils.js";
 
 function request(text: string, fontSizePt = 10) {
   return {
@@ -293,5 +295,29 @@ describe("native TeX node text engine", () => {
     expect([10, 9, 8, 12].map(size => lineSkip(article, size))).toEqual([12, 11, 9.5, 14].map(skip => expect.closeTo(skip, 6)));
     const beamer = await createTexNodeTextEngine({ namedFontSizes: { normalsize: { sizePt: 10.95, baselineSkipPt: 13.6 }, small: { sizePt: 10, baselineSkipPt: 12 } } });
     expect([10.95, 10].map(size => lineSkip(beamer, size))).toEqual([13.6, 12].map(skip => expect.closeTo(skip, 6)));
+  });
+
+  it("spaces a node's lines by the \\baselineskip of `font=\\fontsize{size}{skip}\\selectfont`", async () => {
+    expect(parseFontStyle(String.raw`\fontsize{9}{20}\selectfont`)).toEqual({ fontSize: 9, fontBaselineSkip: 20 });
+    // A later size command installs its own \baselineskip.
+    expect(parseFontStyle(String.raw`\fontsize{9}{20}\selectfont\small`)).toEqual({ fontSize: 9 });
+    const engine = await createTexNodeTextEngine();
+    const measure = (text: string) => engine.measure({ ...request(text, 9), baselineSkipPt: 20, textWidthPt: 85 })?.height ?? NaN;
+    expect(measure(String.raw`Ax\\Ax\\Ax`) - measure(String.raw`Ax\\Ax`)).toBeCloseTo(20, 6);
+    // pdfLaTeX sets the lines of both nodes 20pt apart; the boxes' half
+    // heights are LuaLaTeX's (bp, the PDF through mutool), whose Latin Modern
+    // heights the editor's default fonts have (pdfLaTeX's cmr9 is shorter).
+    const result = await renderTikzToSvgAsync(String.raw`\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}
+\node[text width=3cm, draw, font=\fontsize{9}{20}\selectfont] at (5,0) {First line of text that wraps over lines};
+\node[draw, align=left, font=\fontsize{9}{20}\selectfont] at (0,-3) {Ax\\Bx\\Cx};
+\end{tikzpicture}
+\end{document}`);
+    const halfHeights = [...result.svg.svg.matchAll(/<path data-source-id="path:\d" d="M [-\d.]+ ([-\d.]+) L [-\d.]+ [-\d.]+ L [-\d.]+ ([-\d.]+)/gu)]
+      .map(match => Math.abs(Number(match[1]) - Number(match[2])) / 2);
+    // The editor's glyph heights are rounded to .01pt.
+    expect(halfHeights).toEqual([17.31377, 26.55474].map(bp => expect.closeTo(bp * 72.27 / 72, 2)));
   });
 });

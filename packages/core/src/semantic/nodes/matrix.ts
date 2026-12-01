@@ -52,7 +52,7 @@ import {
 } from "./elements.js";
 import { resolveNodeLayout } from "./layout.js";
 import { collectScopedNodeNames } from "./named-coordinates.js";
-import { normalizeNodeTextFontSize } from "./normalize-text.js";
+import { normalizeNodeTextFontSize, withNodeTextFontSize } from "./normalize-text.js";
 import {
   resolveNodeLayer,
   resolveNodeOptionScale,
@@ -218,7 +218,7 @@ export function evaluateMatrixNodeItem(params: EvaluateMatrixNodeParams): Matrix
       }
       const cellTextStyle = normalizedCellText.fontSizePt === cellStyle.fontSize
         ? cellStyle
-        : { ...cellStyle, fontSize: normalizedCellText.fontSizePt };
+        : withNodeTextFontSize(cellStyle, normalizedCellText.fontSizePt);
       const cellLayout = resolveNodeLayout(
         normalizedCellText.text,
         combinedCellOptions,

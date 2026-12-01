@@ -3,6 +3,13 @@ import {
   type SimpleTexInlineNode,
   type SimpleTexNode,
 } from "../../text/tex/ir.js";
+import type { ResolvedStyle } from "../types.js";
+
+/** The text's own size declaration installs its size's \baselineskip, replacing a `\fontsize` skip of the node font. */
+export function withNodeTextFontSize(style: ResolvedStyle, fontSize: number): ResolvedStyle {
+  const { fontBaselineSkip: _skip, ...rest } = style;
+  return { ...rest, fontSize };
+}
 
 export type NormalizedNodeText = {
   text: string;
