@@ -1859,7 +1859,7 @@ Beta`;
         firstLineIndentEm: 1.5,
         quotationItemFirstParagraph: true,
         inlinePrefixKinds: ["math", "penalty"],
-        inlinePrefixWidths: [1.5 * font.atPt, undefined],
+        inlinePrefixWidths: [1.5 * font.atPt * font.data.fontdimen.quad, undefined],
         firstLineIndentWidth: undefined,
         leftMarginWidth: 2.5 * font.atPt,
         rightMarginWidth: 2.5 * font.atPt,
@@ -1871,7 +1871,7 @@ Beta`;
         quotationItemFirstParagraph: undefined,
         inlinePrefixKinds: [],
         inlinePrefixWidths: [],
-        firstLineIndentWidth: 1.5 * font.atPt,
+        firstLineIndentWidth: 1.5 * font.atPt * font.data.fontdimen.quad,
         leftMarginWidth: 2.5 * font.atPt,
         rightMarginWidth: 2.5 * font.atPt,
       },
@@ -1917,7 +1917,7 @@ Beta`;
         quotationItemFirstParagraph: true,
         inlinePrefixKinds: ["math", "penalty"],
         inlinePrefixRoles: ["list-label", "list-label"],
-        inlinePrefixWidths: [1.5 * font.atPt, undefined],
+        inlinePrefixWidths: [1.5 * font.atPt * font.data.fontdimen.quad, undefined],
         firstLineIndentWidth: undefined,
       },
       {
@@ -1927,7 +1927,7 @@ Beta`;
         inlinePrefixKinds: [],
         inlinePrefixRoles: [],
         inlinePrefixWidths: [],
-        firstLineIndentWidth: 1.5 * font.atPt,
+        firstLineIndentWidth: 1.5 * font.atPt * font.data.fontdimen.quad,
       },
     ]);
   });

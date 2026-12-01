@@ -8,7 +8,7 @@ import {
   materializeDisplayMathVerticalGlueInVList,
   materializeParagraphVerticalGlueInVList,
 } from "./spacing.js";
-import type { TexVListDocument } from "./types.js";
+import type { TexGlueItem, TexVListDocument, TexVListItem } from "./types.js";
 import { texLength } from "../coordinates.js";
 
 export interface PreparedSimpleTexVList {
@@ -46,10 +46,75 @@ export function prepareSimpleTexVList(
     displayMathProfile,
     font
   );
+  const grouped = groupSimpleTexVListScopes(materialized, font, listProfile);
   return {
     materialized,
-    normalized: groupSimpleTexVListScopes(materialized, font, listProfile),
+    normalized: listProfile?.boxedQuotes ? { ...grouped, items: boxSimpleTexVListQuotes(grouped.items, font, listProfile, 0) } : grouped,
   };
+}
+
+/**
+ * Beamer's quote environments as the boxes they are (TexListLayoutProfile.boxedQuotes):
+ * each quote scope becomes a vbox with a bottom baseline whose content
+ * starts and ends with the list depth's \topsep (so its depth is 0), set
+ * \leftmargin in from both sides, its paragraphs \parsep apart. At the first
+ * depth a size command's \@listi (\small: \topsep 6pt) applies.
+ */
+function boxSimpleTexVListQuotes(
+  items: readonly TexVListItem[],
+  font: ResolvedTexFont,
+  profile: TexListLayoutProfile,
+  listDepth: number
+): TexVListItem[] {
+  return items.map((item): TexVListItem => {
+    if (item.kind !== "vbox") return item;
+    const role = item.role;
+    const depth = role?.kind === "quote" || role?.kind === "list" ? listDepth + 1 : listDepth;
+    const children = boxSimpleTexVListQuotes(item.items, font, profile, depth);
+    if (role?.kind !== "quote") return { ...item, items: children };
+    const level = Math.min(depth, profile.topsepPtByDepth.length) - 1;
+    const fontSizePt = children.find(child => child.kind === "paragraph")?.paragraph.fontSizePt;
+    const size = depth === 1 && fontSizePt !== undefined
+      ? profile.sizeOverrides?.find(entry => Math.abs(entry.fontSizePt - Number(fontSizePt)) < .001) : undefined;
+    const glue = (natural: number, stretch: number, shrink: number, origin?: TexGlueItem["origin"]): TexGlueItem => ({
+      kind: "glue",
+      ...(item.sourceSpan !== undefined ? { sourceSpan: item.sourceSpan } : {}),
+      ...(origin !== undefined ? { origin } : {}),
+      size: texLength(natural),
+      stretch: texLength(stretch),
+      shrink: texLength(shrink),
+      stretchOrder: "normal",
+      shrinkOrder: "normal",
+    });
+    const topsep = () => glue(size?.topsepPt ?? profile.topsepPtByDepth[level] ?? 0,
+      size?.topsepStretchPt ?? profile.topsepStretchPtByDepth?.[level] ?? 0, size?.topsepShrinkPt ?? profile.topsepShrinkPtByDepth?.[level] ?? 0);
+    // quotation: \parsep 0pt plus 1pt; verse: .75em plus .25em minus .25em
+    // (in the base font's em; a `\\` cancels it); quote: the depth's \parsep.
+    const em = Number(font.atPt) * font.data.fontdimen.quad;
+    const parsep = role.variant === "quotation" ? [0, 1, 0] as const
+      : role.variant === "verse" ? [.75 * em, .25 * em, .25 * em] as const
+        : [size?.parsepPt ?? profile.parsepPtByDepth[level] ?? 0, size?.parsepStretchPt ?? profile.parsepStretchPtByDepth?.[level] ?? 0,
+          size?.parsepShrinkPt ?? profile.parsepShrinkPtByDepth?.[level] ?? 0] as const;
+    let seenParagraph = false;
+    const body = children.flatMap((child): TexVListItem[] => {
+      if (child.kind !== "paragraph") return [child];
+      const before = seenParagraph && (parsep[0] !== 0 || parsep[1] !== 0 || parsep[2] !== 0)
+        ? [glue(parsep[0], parsep[1], parsep[2], { kind: "quote-boundary", beforeBlockIndex: child.blockIndex })] : [];
+      seenParagraph = true;
+      return [...before, child];
+    });
+    const margin = texLength((profile.leftMarginEmByDepth[Math.min(depth, profile.leftMarginEmByDepth.length) - 1] ?? 2) *
+      (profile.dimensionFontSizePt ?? Number(font.atPt)));
+    return {
+      ...item,
+      material: { command: "quote" },
+      alignment: "bottom",
+      // \list sets \rightskip to \@rightskip, 0pt in Beamer: the quote is justified.
+      layout: { leftMarginWidth: margin, rightMarginWidth: margin,
+        paragraphPolicy: { resetInheritedAlignment: true, resetAlignment: "justified", resetSpaceGlueProfile: false } },
+      items: [topsep(), ...body, topsep()],
+    };
+  });
 }
 
 function applyListBodyFonts(vlist: TexVListDocument, profile?: TexListLayoutProfile): TexVListDocument {

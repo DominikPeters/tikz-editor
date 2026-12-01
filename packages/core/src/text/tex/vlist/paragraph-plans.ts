@@ -257,9 +257,10 @@ export function prepareTexLayoutParagraphsFromVList(
           hbox: listAttachments.marginLabelHBox,
         });
       }
+      // \listparindent is in em of the paragraph's own size.
       const quotationPrefix = texQuotationFirstLinePrefix({
         segment,
-        font: params.font,
+        font: paragraphFont,
       });
       const leadingInterwordSpace =
         segment.leadingInterwordSpace === true
@@ -433,7 +434,8 @@ function texQuotationFirstLinePrefix(params: {
 } {
   const indentWidth = params.segment.firstLineIndentEm === undefined
     ? undefined
-    : texLength(params.segment.firstLineIndentEm * params.font.atPt);
+    // em is the font's quad (0.99361 of the size in the EC fonts).
+    : texLength(params.segment.firstLineIndentEm * params.font.atPt * params.font.data.fontdimen.quad);
   if (indentWidth === undefined) {
     return { inlinePrefixItems: [] };
   }

@@ -369,7 +369,8 @@ function planSimpleTexParagraphVerticalSkipsInto(
           exitsTrivlistScope,
           resolvedListProfile
         );
-    const quoteVerticalSkipBefore = followsDisplay || suppressInitialTopsep
+    // A boxed quote's skips are inside its box (boxSimpleTexVListQuotes).
+    const quoteVerticalSkipBefore = followsDisplay || suppressInitialTopsep || listProfile?.boxedQuotes === true
       ? texLength(0)
       : texArticleQuoteVerticalSkipBefore(
           state,

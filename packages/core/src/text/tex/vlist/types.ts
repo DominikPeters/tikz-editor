@@ -268,7 +268,14 @@ export interface TexHBoxItem {
 }
 
 export type TexVBoxRole =
-  | { readonly kind: "quote"; readonly depth: number }
+  | {
+      readonly kind: "quote";
+      readonly depth: number;
+      /** The environment's `\begin`: consecutive quotes are separate boxes. */
+      readonly sourceStart?: number;
+      /** verse's lines start where quote's do (\leftmargin 1.5em wider, outdented 1.5em). */
+      readonly variant?: "quotation" | "verse";
+    }
   | {
       readonly kind: "trivlist";
       readonly noParList?: boolean;
@@ -367,7 +374,8 @@ export interface TexVBoxItem {
   readonly scopePath?: readonly TexVBoxRole[];
   readonly role?: TexVBoxRole;
   readonly material?: {
-    readonly command: SimpleTexBoxCommandName;
+    /** A box command's, or a boxed Beamer quote (TexListLayoutProfile.boxedQuotes). */
+    readonly command: SimpleTexBoxCommandName | "quote";
   };
   readonly layout?: TexVBoxLayout;
   readonly width?: TexDimenExpr;
@@ -489,6 +497,8 @@ export interface TexVListBoxReportItem {
   readonly blockIndex?: number;
   readonly baseline?: TexVBoxBaseline;
   readonly role?: TexVBoxRole;
+  /** A vbox that is one box in its vertical list (a parbox, minipage or boxed quote). */
+  readonly material?: true;
   readonly hboxRole?: TexHBoxRole;
   readonly listItem?: TexVBoxListItemLayout;
   readonly glue?: {

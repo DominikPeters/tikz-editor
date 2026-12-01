@@ -233,6 +233,7 @@ const TOP_ALIGNED_FRAME_SKIP_PT = 0.2 * TEX_POINTS_PER_CM;
 // \itemsep=3pt. The deeper itemsep values alias their zero parsep.
 const BEAMER_LIST_LAYOUT_PROFILE: TexListLayoutProfile = {
   groupItemBodies: true,
+  boxedQuotes: true,
   trivlistTopsepPt: 9,
   // Beamer globally zeros \partopsep after size11.clo is loaded.
   trivlistPartopsepPt: 0,
@@ -4609,6 +4610,25 @@ function projectBeamerAlertWeight(mapped: MappedText, owner: Span): MappedText {
 }
 
 /**
+ * beamerbaselocalstructure.sty's quote, quotation and verse select their
+ * Beamer fonts (\usebeamerfont{quote}): beamerfontthemedefault.sty makes
+ * quotation (and quote, its child) \itshape and verse \rmfamily\itshape.
+ */
+function projectBeamerQuoteFonts(mapped: MappedText, owner: Span): MappedText {
+  if (!/\\begin\s*\{(?:quote|quotation|verse)\}/u.test(mapped.text)) return mapped;
+  const parts: MappedText[] = [];
+  let cursor = 0;
+  for (const match of mapped.text.matchAll(/\\begin\s*\{(quote|quotation|verse)\}/gu)) {
+    const position = match.index + match[0].length;
+    parts.push(sliceMappedText(mapped, cursor, position),
+      createGeneratedMappedText(match[1] === "verse" ? "\\rmfamily\\itshape " : "\\itshape ", "Beamer quote font", owner));
+    cursor = position;
+  }
+  parts.push(sliceMappedText(mapped, cursor, mapped.text.length));
+  return concatMappedText(parts);
+}
+
+/**
  * The offsets in `mapped` of the `\item`s that open no group: a plain
  * `\item` is LaTeX's, and only an item with an overlay specification is
  * wrapped in actionenv, so a declaration in one item holds in the next.
@@ -4707,6 +4727,7 @@ function layoutParagraph(params: {
   mapped = projectBeamerDateRegisters(mapped, params.references.compilationDate);
   mapped = projectBeamerLengthRegisters(mapped, params.references.lengthRegisters);
   if (params.references.theme?.options["alert-bold"] === true) mapped = projectBeamerAlertWeight(mapped, params.sourceSpan);
+  mapped = projectBeamerQuoteFonts(mapped, params.sourceSpan);
   mapped = projectBeamerScientificNotation(mapped, params.references.renderDiagnostics, params.references.source);
   const namedSize = activeBeamerNamedSize(mapped.text, params.references.theme);
   const namedSizes = beamerNamedFontSizes(params.references.theme);

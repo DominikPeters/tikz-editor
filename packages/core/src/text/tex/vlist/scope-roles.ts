@@ -154,7 +154,7 @@ export function texVBoxScopeForRole(role: TexVBoxRole): TexVBoxScope {
 
 export function texVBoxScopeKeyForRole(role: TexVBoxRole): string {
   if (role.kind === "quote") {
-    return `quote:${role.depth}`;
+    return `quote:${role.depth}:${role.sourceStart ?? ""}`;
   }
   if (role.kind === "trivlist") {
     return [

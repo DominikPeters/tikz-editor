@@ -92,6 +92,14 @@ export interface TexListLayoutProfile {
   readonly bodyBaselineSkipPtByDepth?: readonly (number | undefined)[];
   readonly bodyDisplaySkipCommandByDepth?: SimpleTexParagraphIrOptions["listBodyDisplaySkipCommands"];
   readonly groupItemBodies?: boolean;
+  /**
+   * Beamer's quote, quotation and verse (beamerbaselocalstructure.sty): the
+   * list sits in a `beamercolorbox[vmode]`, one box in the surrounding
+   * vertical list (baselineskip or lineskip glue above it, depth 0 below),
+   * with the class's \topsep inside at both ends and \leftmargin on both
+   * sides.
+   */
+  readonly boxedQuotes?: boolean;
   /** LaTeX suppresses the first list's opening glue in a fresh minipage. */
   readonly suppressInitialTopsep?: boolean;
   readonly leftMarginEmByDepth: readonly number[];

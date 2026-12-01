@@ -99,7 +99,7 @@ export const SIMPLE_TEX_FONT_DECLARATION_NAMES = [
   "unboldmath",
 ] as const;
 export type SimpleTexFontDeclarationName = (typeof SIMPLE_TEX_FONT_DECLARATION_NAMES)[number];
-export type SimpleTexQuoteEnvironmentName = "quote" | "quotation";
+export type SimpleTexQuoteEnvironmentName = "quote" | "quotation" | "verse";
 export type SimpleTexTrivlistEnvironmentName = "center" | "flushleft" | "flushright";
 export type SimpleTexEnvironmentName =
   | SimpleTexQuoteEnvironmentName
@@ -122,7 +122,14 @@ export type SimpleTexBoxCommandName = "parbox" | "minipage";
 export type SimpleTexBoxAlignment = "top" | "center" | "bottom";
 
 export type SimpleTexScopePathRole =
-  | { readonly kind: "quote"; readonly depth: number }
+  | {
+      readonly kind: "quote";
+      readonly depth: number;
+      /** The environment's `\begin`: consecutive quotes are separate boxes. */
+      readonly sourceStart?: number;
+      /** verse's lines start where quote's do (\leftmargin 1.5em wider, outdented 1.5em). */
+      readonly variant?: "quotation" | "verse";
+    }
   | {
       readonly kind: "trivlist";
       readonly noParList?: boolean;
@@ -3226,7 +3233,7 @@ function isInsideMatchedSimpleTexListEnvironment(
 }
 
 function isSimpleTexQuoteEnvironmentName(name: string): name is SimpleTexQuoteEnvironmentName {
-  return name === "quote" || name === "quotation";
+  return name === "quote" || name === "quotation" || name === "verse";
 }
 
 function isSimpleTexTrivlistEnvironmentName(
@@ -5557,9 +5564,11 @@ function buildSimpleTexParagraphBlocksFromNodes(
   };
 
   const beginQuote = (
-    name: SimpleTexQuoteEnvironmentName
+    name: SimpleTexQuoteEnvironmentName,
+    sourceStart: number
   ): Extract<SimpleTexScopePathRole, { readonly kind: "quote" }> => {
     currentQuoteDepth += 1;
+    quoteNameStack.push(name);
     if (name === "quotation") {
       currentQuotationDepth += 1;
       quotationItemLabelPendingStack.push(true);
@@ -5569,11 +5578,14 @@ function buildSimpleTexParagraphBlocksFromNodes(
     return {
       kind: "quote",
       depth: currentQuoteDepth,
+      sourceStart,
+      ...(name !== "quote" ? { variant: name } : {}),
     };
   };
 
   const endQuote = (name: SimpleTexQuoteEnvironmentName) => {
     currentQuoteDepth -= 1;
+    quoteNameStack.pop();
     if (name === "quotation") {
       currentQuotationDepth -= 1;
       quotationItemLabelPendingStack.pop();
@@ -5603,6 +5615,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
   let currentQuoteDepth = 0;
   let currentNonQuotationQuoteDepth = 0;
   let currentQuotationDepth = 0;
+  const quoteNameStack: SimpleTexQuoteEnvironmentName[] = [];
   const quotationItemLabelPendingStack: boolean[] = [];
   let previousParagraphBlockEnd: number | undefined;
   let index = prefix.start;
@@ -5612,8 +5625,11 @@ function buildSimpleTexParagraphBlocksFromNodes(
     listStack.length > 0 ||
     scopeStack.some((role) => role.kind === "trivlist");
 
+  // quotation's \listparindent 1.5em. verse's lines start 1.5em left of its
+  // \leftmargin (\itemindent and \listparindent -1.5em), which the verse
+  // role's margin stands for: wrapped lines do not hang.
   const quotationFirstLineIndentEm = (): number | undefined =>
-    currentQuotationDepth > 0 && listStack.length === 0
+    currentQuotationDepth > 0 && listStack.length === 0 && quoteNameStack.at(-1) !== "verse"
       ? latexArticleQuotationFirstLineIndentEm
       : undefined;
 
@@ -5799,7 +5815,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
       if (node.boundary === "begin") {
         let scopeRole: ActiveSimpleTexEnvironment["scopeRole"];
         if (isSimpleTexQuoteEnvironmentName(node.name)) {
-          scopeRole = beginQuote(node.name);
+          scopeRole = beginQuote(node.name, node.sourceStart);
         } else if (isSimpleTexTrivlistEnvironmentName(node.name)) {
           scopeRole = beginTrivlist(node.name);
         } else if (isSimpleTexListEnvironmentName(node.name)) {

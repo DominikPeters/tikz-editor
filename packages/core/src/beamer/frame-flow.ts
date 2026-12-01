@@ -295,8 +295,10 @@ export function paragraphStartingMaterialHeight(
   paragraph: LaidParagraph
 ): number {
   const first = paragraph.layout.vlistLayout.boxReport.items.find(
-    (item) => item.itemKind !== "glue" && item.itemKind !== "penalty" && item.itemKind !== "vbox"
+    (item) => item.itemKind !== "glue" && item.itemKind !== "penalty" && (item.itemKind !== "vbox" || item.material === true)
   );
+  // A leading boxed quote is one box: the frame's glue is set against its height.
+  if (first?.itemKind === "vbox") return Number(first.y + first.height);
   if (first?.itemKind === "hbox" && first.hboxRole?.kind !== "list-label") {
     // A frame-leading display is preceded by Beamer's shipped empty line.
     // Its zero-sized hbox sits after one baseline of explicit vertical

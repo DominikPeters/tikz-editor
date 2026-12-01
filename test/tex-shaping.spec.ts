@@ -2317,7 +2317,7 @@ describe("simple TeX paragraph layout", () => {
       expect.closeTo(25, 5),
       expect.closeTo(25, 5),
       expect.closeTo(25, 5),
-      expect.closeTo(40, 5),
+      expect.closeTo(40, 4),
       expect.closeTo(25, 5),
       expect.closeTo(25, 5),
     ]);
@@ -2355,9 +2355,9 @@ describe("simple TeX paragraph layout", () => {
       "ment.",
     ]);
     const lines = visibleLines(result.report);
-    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 4);
     expect(firstVisibleTextX(lines[1])).toBeCloseTo(25, 5);
-    expect(firstVisibleTextX(lines[6])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[6])).toBeCloseTo(40, 4);
   });
 
   it("can keep the first quotation item label on the first visible line", async () => {
@@ -2394,9 +2394,9 @@ describe("simple TeX paragraph layout", () => {
       "ful.",
     ]);
     const lines = visibleLines(result.report);
-    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 4);
     expect(firstVisibleTextX(lines[1])).toBeCloseTo(25, 5);
-    expect(firstVisibleTextX(lines[9])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[9])).toBeCloseTo(40, 4);
   });
 
   it("keeps LaTeX quotation paragraph indentation after forced breaks", () => {
@@ -2440,9 +2440,9 @@ describe("simple TeX paragraph layout", () => {
       "affinity, paper.",
     ]);
     const lines = visibleLines(result.report);
-    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[0])).toBeCloseTo(40, 4);
     expect(firstVisibleTextX(lines[1])).toBeCloseTo(25, 5);
-    expect(firstVisibleTextX(lines[2])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[2])).toBeCloseTo(40, 4);
     expect(firstVisibleTextX(lines[3])).toBeCloseTo(25, 5);
   });
 
@@ -2467,8 +2467,8 @@ describe("simple TeX paragraph layout", () => {
     ]);
     const lines = visibleLines(result.report);
     expect(firstVisibleTextX(lines[0])).toBeCloseTo(0, 5);
-    expect(firstVisibleTextX(lines[1])).toBeCloseTo(40, 5);
-    expect(firstVisibleTextX(lines[2])).toBeCloseTo(40, 5);
+    expect(firstVisibleTextX(lines[1])).toBeCloseTo(40, 4);
+    expect(firstVisibleTextX(lines[2])).toBeCloseTo(40, 4);
   });
 
   it("positions LaTeX quote list vertical skips across paragraph boundaries", () => {
@@ -2547,7 +2547,7 @@ describe("simple TeX paragraph layout", () => {
       height: item.metrics.height,
     }))).toEqual([
       { kind: "paragraph", role: undefined, y: 0, height: expect.closeTo(7.16, 2) },
-      { kind: "vbox", role: { kind: "quote", depth: 1 }, y: 9.1, height: expect.closeTo(20.06, 2) },
+      { kind: "vbox", role: expect.objectContaining({ kind: "quote", depth: 1 }), y: 9.1, height: expect.closeTo(20.06, 2) },
       { kind: "glue", role: undefined, y: 45.38, height: 10 },
       { kind: "glue", role: undefined, y: 55.38, height: 4.84 },
       { kind: "paragraph", role: undefined, y: 60.22, height: expect.closeTo(6.94, 2) },
@@ -2992,7 +2992,7 @@ describe("simple TeX paragraph layout", () => {
     const quote = result.vlistLayout?.items[0];
     expect(quote?.item).toMatchObject({
       kind: "vbox",
-      role: { kind: "quote", depth: 1 },
+      role: expect.objectContaining({ kind: "quote", depth: 1 }),
     });
     expect(quote?.children?.map((item) => ({
       kind: item.item.kind,

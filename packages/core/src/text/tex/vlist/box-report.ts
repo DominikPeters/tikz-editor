@@ -51,6 +51,7 @@ function texVListBoxReportItem(
     ...(item.item.kind === "vbox" && item.baseline ? { baseline: item.baseline } : {}),
     ...(item.item.kind === "hbox" && item.item.role ? { hboxRole: item.item.role } : {}),
     ...(item.item.kind === "vbox" && item.item.role ? { role: item.item.role } : {}),
+    ...(item.item.kind === "vbox" && item.item.material ? { material: true as const } : {}),
     ...(item.item.kind === "vbox" && item.item.layout?.listItem
       ? { listItem: item.item.layout.listItem }
       : {}),

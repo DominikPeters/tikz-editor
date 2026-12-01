@@ -1528,7 +1528,7 @@ describe("TeX vlist lowering", () => {
           : { kind: item.kind }
     )).toEqual([
       { kind: "paragraph", text: "Alpha" },
-      { kind: "vbox", role: { kind: "quote", depth: 1 } },
+      { kind: "vbox", role: expect.objectContaining({ kind: "quote", depth: 1 }) },
     ]);
   });
 
@@ -2442,7 +2442,7 @@ describe("TeX vlist lowering", () => {
     const quote = grouped.items[0];
     expect(quote).toMatchObject({
       kind: "vbox",
-      role: { kind: "quote", depth: 1 },
+      role: expect.objectContaining({ kind: "quote", depth: 1 }),
     });
     if (quote?.kind !== "vbox") {
       throw new Error("expected quote vbox");
@@ -2469,7 +2469,7 @@ describe("TeX vlist lowering", () => {
     const quote = grouped.items[0];
     expect(quote).toMatchObject({
       kind: "vbox",
-      role: { kind: "quote", depth: 1 },
+      role: expect.objectContaining({ kind: "quote", depth: 1 }),
     });
     if (quote?.kind !== "vbox") {
       throw new Error("expected quote vbox");
@@ -2632,7 +2632,7 @@ describe("TeX vlist scopes", () => {
     const quoteBox = grouped.items[0];
     expect(quoteBox).toMatchObject({
       kind: "vbox",
-      role: { kind: "quote", depth: 1 },
+      role: expect.objectContaining({ kind: "quote", depth: 1 }),
       sourceSpan: {
         start: parsed.blocks[0]?.sourceStart,
         end: parsed.blocks[1]?.sourceEnd,
@@ -2749,7 +2749,7 @@ describe("TeX vlist scopes", () => {
     const quoteBox = grouped.items[0];
     expect(quoteBox).toMatchObject({
       kind: "vbox",
-      role: { kind: "quote", depth: 1 },
+      role: expect.objectContaining({ kind: "quote", depth: 1 }),
       sourceSpan: {
         start: parsed.blocks[0]?.sourceStart,
         end: parsed.blocks[1]?.sourceEnd,
@@ -3646,7 +3646,7 @@ describe("TeX vlist spacing", () => {
       { kind: "paragraph", role: undefined, layout: undefined },
       {
         kind: "vbox",
-        role: { kind: "quote", depth: 1 },
+        role: expect.objectContaining({ kind: "quote", depth: 1 }),
         layout: {
           leftMarginWidth: 25,
           rightMarginWidth: 25,
@@ -4546,7 +4546,7 @@ describe("TeX vlist report assembly", () => {
       "paragraph",
     ]);
     expect(layout.items[1]?.item.kind === "vbox" ? layout.items[1].item.role : null)
-      .toEqual({ kind: "quote", depth: 1 });
+      .toMatchObject({ kind: "quote", depth: 1 });
     expect(layout.items[1]?.children?.map((item) => item.item.kind)).toEqual([
       "glue",
       "glue",
