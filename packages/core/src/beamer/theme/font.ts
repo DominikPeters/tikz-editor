@@ -329,9 +329,54 @@ function beamerMathBoldFace(role: BeamerThemeFont): "medium" | "lmromandemi" | "
   return "bold";
 }
 
-/** ot1mathkerncmss.fd's sizes of the m/sl shape, loaded at the size asked for. */
-function mathkernCmssLetterFont(atPt: number): string {
-  return atPt < 8.5 ? "mathkerncmssi8" : atPt < 9.5 ? "mathkerncmssi9" : atPt < 11.5 ? "mathkerncmssi10" : atPt < 15.7 ? "mathkerncmssi12" : "mathkerncmssi17";
+/**
+ * ot1mathkerncmss.fd's sizes of the m/sl shape, or of the bold version's
+ * bx/sl (mathkerncmssxi: virtual fonts over ecso and cmssbx10), loaded at
+ * the size asked for.
+ */
+function mathkernCmssLetterFont(atPt: number, bold = false): string {
+  const design = atPt < 8.5 ? 8 : atPt < 9.5 ? 9 : atPt < 11.5 ? 10 : atPt < 15.7 ? 12 : 17;
+  return `mathkerncmss${bold ? "xi" : "i"}${design}`;
+}
+
+/**
+ * The face of a Beamer math font declared with \bfdefault (b) in the bold
+ * math version, \encodingdefault/`family`/b/`shape`: bold \mathrm
+ * (\rmdefault), \mathsf, \mathtt, and \mathit and the letters
+ * (\mathfamilydefault, it). A math font takes NFSS's shape substitution, not
+ * the text series fallback to bx: under T1 and T2A, cmr/b is ecrb/larb (b/it
+ * substitutes b/n), and cmss and cmtt, which have no b, are m/n (ecss,
+ * ectt). Latin Modern's TU/lmr/b/n is lmromandemi10; TU/lmss and TU/lmtt
+ * substitute bx and declare b (lmsans10-bold and -boldoblique, lmmonolt10);
+ * a font package's b is its bold. Null where the bold face is one the
+ * preview lacks (TU/lmr/b/it is lmromandemi10-oblique) or the deck's fonts
+ * keep LaTeX's standard alphabets (fontspec, Fira).
+ */
+function beamerMathBSeriesFont(
+  role: BeamerThemeFont,
+  textFontProfile: TexTextFontProfile,
+  family: "roman" | "sans" | "typewriter",
+  italic: boolean,
+  atPt: TexLength
+): ResolvedTexFont | null {
+  if (typeof role.typeface === "object" || role.typeface === "fira") return null;
+  const nfssFamily = family === "roman" ? "rm" : family === "sans" ? "sf" : "tt";
+  const encoding = role.textEncoding;
+  if (encoding && role.textPackages?.families[nfssFamily] === undefined) {
+    const cmFamily = encoding.romanOnly || family === "roman" ? "cmr" : family === "sans" ? "cmss" : "cmtt";
+    const face = cmFamily === "cmr"
+      ? encodedTexFontFace(encoding.encoding, "cmr", "b", "n", atPt, "beamer")
+      : encodedTexFontFace(encoding.encoding, cmFamily, "m", "n", atPt, "beamer");
+    return face ? { ...computerModernTexMetricProvider.resolveFont({ fontId: face, atPt }), dropMissingCharacters: true } : null;
+  }
+  if (family === "roman" && role.typeface === undefined && !encoding && !role.textPackages) {
+    return italic ? null : computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt });
+  }
+  return textFontProfile.resolveTextFont(
+    { ...textFontProfile.defaultFontState, family, series: "bold", shape: italic ? "italic" : "upright" },
+    atPt,
+    computerModernTexMetricProvider
+  );
 }
 
 export function createBeamerTexMathFontProfile(
@@ -352,6 +397,16 @@ export function createBeamerTexMathFontProfile(
   const mathLettersProfile = role.mathFamily ? createBeamerTexTextFontProfile({ ...role, family: role.mathFamily }) : textFontProfile;
   const mathkernLetters = beamerMathkernCmssLetters(role);
   const mathBoldFace = beamerMathBoldFace(role);
+  const mathFamily = role.mathFamily ?? role.family;
+  const mathLettersFamily = mathFamily === "serif" ? "roman" : mathFamily === "monospace" ? "typewriter" : "sans";
+  // \mathbf, and in the bold version the numbers: \mathfamilydefault/\bfdefault/n.
+  const mathbfFont = (atPt: TexLength): ResolvedTexFont => mathBoldFace === "lmromandemi"
+    ? computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt })
+    : mathLettersProfile.resolveTextFont(
+      { ...textFontProfile.defaultFontState, family: "normal", series: mathBoldFace === "medium" ? "medium" : "bold", shape: "upright" },
+      atPt,
+      computerModernTexMetricProvider
+    );
   const profile: TexMathFontProfile = {
     ...base,
     id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}${mathkernLetters ? "-mathkerncmss" : ""}`,
@@ -412,9 +467,18 @@ export function createBeamerTexMathFontProfile(
       return base.resolveMathFont(request);
     },
     resolveBoldMathFont(request) {
-      if (role.suppressMathReplacements || role.mathFamily === "serif") return base.resolveBoldMathFont?.(request) ?? null;
-      // Bold pureletters/numbers are selected below through the alphabet
-      // resolver. Greek and symbol families retain their genuine CM faces.
+      if (role.suppressMathReplacements) return base.resolveBoldMathFont?.(request) ?? null;
+      const atPt = base.resolveMathStyleAtPt(request.style, texLength(request.baseAtPt ?? 10));
+      // The bold version's numbers and pureletters (beamerbasefont.sty):
+      // \mathfamilydefault/\bfdefault/n, \mathbf's font, and /it, or
+      // sansmathaccent's mathkerncmss/bx/sl. Greek and symbol families
+      // retain their genuine CM faces.
+      if (/^[0-9]$/.test(request.symbolText ?? "")) return mathbfFont(atPt);
+      if (/^[A-Za-z]$/.test(request.symbolText ?? "")) {
+        if (mathkernLetters) return computerModernTexMetricProvider.resolveFont({ fontId: mathkernCmssLetterFont(atPt, true), atPt });
+        return beamerMathBSeriesFont(role, mathLettersProfile, mathLettersFamily, true, atPt);
+      }
+      if (role.mathFamily === "serif") return base.resolveBoldMathFont?.(request) ?? null;
       if (request.family !== "operators") return null;
       return computerModernTexMetricProvider.resolveFont({
         fontId: "cmssbx10",
@@ -423,16 +487,22 @@ export function createBeamerTexMathFontProfile(
     },
     resolveMathAlphabetFont(request) {
       if (role.suppressMathReplacements) return base.resolveMathAlphabetFont?.(request) ?? null;
-      if (request.alphabet === "boldmathrm" && /^[A-Za-z0-9]$/.test(request.text)) {
-        // Beamer declares the bold Roman math alphabet with bfdefault=b;
-        // TU Latin Modern therefore uses the demi face, rather than bx text.
-        return computerModernTexMetricProvider.resolveFont({
-          fontId: "lmromandemi10-regular",
-          atPt: base.resolveMathStyleAtPt(request.style, request.baseAtPt),
-        });
-      }
       if (!/^[A-Za-z0-9]$/.test(request.text)) return base.resolveMathAlphabetFont?.(request) ?? null;
       const atPt = base.resolveMathStyleAtPt(request.style, request.baseAtPt);
+      if (request.mathVersion === "bold" || request.alphabet === "boldmathrm") {
+        // beamerbasefont.sty's bold version declares the alphabets with
+        // \bfdefault (b): \mathrm \rmdefault/b/n, \mathsf and \mathtt
+        // \sfdefault and \ttdefault /b/n, \mathit \mathfamilydefault/b/it;
+        // \mathbf is the same font in both versions.
+        const alphabet = request.alphabet === "boldmathrm" ? "mathrm" : request.alphabet;
+        const font = alphabet === "mathrm" ? beamerMathBSeriesFont(role, textFontProfile, "roman", false, atPt)
+          : alphabet === "mathsf" ? beamerMathBSeriesFont(role, textFontProfile, "sans", false, atPt)
+            : alphabet === "mathtt" ? beamerMathBSeriesFont(role, textFontProfile, "typewriter", false, atPt)
+              : alphabet === "mathit" ? beamerMathBSeriesFont(role, mathLettersProfile, mathLettersFamily, true, atPt)
+                : alphabet === "mathbf" ? mathbfFont(atPt) : undefined;
+        if (font) return font;
+        if (alphabet === "mathrm" || alphabet === "mathsf" || alphabet === "mathtt" || alphabet === "mathit") return base.resolveMathAlphabetFont?.(request) ?? null;
+      }
       // beamerbasefont.sty declares \mathit as \mathfamilydefault/m/it,
       // \mathsf as \sfdefault/m/n and \mathtt as \ttdefault/m/n, all in
       // \encodingdefault: the text faces at the math style's size (T1's ecsi,
@@ -453,15 +523,14 @@ export function createBeamerTexMathFontProfile(
       if (request.alphabet !== "mathbf" && request.alphabet !== "mathrm" && request.alphabet !== "boldsymbol" && request.alphabet !== "bm") {
         return base.resolveMathAlphabetFont?.(request) ?? null;
       }
-      const boldFace = request.alphabet === "mathbf" ? mathBoldFace : "bold";
-      if (boldFace === "lmromandemi") return computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt });
+      if (request.alphabet === "mathbf") return mathbfFont(atPt);
       return mathLettersProfile.resolveTextFont(
         {
           ...textFontProfile.defaultFontState,
           // beamerbasefont.sty resets \mathrm to the current Roman text
           // family; its \mathbf declaration uses the active math family.
           family: request.alphabet === "mathrm" ? "roman" : "normal",
-          series: request.alphabet === "mathrm" || boldFace === "medium" ? "medium" : "bold",
+          series: request.alphabet === "mathrm" ? "medium" : "bold",
           shape: (request.alphabet === "boldsymbol" || request.alphabet === "bm") && /^[A-Za-z]$/.test(request.text) ? "italic" : "upright",
         },
         atPt,

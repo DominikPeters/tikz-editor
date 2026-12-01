@@ -33,8 +33,10 @@ export function bbmTexFont(id: string): GeneratedTexFont | undefined {
 
 /** The Computer Modern face that sets a bbm font's characters while it loads. */
 export function bbmTexFontStandIn(id: string): string {
+  if (id.startsWith("bbmssbx")) return "cmssbx10";
   if (id.startsWith("bbmss")) return "cmss10";
   if (id.startsWith("bbmtt")) return "cmtt10";
+  if (id.startsWith("bbmbx")) return "cmbx10";
   return "cmr10";
 }
 

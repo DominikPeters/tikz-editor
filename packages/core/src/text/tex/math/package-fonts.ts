@@ -139,6 +139,11 @@ const BBM_SIZES: SizeTable = [[5, "bbm5"], [6, "bbm6"], [7, "bbm7"], [8, "bbm8"]
   [12, "bbm12"], [14.4, "bbm12"], [17.28, "bbm17"], [20.74, "bbm17"], [24.88, "bbm17"]];
 const BBMSS_SIZES: SizeTable = [[5, "bbmss8"], [6, "bbmss8"], [7, "bbmss8"], [8, "bbmss8"], [9, "bbmss9"], [10, "bbmss10"], [10.95, "bbmss10"],
   [12, "bbmss12"], [14.4, "bbmss12"], [17.28, "bbmss17"], [20.74, "bbmss17"], [24.88, "bbmss17"]];
+// The bold math version (\boldmath): ubbm.fd's U/bbm/bx/n and ubbmss.fd's
+// U/bbmss/bx/n; \mathbbmtt has no bold version.
+const BBMBX_SIZES: SizeTable = [[5, "bbmbx5"], [6, "bbmbx6"], [7, "bbmbx7"], [8, "bbmbx8"], [9, "bbmbx9"], [10, "bbmbx10"], [10.95, "bbmbx10"],
+  [12, "bbmbx12"], [14.4, "bbmbx12"], [17.28, "bbmbx12"], [20.74, "bbmbx12"], [24.88, "bbmbx12"]];
+const BBMSSBX_SIZES: SizeTable = [5, 6, 7, 8, 9, 10, 10.95, 12, 14.4, 17.28, 20.74, 24.88].map(size => [size, "bbmssbx10"] as const);
 const BBMTT_SIZES: SizeTable = [[5, "bbmtt8"], [6, "bbmtt8"], [7, "bbmtt8"], [8, "bbmtt8"], [9, "bbmtt9"], [10, "bbmtt10"], [10.95, "bbmtt10"],
   [12, "bbmtt12"], [14.4, "bbmtt12"], [17.28, "bbmtt12"], [20.74, "bbmtt12"], [24.88, "bbmtt12"]];
 const BBOLD_SIZES: SizeTable = [[5, "bbold5"], [6, "bbold6"], [7, "bbold7"], [8, "bbold8"], [9, "bbold9"], [10, "bbold10"], [10.95, "bbold10"],
@@ -193,7 +198,8 @@ function fileFont(tfm: string, standIn: string): string {
 }
 
 /**
- * The font and slot a package alphabet sets `code` in at `atPt`, or null when
+ * The font and slot a package alphabet sets `code` in at `atPt` (in the bold
+ * math version when `bold`: bbm's bold designs), or null when
  * the font lacks the character (TeX leaves it out: "Missing character").
  * While a font loads, or without a TeX installation to read it from, a
  * stand-in sets the character: Computer Modern for bbm; AMS blackboard bold
@@ -206,7 +212,8 @@ export function resolveTexMathPackageAlphabetFont(
   code: number,
   atPt: TexLength,
   packages: TexMathFontPackages | undefined,
-  metricProvider: TexMetricProvider
+  metricProvider: TexMetricProvider,
+  bold = false
 ): TexMathPackageAlphabetFont | null {
   let fontId: string;
   let loadAtPt = atPt;
@@ -214,7 +221,8 @@ export function resolveTexMathPackageAlphabetFont(
     case "mathbbm":
     case "mathbbmss":
     case "mathbbmtt": {
-      const sized = sizedDesign(alphabet === "mathbbm" ? BBM_SIZES : alphabet === "mathbbmss" ? BBMSS_SIZES : BBMTT_SIZES, atPt);
+      const table = alphabet === "mathbbm" ? bold ? BBMBX_SIZES : BBM_SIZES : alphabet === "mathbbmss" ? bold ? BBMSSBX_SIZES : BBMSS_SIZES : BBMTT_SIZES;
+      const sized = sizedDesign(table, atPt);
       fontId = sized.design;
       loadAtPt = sized.atPt;
       break;

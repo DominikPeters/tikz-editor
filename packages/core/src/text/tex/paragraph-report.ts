@@ -234,7 +234,9 @@ function buildTexLineReport(
 
     if (run.kind === "math") {
       const continuationLineStart = isContinuationLineStartMath(line, runIndex, x);
-      const coalesced = coalescedSameLineMathSegment(runIndex, line, params, x, continuationLineStart);
+      // A formula that starts on this line (its first fragment, which
+      // coalescing requires) continues none, whatever line it starts.
+      const coalesced = coalescedSameLineMathSegment(runIndex, line, params, x);
       if (coalesced) {
         segments.push(coalesced.segment);
         ascent = texLength(Math.max(ascent, coalesced.ascent));
@@ -263,7 +265,9 @@ function buildTexLineReport(
         width,
         caretStops: texMathBoxCaretStops(box, x, width),
         ...texMathBoxLineReportFields(box, x, width, {
-          omitLineInitialOperator: continuationLineStart && box?.sourceStart === box?.contentStart,
+          // Only a fragment after the formula's first starts a continuation line.
+          omitLineInitialOperator: continuationLineStart && box?.sourceStart === box?.contentStart &&
+            box.rootBox !== undefined && box.sourceStart > box.rootBox.contentStart,
           includeGraphics: true,
         }),
       });
@@ -450,8 +454,7 @@ function coalescedSameLineMathSegment(
     runWidths: ReadonlyMap<number, TexLength>;
     mathBoxes: WeakMap<object, TexMathBox>;
   },
-  x: TexLineX,
-  omitLineInitialOperator: boolean
+  x: TexLineX
 ): {
   readonly segment: LineReport<"layout">["segments"][number];
   readonly ascent: TexLength;
@@ -527,7 +530,7 @@ function coalescedSameLineMathSegment(
       x,
       width,
       caretStops: contentCaretStops(rootBox, texMathBoxCaretStops(rootBox, x, width)),
-      ...texMathBoxLineReportFields(rootBox, x, width, { omitLineInitialOperator, includeGraphics: true }),
+      ...texMathBoxLineReportFields(rootBox, x, width, { includeGraphics: true }),
     },
     ascent: rootBox.height,
     descent: rootBox.depth,

@@ -2103,7 +2103,10 @@ describe("TeX math SVG rendering", () => {
     expect(mathSegments[3]?.mathSvgBody).toContain('data-tex-font="cmmi10" data-tex-glyph="100"');
   });
 
-  it("omits TeX-discarded leading relation and binary glyphs after paragraph line breaks", () => {
+  it("keeps a formula's leading binary glyph when the formula starts a line after a break", () => {
+    // pdfLaTeX (\showbox, \hsize=120pt, \raggedright): the break before the
+    // formula discards the space and the math-on node, not the + after it;
+    // the second line starts "\OT1/cmr/m/n/10 +", then \kern -1.0.
     const source = String.raw`render chapter width \(+\kern-1pta+n\) Alpha anchor render width anchor width.`;
     const result = layoutSimpleTexParagraph(source, {
       paragraphId: "tex:line-initial-math-operator",
@@ -2122,7 +2125,7 @@ describe("TeX math SVG rendering", () => {
       segment.kind === "math"
     );
     expect(mathSegment?.text).toBe(String.raw`+\kern-1pta+n`);
-    expect(mathSegment?.mathSvgBody).not.toContain('data-tex-font="cmr10" data-tex-glyph="43" data-source-start="23"');
+    expect(mathSegment?.mathSvgBody).toContain('data-tex-font="cmr10" data-tex-glyph="43" data-source-start="23"');
     expect(mathSegment?.mathSvgBody).toContain('data-tex-font="cmmi10" data-tex-glyph="97"');
     expect(mathSegment?.caretStops?.[0]).toBeCloseTo(mathSegment?.x ?? 0, 6);
 

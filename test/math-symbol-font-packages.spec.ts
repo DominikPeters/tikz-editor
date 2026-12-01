@@ -22,6 +22,7 @@ import {
   type TexMathHListItem,
 } from "../packages/core/src/text/tex/index.js";
 import { scanTexMathFontPackageUses, texMathFontPackagesFromUses, withTexMathFontPackages } from "../packages/core/src/text/tex/math/package-fonts.js";
+import { boldMathVersion } from "../packages/core/src/text/tex/math/layout.js";
 
 // bbm (\mathbbm, vendored traced outlines), dsfont (\mathds), bbold (\mathbb)
 // and pifont (\ding, \Pisymbol), the last three read from a TeX installation.
@@ -109,6 +110,44 @@ describe("bbm's vendored fonts", () => {
   it("leaves out a character bbm lacks, as TeX does, and keeps symbols in their math fonts", () => {
     expect(layoutTexMathList(parseTexMath(String.raw`\mathbbm{3}`).list).supported).toBe(false);
     expect(layout(String.raw`\mathbbm{A+(B)}`).glyphs.map(glyph => glyph.font)).toEqual(["bbm10", "cmr10", "cmr10", "bbm10", "cmr10"]);
+  });
+
+  it.each([
+    // \boldmath: ubbm.fd's U/bbm/bx/n (bbmbx5-10, 12) and ubbmss.fd's
+    // U/bbmss/bx/n (bbmssbx10); \mathbbmtt has no bold version. \wd and
+    // dvitype positions from pdfLaTeX. The preview set the regular designs.
+    [String.raw`\mathbbm{R}_{\mathbbm{N}_{\mathbbm{1}}}\mathbbmss{Q}\mathbbmtt{T}`, 10, 37.45816,
+      [["bbmbx10", 82, 0], ["bbmbx7", 78, 9.70827], ["bbmbx5", 49, 17.47214], ["bbmssbx10", 81, 22.7915], ["bbmtt10", 84, 32.20821]]],
+    [String.raw`\mathbbm{R}_{\mathbbm{N}}\mathbbmss{Q}_{\mathbbmss{Q}}`, 12, 39.6807,
+      [["bbmbx12", 82, 0], ["bbmbx8", 78, 11.34723], ["bbmssbx10", 81, 20.34727], ["bbmssbx10", 81, 31.64732]]],
+  ] as const)("lays out %s at %spt in the bold math version as pdfLaTeX", (source, size, width, glyphs) => {
+    const result = layout(source, size, boldMathVersion(luaLatexAmsMathFontProfile, texLength(size)));
+    expect(result.width).toBeCloseTo(width, 4);
+    expect(result.glyphs.map(glyph => [glyph.font, glyph.code])).toEqual(glyphs.map(([font, code]) => [font, code]));
+    result.glyphs.forEach((glyph, index) => expect(glyph.x).toBeCloseTo(glyphs[index]?.[2] ?? Number.NaN, 4));
+  });
+});
+
+describe("LaTeX's math alphabets", () => {
+  it.each([
+    // ot1cmr.fd and ot1cmtt.fd choose a design by size (cmti8 and cmbx6 at
+    // 12pt's script sizes, cmbx9 at 9pt), not the 10pt article's
+    // script-style designs (cmti7, cmbx7, cmbx5) the preview used.
+    [String.raw`\mathit{a}_{\mathit{b}_{\mathit{c}}}\mathrm{d}_{\mathrm{e}_{\mathrm{f}}}\mathbf{g}_{\mathbf{h}_{\mathbf{k}}}\mathtt{m}_{\mathtt{n}}`, 12, 57.11299, false,
+      [["cmti12", 0], ["cmti8", 6.00005], ["cmti7", 9.95006], ["cmr12", 14.51019], ["cmr8", 21.0379], ["cmr6", 24.81573],
+        ["cmbx12", 28.60736], ["cmbx8", 35.35736], ["cmbx6", 40.80185], ["cmtt12", 46.18793], ["cmtt8", 52.36293]]],
+    [String.raw`\mathit{a}\mathbf{g}_{\mathbf{h}_{\mathbf{k}}}\mathtt{m}`, 9, 25.08803, false,
+      [["cmti9", 0], ["cmbx9", 5.4341], ["cmbx6", 10.75903], ["cmbx5", 15.3701], ["cmtt9", 20.36308]]],
+    // fontmath.ltx's bold version: \mathit is cmbxti10, \mathrm cmbx,
+    // \mathsf cmssbx10; amsfonts' bold \mathfrak eufb, \mathcal cmbsy.
+    [String.raw`\mathit{a}_{\mathit{b}}\mathrm{d}_{\mathrm{e}}\mathsf{h}\mathcal{L}\mathfrak{G}`, 10, 44.48909, true,
+      [["cmbxti10", 0], ["cmbxti10", 5.91104], ["cmbx10", 10.68683], ["cmbx7", 17.07568], ["cmssbx10", 21.72221], ["cmbsy10", 27.33334], ["eufb10", 35.21524]]],
+  ] as const)("sets %s at %spt as pdfLaTeX", (source, size, width, bold, glyphs) => {
+    const result = layout(source, size, bold ? boldMathVersion(luaLatexAmsMathFontProfile, texLength(size)) : luaLatexAmsMathFontProfile);
+    // Within 5sp: eleven glyphs' widths, each rounded to TeX's scaled points.
+    expect(Math.abs(result.width - width)).toBeLessThan(1e-4);
+    expect(result.glyphs.map(glyph => glyph.font)).toEqual(glyphs.map(([font]) => font));
+    result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (glyphs[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
   });
 });
 

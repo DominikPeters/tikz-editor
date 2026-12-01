@@ -141,6 +141,16 @@ export const DEFAULT_COMPUTER_MODERN_MATH_FONTS = [
   "cmss9",
   "cmss12",
   "cmss17",
+  // The other OT1 cmti, cmbx and cmtt designs math alphabets load by size.
+  "cmti8",
+  "cmti9",
+  "cmti12",
+  "cmbx6",
+  "cmbx8",
+  "cmbx9",
+  "cmbx12",
+  "cmtt9",
+  "cmtt12",
 ] as const;
 
 export type DefaultComputerModernMathFont = typeof DEFAULT_COMPUTER_MODERN_MATH_FONTS[number];
