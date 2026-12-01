@@ -211,6 +211,8 @@ export type PreparedFrameFlowItem =
       naturalHeight: number;
       boxHeight: number;
       endingDepth: number;
+      /** The \baselineskip in force where the block starts (a size declaration before it). */
+      baselineSkip?: number;
     }
   | {
       kind: "tikzpicture";

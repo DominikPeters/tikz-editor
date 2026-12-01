@@ -74,6 +74,12 @@ export type BeamerReferenceContext = BeamerReferenceIndex & {
   currentSectionId?: string | null;
   /** Live item separation for Beamer shrink/squeeze frames. */
   crampedLists?: boolean;
+  /**
+   * The source offsets of the frame's `\item`s that group their body in
+   * actionenv (those with an overlay specification, their own or their
+   * list's default). Omitted: every item does.
+   */
+  groupedListItems?: ReadonlySet<number>;
   arrayPackage?: boolean;
   tableRegisters?: TexTabularRegisters;
   step: number;

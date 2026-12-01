@@ -54,6 +54,10 @@ export interface TexParagraphLayoutOptions {
   readonly commitPostDisplayParagraph?: NonNullable<TexLayoutIrOptions["commitPostDisplayParagraph"]>;
   readonly resolveBlockBox?: NonNullable<TexLayoutIrOptions["resolveBlockBox"]>;
   readonly namedFontSizes?: TexLayoutIrOptions["namedFontSizes"];
+  /** See SimpleTexParagraphIrOptions.forcedBreaksEndParagraphs. */
+  readonly forcedBreaksEndParagraphs?: boolean;
+  /** See SimpleTexParagraphIrOptions.ungroupedListItems. */
+  readonly ungroupedListItems?: readonly number[];
   readonly paragraphId?: string;
   readonly width: number;
   /**
@@ -146,6 +150,8 @@ export function layoutSimpleTexParagraph(
       fontSizePt: texFontSizePt(font),
       ...(options.baselineSkip !== undefined ? { baselineSkipPt: options.baselineSkip } : {}),
       ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
+      ...(options.forcedBreaksEndParagraphs === true ? { forcedBreaksEndParagraphs: true } : {}),
+      ...(options.ungroupedListItems !== undefined ? { ungroupedListItems: options.ungroupedListItems } : {}),
     }
   );
   const fallbackReason = analysis.fallbackReason;

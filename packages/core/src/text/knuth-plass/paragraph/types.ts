@@ -189,6 +189,8 @@ export interface BreakDecision {
   sourceOffset: number;
   visibleHyphen: boolean;
   lineLeading?: string;
+  /** The baselineskip of the paragraph a forced `\\` (LaTeX's `\@centercr`) ends. */
+  baselineSkip?: number;
   hyphenSource?: 'automatic' | 'explicit';
   splitOffset?: number;
   flagged?: boolean;

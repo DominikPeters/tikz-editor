@@ -122,6 +122,8 @@ export interface TexLineBox {
   readonly targetWidth: TexLength;
   readonly metrics: TexBoxMetrics;
   readonly lineLeading?: string;
+  /** The baselineskip of the paragraph this line's `\\` (LaTeX's `\@centercr`) ends, for its lines. */
+  readonly paragraphEndBaselineSkip?: TexLength;
   readonly preDisplaySize?: TexLength;
 }
 

@@ -197,10 +197,12 @@ export function positionPreparedFrameFlow(
         previousDepth = spacing.endingDepthPt;
         continue;
       }
+      // The glue above the block's first box takes the \baselineskip in
+      // force where it starts (\tiny before it: \lineskip under a tall title).
       const glue = verticalInterlineGlue(
         previousDepth,
         item.boxHeight,
-        baselineSkip
+        item.baselineSkip ?? baselineSkip
       );
       const referenceY = cursor + glue + item.boxHeight;
       const contentTop = referenceY - item.boxHeight;

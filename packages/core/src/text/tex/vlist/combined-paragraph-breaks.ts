@@ -215,5 +215,6 @@ function createForcedBreakDecision(
     visibleHyphen: false,
     flagged: false,
     ...(forcedBreak.lineLeading !== undefined ? { lineLeading: forcedBreak.lineLeading } : {}),
+    ...(forcedBreak.baselineSkip !== undefined ? { baselineSkip: forcedBreak.baselineSkip } : {}),
   };
 }

@@ -718,6 +718,9 @@ async function renderBeamerFrameStep(params: {
     layoutFailures: new Map(),
     itemActionCommitsParagraph: (mapped, sourceEnd) => beamerItemActionCommitsParagraph(mapped, sourceEnd, bodyIr.overlays.items, bodyIr.overlays.commands),
     crampedLists: shrink != null || (frame.options?.entries.some(entry => entry.key === "squeeze") ?? false),
+    // A document-wide \beamerdefaultoverlayspecification groups every item.
+    ...(/\\beamerdefaultoverlayspecification(?![A-Za-z@])/u.test(source) ? {}
+      : { groupedListItems: new Set(bodyIr.overlays.items.map(item => item.commandSpan.from)) }),
     ...(allowFrameBreaks != null ? { continuationBreaks: collectBeamerContinuationBreaks(context.syntax, frame) } : {}),
     // Rounded blocks are minipages; an interpreted block is laid out by its template.
     footnotes: buildBeamerFrameFootnotes(document, context.syntax, frame, context.overlaysByFrameId, step, theme.templates.block.id.includes("/rounded") && !interpretedBlockPair(theme, "block")),
@@ -1959,6 +1962,7 @@ async function prepareFrameFlow(params: {
           naturalHeight: block.naturalHeight,
           boxHeight: block.flowBoxHeight,
           endingDepth: block.endingDepth,
+          baselineSkip: bodyFont.lineHeightPt,
         });
       }
       continue;
@@ -4604,6 +4608,20 @@ function projectBeamerAlertWeight(mapped: MappedText, owner: Span): MappedText {
   return concatMappedText(parts);
 }
 
+/**
+ * The offsets in `mapped` of the `\item`s that open no group: a plain
+ * `\item` is LaTeX's, and only an item with an overlay specification is
+ * wrapped in actionenv, so a declaration in one item holds in the next.
+ */
+function beamerUngroupedListItems(mapped: MappedText, grouped: ReadonlySet<number>): number[] {
+  const ungrouped: number[] = [];
+  for (const match of mapped.text.matchAll(/\\item(?![A-Za-z@])/gu)) {
+    const origin = mapped.sourceMap.charOrigins[match.index];
+    if (origin?.kind === "direct" && !grouped.has(origin.from)) ungrouped.push(match.index);
+  }
+  return ungrouped;
+}
+
 function layoutParagraph(params: {
   mapped: MappedText;
   sourceSpan: Span;
@@ -4765,6 +4783,7 @@ function layoutParagraph(params: {
     inheritedItemLabels: [...(params.references.inlineFlowItemLabels?.values() ?? [])].filter(transfer => mapped.sourceMap.charOrigins.some(origin => origin.kind === "direct" && origin.from === transfer.targetOffset)).flatMap(transfer => transfer.labels),
     commitPostDisplayParagraph: (sourceEnd: number) => params.references.itemActionCommitsParagraph?.(mapped, sourceEnd) ?? false,
     namedFontSizes: Object.fromEntries(namedSizes.map(([name, sizePt, baselineSkipPt]) => [name, { sizePt, baselineSkipPt }])),
+    ...(params.references.groupedListItems ? { ungroupedListItems: beamerUngroupedListItems(mapped, params.references.groupedListItems) } : {}),
     resolveBlockBox: (box: SimpleTexBoxBlockItem): readonly TexVListItem[] | undefined => {
       const origin = mapped.sourceMap.charOrigins[box.sourceStart];
       const external = origin?.kind === "direct" ? params.references.inlineFlow?.find(item => item.span.from === origin.from && Math.abs(item.width - params.bounds.width) < .001) ?? params.references.inlineFlow?.find(item => item.span.from === origin.from) : undefined;
@@ -4803,6 +4822,9 @@ function layoutParagraph(params: {
     ...(params.alignment === "left" && !params.justify
       ? { rightskipStretch: Number.POSITIVE_INFINITY }
       : {}),
+    // With \raggedright (and \centering, \raggedleft) `\\` is \@centercr,
+    // which ends the paragraph at the size in force there.
+    ...(!params.justify ? { forcedBreaksEndParagraphs: true } : {}),
     spaceGlueProfile: params.spaceGlueProfile ?? (
       params.alignment === "left" ||
         /\\(?:begin\s*\{\s*center\s*\}|centering)(?![A-Za-z@])/u.test(

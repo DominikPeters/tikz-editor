@@ -428,9 +428,11 @@ function glueItemFromSimpleTexVerticalGlue(
   item: SimpleTexVerticalGlueBlockItem,
   font: ResolvedTexFont | undefined
 ): TexGlueItem {
+  // TeX's em is the font's quad (\fontdimen6): 0.99361 of 10.95pt in ecss1095,
+  // 1.174 of 6pt in ecss0600; Computer Modern's and Latin Modern's are 1.
   const relativeUnitPt = item.relativeSize && font
     ? item.relativeSize.unit === "em"
-      ? Number(font.atPt)
+      ? Number(font.atPt) * font.data.fontdimen.quad
       : Number(font.atPt) * font.data.fontdimen.xheight
     : null;
   const itemScopePath = scopePathForVerticalBlockItem(item);

@@ -217,6 +217,11 @@ export interface SimpleTexLineBreakNode extends SimpleTexSourceRange {
   readonly lineLeading?: string;
   /** LaTeX `\linebreak[n]`; omitted for forced `\\` and `\newline`. */
   readonly priority?: 0 | 1 | 2 | 3 | 4;
+  /**
+   * A `\\` that is LaTeX's `\@centercr` ends the paragraph: the lines
+   * before it take the baselineskip in force here, not the one at `\par`.
+   */
+  readonly paragraphEndBaselineSkip?: TexLength;
 }
 
 export interface SimpleTexMathNode extends SimpleTexSourceRange {
@@ -886,6 +891,8 @@ export interface SimpleTexParagraphSegment {
   readonly forcedBreakAfter?: {
     readonly sourceOffset: number;
     readonly lineLeading?: string;
+    /** SimpleTexLineBreakNode.paragraphEndBaselineSkip. */
+    readonly baselineSkip?: TexLength;
   };
 }
 
@@ -1057,6 +1064,19 @@ export interface SimpleTexParagraphIrOptions {
   readonly descriptionLabelWidths?: ReadonlyMap<number, number>;
   /** Identifies all color alias results; change this when any alias changes. */
   readonly colorResolverCacheKey?: string;
+  /**
+   * `\\` is LaTeX's `\@centercr` everywhere (beamer.cls installs `\raggedright`
+   * for the whole document): it ends the paragraph, so the glue above a
+   * paragraph's first line takes the baselineskip in force at its first `\\`.
+   */
+  readonly forcedBreaksEndParagraphs?: boolean;
+  /**
+   * With groupListItemBodies: the source offsets of the items that do not
+   * group their body. Beamer's actionenv opens only for an item with an
+   * overlay specification (its own or its list's default). Omitted: every
+   * item does.
+   */
+  readonly ungroupedListItems?: readonly number[];
 }
 
 export function getSimpleTexFallbackReason(text: string, width: number): string | null {
@@ -1438,6 +1458,7 @@ function buildSimpleTexParagraphIr(
       [...(options?.descriptionLabelWidths ?? [])],
       options?.listDimensionFontSizePt ?? null, options?.listLabelSepEm ?? null,
       options?.boxesClearingPendingItemLabels, options?.inheritedItemLabels, options?.fontSizePt, options?.baselineSkipPt, options?.namedFontSizes, options?.listBodyFontSizes, options?.listBodyBaselineSkips, options?.listBodyDisplaySkipCommands, options?.groupListItemBodies,
+      options?.forcedBreaksEndParagraphs ?? false, options?.ungroupedListItems ?? null,
     ])
     : null;
   if (key !== null) {
@@ -4931,7 +4952,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
   const initialState: SizeState = { sizePt: initialSize, fontDeclarations: [], ...(initialBaseline !== undefined ? { baselineSkip: initialBaseline } : {}), normalFontSizePt };
   let sizeState: SizeState = initialState;
   const sizeScopes: SizeState[] = [];
-  const sizeEnvironments: { name: string; outer: SizeState; item?: SizeState }[] = [];
+  const sizeEnvironments: { name: string; outer: SizeState; item?: SizeState | undefined }[] = [];
   const sizeHistory: Array<{ from: number; state: SizeState }> = [{ from: sourceOffset, state: sizeState }];
   // Class size macros also select baselines; explicit \fontsize keeps the
   // previously installed display skips. Groups restore both sets of registers.
@@ -4944,8 +4965,10 @@ function buildSimpleTexParagraphBlocksFromNodes(
     large: 14, Large: 18, LARGE: 22, huge: 25, Huge: 30,
   };
   const resolveSizeNodes = (nodes: readonly SimpleTexNode[]): SimpleTexNode[] => nodes.map(node => {
-    // Environments are TeX groups. Beamer additionally groups every item's
-    // body in actionenv, including items with the default overlay specification.
+    // Environments are TeX groups. Beamer additionally groups an item's body
+    // in actionenv when the item has an overlay specification (its own or its
+    // list's default); a plain \item opens no group, so a declaration in one
+    // item holds in the next.
     if (node.kind === "environment-boundary") {
       if (node.boundary === "begin") sizeEnvironments.push({ name: node.name, outer: sizeState });
       else {
@@ -4956,8 +4979,9 @@ function buildSimpleTexParagraphBlocksFromNodes(
     if (node.kind === "item" && options?.groupListItemBodies) {
       const environment = sizeEnvironments.at(-1);
       if (environment) {
+        // The previous item's group ends here; this item's opens.
         sizeState = environment.item ?? sizeState;
-        environment.item = sizeState;
+        environment.item = !options.ungroupedListItems?.includes(node.sourceStart) ? sizeState : undefined;
         sizeHistory.push({ from: node.sourceStart, state: sizeState });
       }
     }
@@ -5010,7 +5034,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
   type AlignmentState = NonNullable<SimpleTexParagraphBlock["alignmentGroupState"]>;
   let alignmentState: AlignmentState = {};
   const alignmentScopes: AlignmentState[] = [];
-  const alignmentEnvironments: { outer: AlignmentState; item?: AlignmentState }[] = [];
+  const alignmentEnvironments: { outer: AlignmentState; item?: AlignmentState | undefined }[] = [];
   const alignmentHistory: { from: number; state: AlignmentState }[] = [{ from: sourceOffset, state: alignmentState }];
   const hasAlignmentGroups = options?.groupListItemBodies === true || sourceNodes.some(node => node.kind === "style-declaration" && node.sizeScope?.name === "");
   for (const node of sourceNodes) {
@@ -5027,7 +5051,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
       const environment = alignmentEnvironments.at(-1);
       if (environment) {
         alignmentState = environment.item ?? alignmentState;
-        environment.item = alignmentState;
+        environment.item = !options.ungroupedListItems?.includes(node.sourceStart) ? alignmentState : undefined;
       }
     }
     if (node.kind === "style-declaration" && node.sizeScope?.boundary === "begin") alignmentScopes.push(alignmentState);
@@ -5079,7 +5103,6 @@ function buildSimpleTexParagraphBlocksFromNodes(
     readonly displaySkipCommand?: SimpleTexDisplayMathState["displaySkipCommand"];
     labelFontSizePt?: TexLength;
     spacing?: SimpleTexListContext["spacing"];
-    fontState?: SimpleTexFontState;
   }
   interface ActiveSimpleTexEnvironment {
     readonly name: SimpleTexEnvironmentName;
@@ -5284,14 +5307,6 @@ function buildSimpleTexParagraphBlocksFromNodes(
         pendingParagraphVerticalAdjustments
       );
       const activeList = listStack.at(-1);
-      const inheritedFontState = activeList?.fontState;
-      if (activeList) {
-        for (const node of nodes) {
-          if (node.kind === "font-declaration") {
-            activeList.fontState = simpleTexFontStateForDeclaration(activeList.fontState ?? defaultSimpleTexFontState, node.command);
-          }
-        }
-      }
       // Declarations in vertical mode select registers without creating an
       // empty prose paragraph (notably assignments before the first item).
       if (nodes.every(declarationOnly) && !permitsEmpty) return;
@@ -5343,8 +5358,16 @@ function buildSimpleTexParagraphBlocksFromNodes(
         pending.show = false;
       }
       for (const role of scopeStack) if (role.kind === "trivlist") consumedTrivlistLabels.add(role);
-      const startingBaselineSkip = !activeList && (alignment !== undefined || scopeStack.some(role => role.kind === "trivlist"))
+      const forcedBreaksEndParagraphs = !activeList && (alignment !== undefined || options?.forcedBreaksEndParagraphs === true || scopeStack.some(role => role.kind === "trivlist"));
+      const startingBaselineSkip = forcedBreaksEndParagraphs
         ? sizeAt(firstParagraphEndingBreak(nodes) ?? end).baselineSkip : undefined;
+      if (forcedBreaksEndParagraphs) {
+        nodes = nodes.map((node) => {
+          if (node.kind !== "line-break" || !node.text.startsWith("\\\\") || (node.priority !== undefined && node.priority < 4)) return node;
+          const skip = sizeAt(node.sourceStart).baselineSkip;
+          return skip !== undefined ? { ...node, paragraphEndBaselineSkip: skip } : node;
+        });
+      }
       const block: SimpleTexParagraphBlock = {
         ...(beforeDisplay ? { preDisplayFontSizePt: activeList && (endSize.selectionFrom ?? -1) < activeList.sourceStart
           ? activeList.fontSizePt : endSize.sizePt } : {}),
@@ -5359,8 +5382,9 @@ function buildSimpleTexParagraphBlocksFromNodes(
         nodes: [...sizeAt(start).fontDeclarations.map(command => ({ kind: "font-declaration" as const,
           command, text: "", sourceStart: start, sourceEnd: start })), ...nodes],
         ...(sizeAt(start).fontDeclarations.length ? { inheritedFontDeclarations: sizeAt(start).fontDeclarations } : {}),
-        ...((listContext && inheritedFontState) || sizeAt(start).color !== undefined || initialBaselineSkip !== undefined ? { inheritedFontState: {
-          ...(listContext && inheritedFontState && sizeAt(start).fontDeclarations.length === 0 ? { family: inheritedFontState.family, series: inheritedFontState.series, shape: inheritedFontState.shape } : {}),
+        // An item's font declarations reach later items through the size
+        // state, unless an item group (Beamer's actionenv) restored it.
+        ...(sizeAt(start).color !== undefined || initialBaselineSkip !== undefined ? { inheritedFontState: {
           ...(sizeAt(start).color !== undefined ? { color: sizeAt(start).color } : {}),
           ...(initialBaselineSkip !== undefined ? { baselineSkipPt: initialBaselineSkip } : {}),
         } } : {}),
@@ -5502,7 +5526,6 @@ function buildSimpleTexParagraphBlocksFromNodes(
       ownLeftMarginEm: ownMargin,
       totalLeftMarginEm: (listStack.at(-1)?.totalLeftMarginEm ?? 0) + ownMargin,
     } as const;
-    const fontState = listStack.at(-1)?.fontState;
     listStack.push({
       ...(enumerateTemplate !== undefined ? { enumerateTemplate } : {}),
       sourceStart,
@@ -5517,7 +5540,6 @@ function buildSimpleTexParagraphBlocksFromNodes(
       fontSizePt: texLength(bodySize ?? inheritedSize),
       ...(displaySkipCommand !== undefined ? { displaySkipCommand } : {}),
       ...(bodySkip !== undefined || inheritedSkip !== undefined ? { baselineSkipPt: texLength(bodySkip ?? inheritedSkip ?? 12) } : {}),
-      ...(fontState !== undefined ? { fontState } : {}),
     });
     return scopeRole;
   };
@@ -6264,6 +6286,7 @@ export function splitSimpleTexParagraphSegments(
       {
         sourceOffset: node.sourceStart,
         ...(node.lineLeading !== undefined ? { lineLeading: node.lineLeading } : {}),
+        ...(node.paragraphEndBaselineSkip !== undefined ? { baselineSkip: node.paragraphEndBaselineSkip } : {}),
       }
     );
     index += 1;
@@ -6301,6 +6324,48 @@ function noIndentAfterForcedBreak(
     options.parindent !== undefined &&
     options.parindent > 0
   );
+}
+
+/** The font state after a font or style declaration, `fontState` being the state its enclosing list started in. */
+function simpleTexFontStateAfterDeclaration(
+  activeFontState: SimpleTexFontState,
+  node: SimpleTexFontDeclarationNode | SimpleTexStyleDeclarationNode,
+  fontState: SimpleTexFontState
+): SimpleTexFontState {
+  if (node.kind === "font-declaration") return simpleTexFontStateForDeclaration(activeFontState, node.command);
+  if (node.restoreFontDeclarations) {
+    const restored = node.restoreFontDeclarations.reduce(simpleTexFontStateForDeclaration, fontState);
+    activeFontState = { ...activeFontState, family: restored.family, series: restored.series, shape: restored.shape };
+  }
+  if (node.restoreColor === null) {
+    const { color: _color, ...restored } = activeFontState;
+    activeFontState = restored;
+  } else if (node.restoreColor !== undefined) activeFontState = { ...activeFontState, color: node.restoreColor };
+  return {
+    ...activeFontState,
+    ...(node.sizePt !== undefined ? { sizePt: node.sizePt } : {}),
+    ...(node.baselineSkipPt !== undefined ? { baselineSkipPt: node.baselineSkipPt } : {}),
+    ...(node.color !== undefined ? { color: node.color } : {}),
+    ...(node.tabularRegisters ? { tabularRegisters: { ...activeFontState.tabularRegisters, ...snapshotTabularRegisters(node.tabularRegisters, activeFontState) } } : {}),
+  };
+}
+
+/**
+ * The font state a list of inline nodes leaves in effect: its top-level font
+ * and size declarations (a group's end restores its own). A paragraph's
+ * forced line break (`\\`) keeps it, so the next line continues in it.
+ */
+export function simpleTexFontStateAfterNodes(
+  nodes: readonly SimpleTexInlineNode[],
+  fontState: SimpleTexFontState
+): SimpleTexFontState {
+  let activeFontState = fontState;
+  for (const node of nodes) {
+    if (node.kind === "font-declaration" || node.kind === "style-declaration") {
+      activeFontState = simpleTexFontStateAfterDeclaration(activeFontState, node, fontState);
+    }
+  }
+  return activeFontState;
 }
 
 export function simpleTexInlineNodesToTokens(
@@ -6499,31 +6564,8 @@ export function simpleTexInlineNodesToTokens(
       continue;
     }
 
-    if (node.kind === "font-declaration") {
-      activeFontState = simpleTexFontStateForDeclaration(
-        activeFontState,
-        node.command
-      );
-      continue;
-    }
-
-
-    if (node.kind === "style-declaration") {
-      if (node.restoreFontDeclarations) {
-        const restored = node.restoreFontDeclarations.reduce(simpleTexFontStateForDeclaration, fontState);
-        activeFontState = { ...activeFontState, family: restored.family, series: restored.series, shape: restored.shape };
-      }
-      if (node.restoreColor === null) {
-        const { color: _color, ...restored } = activeFontState;
-        activeFontState = restored;
-      } else if (node.restoreColor !== undefined) activeFontState = { ...activeFontState, color: node.restoreColor };
-      activeFontState = {
-        ...activeFontState,
-        ...(node.sizePt !== undefined ? { sizePt: node.sizePt } : {}),
-        ...(node.baselineSkipPt !== undefined ? { baselineSkipPt: node.baselineSkipPt } : {}),
-        ...(node.color !== undefined ? { color: node.color } : {}),
-        ...(node.tabularRegisters ? { tabularRegisters: { ...activeFontState.tabularRegisters, ...snapshotTabularRegisters(node.tabularRegisters, activeFontState) } } : {}),
-      };
+    if (node.kind === "font-declaration" || node.kind === "style-declaration") {
+      activeFontState = simpleTexFontStateAfterDeclaration(activeFontState, node, fontState);
       continue;
     }
 
