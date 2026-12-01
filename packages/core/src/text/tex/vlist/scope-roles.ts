@@ -38,6 +38,8 @@ export function texVBoxLayoutForScopeRole(
     const ownMarginWidth = texArticleQuoteOwnMarginWidth(role.depth, font);
     return {
       leftMarginWidth: ownMarginWidth,
+      // verse: \advance\leftmargin 1.5em after \rightmargin\leftmargin.
+      ...(role.variant === "verse" ? { paragraphLeftIndentWidth: texLength(1.5 * font.atPt * font.data.fontdimen.quad) } : {}),
       rightMarginWidth: ownMarginWidth,
       paragraphPolicy: {
         fallbackAlignment: "justified",

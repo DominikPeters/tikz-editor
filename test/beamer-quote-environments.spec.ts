@@ -67,6 +67,63 @@ First line.\par\begin{verse}A verse line\\ another verse line\end{verse}After.
       ["ecss1095", 28.45275, 61.03198]]);
   });
 
+  it("spaces verse's stanzas by its \\parsep in its own font, and hangs its wrapped lines", async () => {
+    // ecti1095's quad is 1.014165 of the size, not ecss1095's 0.99361;
+    // \leftmargin is 1.5em wider, each line outdented 1.5em.
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+First line.
+\begin{verse}
+A verse line\\
+another line
+
+Second stanza line\\
+and its end
+\end{verse}
+After.
+\end{frame}`), [["ecss1095", 28.45275, 19.29048], ["ecti1095", 50.35281, 30.83197], ["ecti1095", 50.35281, 44.43197],
+      ["ecti1095", 50.35281, 66.36081], ["ecti1095", 50.35281, 79.96081], ["ecss1095", 28.45275, 96.56082]]);
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+\begin{verse}
+A verse line that is long enough to wrap onto a second line of the verse here\\
+Short line
+\end{verse}
+\end{frame}`), [["ecti1095", 50.35281, 17.23196], ["ecti1095", 67.01046, 30.83197], ["ecti1095", 50.35281, 44.43197]]);
+  });
+
+  it("sets a quote in a list item where TeX's box goes", async () => {
+    // After the item's text the box is in that paragraph's line, which the
+    // list indents; after a blank line it is a box in the vertical list,
+    // which the list does not indent. The preview indented both.
+    const item = (gap: string) => String.raw`\begin{frame}[t]
+\begin{itemize}\item One${gap}\begin{quote}Nested quote jy\end{quote}
+\item Three\end{itemize}
+\end{frame}`;
+    expectLineStarts(await lineStarts(item("\n")), [["msam10", 36.36111, 21.04048], ["ecss1095", 50.35281, 22.29048],
+      ["ecsi1095", 72.25286, 33.28176], ["msam10", 36.36111, 52.7604], ["ecss1095", 50.35281, 54.0104]]);
+    expectLineStarts(await lineStarts(item("\n\n")), [["msam10", 36.36111, 21.04048], ["ecss1095", 50.35281, 22.29048],
+      ["ecsi1095", 50.35281, 33.28176], ["msam10", 36.36111, 52.7604], ["ecss1095", 50.35281, 54.0104]]);
+  });
+
+  it("paints \\setbeamercolor{quote}'s background and sets its foreground", async () => {
+    // latex + dvitype: a 307.29pt rule, as tall as the box (16.12pt),
+    // `color push rgb 1 0.8 0.8`; the text in rgb 0 0 1.
+    const source = String.raw`\documentclass{beamer}
+\usepackage[T1]{fontenc}
+\setbeamercolor{quote}{bg=red!20,fg=blue}
+\begin{document}
+\begin{frame}[t]
+First line.\par\begin{quote}Quoted text jy\end{quote}After.
+\end{frame}
+\end{document}`;
+    const render = await withTexGlyphOutlines(() => prepareBeamerDocument(source).renderFrame({ frameIndex: 0 }));
+    const json = JSON.stringify(render);
+    expect(json).toContain(String.raw`width=\"307.289764\" height=\"16.119939\" fill=\"#ffcccc\"`);
+    expect(json).toMatch(/"text":"Quoted","sourceKind":"text","fontId":"ecsi1095","fontAtPt":10\.95,"color":"#0000ff"/u);
+    expectLineStarts(buildNativeBeamerPageTrace(render, computerModernTexMetricProvider).lines
+      .map(line => [line.glyphs[0]?.fontName ?? "", line.glyphs[0]?.x ?? Number.NaN, line.glyphs[0]?.y ?? Number.NaN] as const),
+    [["ecss1095", 28.45275, 19.29048], ["ecsi1095", 50.35281, 31.28176], ["ecss1095", 28.45275, 50.0104]]);
+  });
+
   it("places a quote that starts the frame, or two in a row, as boxes", async () => {
     expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
 \begin{quote}Quoted text\end{quote}

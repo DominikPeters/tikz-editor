@@ -102,7 +102,8 @@ describe("Beamer theme resolution", () => {
         }),
       })
     );
-    expect(theme.dimensions.textMarginLeftPt).toBe(10.95);
+    // 1em: the quad of lmsans10 at 10.95pt, in scaled points (717619sp).
+    expect(theme.dimensions.textMarginLeftPt).toBeCloseTo(10.95, 4);
     expect(theme.colors.frametitle).toEqual({
       parent: "titlelike",
     });

@@ -100,6 +100,10 @@ export interface TexListLayoutProfile {
    * sides.
    */
   readonly boxedQuotes?: boolean;
+  /** The background (CSS color) of each boxed quote environment's \beamercolorbox, when its color has one. */
+  readonly quoteBackgrounds?: Readonly<Partial<Record<"quote" | "quotation" | "verse", string>>>;
+  /** The em of verse's font (\rmfamily\itshape) at a size, for its \leftmargin and \parsep. */
+  readonly verseEmPt?: (sizePt: number) => number;
   /** LaTeX suppresses the first list's opening glue in a fresh minipage. */
   readonly suppressInitialTopsep?: boolean;
   readonly leftMarginEmByDepth: readonly number[];

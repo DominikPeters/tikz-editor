@@ -167,7 +167,7 @@ function texParagraphScopeLayout(
   let scopedLeftMarginWidth = texLength(0);
   let scopedRightMarginWidth = texLength(0);
   for (const ancestor of ancestors) {
-    const left = ancestor.layout?.leftMarginWidth ?? texLength(0);
+    const left = texLength((ancestor.layout?.leftMarginWidth ?? 0) + (ancestor.layout?.paragraphLeftIndentWidth ?? 0));
     const right = ancestor.layout?.rightMarginWidth ?? texLength(0);
     leftMarginWidth = texLength(leftMarginWidth + left);
     rightMarginWidth = texLength(rightMarginWidth + right);
