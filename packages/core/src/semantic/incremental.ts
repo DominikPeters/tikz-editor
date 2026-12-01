@@ -1,4 +1,5 @@
 import { requireDefined } from "../utils/invariants.js";
+import { documentMathFontPackages } from "./math-font-packages.js";
 import { requireArrayValue } from "../utils/collections.js";
 import { finishWork, runCooperatively, type CooperativeWorkOptions } from "./cooperative-work.js";
 import type { Span, TikzFigure } from "../ast/types.js";
@@ -412,7 +413,9 @@ function initialSemanticState(figure: TikzFigure, source: string, options: Evalu
   const { sourceFingerprint: _sourceFingerprint, textEngine, graphicsResolver, ...values } = options;
   return {
     valueKey: JSON.stringify([values, figure.options?.raw ?? null,
-      figure.body.filter(statement => statement.span.to <= figure.span.from).map(statement => source.slice(statement.span.from, statement.span.to))]),
+      figure.body.filter(statement => statement.span.to <= figure.span.from).map(statement => source.slice(statement.span.from, statement.span.to)),
+      // The preamble's symbol-font packages (bbold's \mathbb) change node math.
+      documentMathFontPackages(source, figure.span.from).packages]),
     textEngine: textEngine ?? null,
     graphicsKey: graphicsResolver?.cacheKey ?? null
   };

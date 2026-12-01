@@ -1,4 +1,5 @@
 import { requireArrayValue } from "../../utils/collections.js";
+import { scanBeamerMathFontPackages } from "./fontenc.js";
 import { parseOptionListRaw } from "../../options/parse.js";
 import type { Span } from "../../ast/types.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
@@ -129,6 +130,8 @@ export function resolveBeamerTheme(
     if (hyphenation) font.hyphenation = hyphenation;
   }
   applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
+  const mathFontPackages = scanBeamerMathFontPackages(preamble).packages;
+  if (mathFontPackages) for (const font of Object.values(state.fonts)) font.mathFontPackages = mathFontPackages;
   const lineSpread = Number(state.options["line-spread"] ?? 1);
   for (const role of ["normal-text", "block-body", "frame-title"] as const) {
     state.fonts[role] = { ...state.fonts[role], lineHeightPt: state.fonts[role].lineHeightPt * lineSpread };

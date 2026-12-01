@@ -1,4 +1,5 @@
 import type { ParagraphLayoutReport } from "./knuth-plass/index.js";
+import type { TexMathFontPackages } from "./tex/math/package-fonts.js";
 import { preloadEnglishHyphenator } from "./knuth-plass/paragraph/hyphenate.js";
 import {
   computerModernTexMetricProvider,
@@ -308,7 +309,8 @@ async function initializeEngine(
         fontSizePt,
         alignment,
         request.graphicsResolver?.cacheKey ?? null,
-        request.colorResolver?.cacheKey ?? null
+        request.colorResolver?.cacheKey ?? null,
+        request.mathFontPackages ?? null
       );
       const cacheKey = bindingKey(layoutCacheKey, layoutInput.sourceMap);
 
@@ -327,6 +329,7 @@ async function initializeEngine(
           ...(layoutInput.sourceMap !== undefined ? { sourceMap: layoutInput.sourceMap } : {}),
           ...(request.graphicsResolver !== undefined ? { graphicsResolver: request.graphicsResolver } : {}),
           ...(request.colorResolver !== undefined ? { colorResolver: request.colorResolver } : {}),
+          ...(request.mathFontPackages !== undefined ? { mathFontPackages: request.mathFontPackages } : {}),
           ...(options.mathFontProfile !== undefined ? { mathFontProfile: options.mathFontProfile } : {}),
           ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
           nextParagraphId,
@@ -392,6 +395,7 @@ function buildTexSharedLayout(params: {
   readonly graphicsResolver?: DocumentGraphicsResolver;
   readonly colorResolver?: NodeTextColorResolver;
   readonly mathFontProfile?: TexMathFontProfile;
+  readonly mathFontPackages?: TexMathFontPackages;
   readonly namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"];
   readonly nextParagraphId: () => string;
 }): TexSharedLayout | null {
@@ -443,6 +447,7 @@ function buildTexSharedLayout(params: {
       ...(params.mathFontProfile
         ? { fontProfile: params.mathFontProfile }
         : {}),
+      ...(params.mathFontPackages ? { mathFontPackages: params.mathFontPackages } : {}),
     }),
     ...(params.graphicsResolver
       ? { graphicsResolver: params.graphicsResolver }
@@ -563,6 +568,7 @@ function buildTexTextCacheEntry(params: {
   readonly graphicsResolver?: DocumentGraphicsResolver;
   readonly colorResolver?: NodeTextColorResolver;
   readonly mathFontProfile?: TexMathFontProfile;
+  readonly mathFontPackages?: TexMathFontPackages;
   readonly nextParagraphId: () => string;
 }): CachedRenderEntry | null {
   const shared = buildTexSharedLayout(params);
@@ -901,7 +907,8 @@ function measurementKey(
   fontSizePt: number,
   alignment: NodeTextParagraphAlignment | null,
   graphicsResolverCacheKey: string | null,
-  colorResolverCacheKey: string | null
+  colorResolverCacheKey: string | null,
+  mathFontPackages: TexMathFontPackages | null
 ): string {
   return JSON.stringify({
     text,
@@ -910,6 +917,7 @@ function measurementKey(
     alignment,
     graphicsResolverCacheKey,
     colorResolverCacheKey,
+    ...(mathFontPackages ? { mathFontPackages } : {}),
     fontStyle: font.fontStyle,
     fontWeight: font.fontWeight,
     fontFamily: font.fontFamily,

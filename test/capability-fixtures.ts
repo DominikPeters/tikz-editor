@@ -359,6 +359,7 @@ export const capabilityFixtures: Record<string, string> = {
 \end{tikzpicture}`,
   text_tabular: String.raw`\begin{tikzpicture}\node {\begin{tabular}{lr}\toprule Alpha & Value\\ \midrule Beta & 2\\ \bottomrule\end{tabular}};\end{tikzpicture}`,
   text_math_fonts: String.raw`\begin{tikzpicture}\node {$\bm{x}_i+\boldsymbol{\alpha}+5\%+|X|+\|X\|+\vert X\vert+\Vert X\Vert+a/b+n!;x?$};\end{tikzpicture}`,
+  text_math_symbol_fonts: String.raw`\begin{tikzpicture}\node {$\mathbbm{1}_{A}+\mathds{R}^n$ \ding{51}};\end{tikzpicture}`,
   text_transform_boxes: String.raw`\begin{tikzpicture}\node {Before \rotatebox{90}{Alpha} \scalebox{.8}{Beta} After};\end{tikzpicture}`,
   beamer_frame_shrink: String.raw`\documentclass{beamer}\begin{document}\begin{frame}[shrink=20]{Title}\begin{enumerate}\item Alpha\item Beta\end{enumerate}\end{frame}\end{document}`,
   beamer_titlepages: String.raw`\documentclass{beamer}\usetheme{moloch}\title{Title}\subtitle{Subtitle}\author{Author}\date{}\titlegraphic{\rule{20pt}{10pt}}\begin{document}\maketitle\end{document}`,

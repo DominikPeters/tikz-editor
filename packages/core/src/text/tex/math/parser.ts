@@ -122,7 +122,7 @@ export function isTexMathTypesettingCommand(command: string): boolean {
     atomClassCommandName(command) !== null || texMathCommandFamily(command) === "dirac" || operatorLimitsCommandName(command) !== null ||
     fractionCommandStyle(command) !== null || binomialCommandStyle(command) !== null ||
     modularArithmeticCommandName(command) !== null || mathtoolsColonRelationCommandName(command) !== null ||
-    ["sqrt", "left", "right", "middle", "operatorname", "not", "text"].includes(commandName(command));
+    ["sqrt", "left", "right", "middle", "operatorname", "not", "text", "ding", "Pisymbol"].includes(commandName(command));
 }
 
 /**
@@ -672,6 +672,9 @@ class TexMathParser {
       const alphabet = alphabetCommandName(token.text);
       if (alphabet) {
         return this.parseAlphabet(alphabet, allowScripts);
+      }
+      if (commandName(token.text) === "ding" || commandName(token.text) === "Pisymbol") {
+        return this.parsePiSymbol(allowScripts);
       }
       const accent = accentCommandName(token.text);
       if (accent) {
@@ -1688,6 +1691,49 @@ class TexMathParser {
         kind: "alphabet",
         alphabet,
         list: content?.list ?? emptyList(command.sourceSpan.end),
+        commandSourceSpan: command.sourceSpan,
+        sourceSpan,
+      },
+      sourceSpan,
+    }, allowScripts);
+  }
+
+  /**
+   * pifont's `\ding{n}` (`\Pisymbol{pzd}{n}`) and `\Pisymbol{psy}{n}`: the
+   * character in slot n of Zapf Dingbats or Symbol, an ordinary atom. (In
+   * math mode TeX would read the `\char` through its mathcode; the editor
+   * draws the symbol, as in text, where these commands are used.)
+   */
+  private parsePiSymbol(allowScripts: boolean): TexMathAtom {
+    const command = this.advance();
+    let alphabet: "pzd" | "psy" = "pzd";
+    if (commandName(command.text) === "Pisymbol") {
+      const family = this.parseRequiredRawGroup(command.sourceSpan, `${command.text} font family`);
+      const name = family?.text.trim() ?? "";
+      if (name !== "pzd" && name !== "psy") {
+        this.addDiagnostic("error", "unsupported-command", `\\Pisymbol is supported for the families pzd and psy, not '${name}'.`, family?.contentSourceSpan ?? command.sourceSpan);
+      } else {
+        alphabet = name;
+      }
+    }
+    const argument = this.parseRequiredRawGroup(command.sourceSpan, `${command.text} character number`);
+    const code = texCharNumber(argument?.text ?? "");
+    const sourceSpan = spanUnion(command.sourceSpan, argument?.sourceSpan ?? command.sourceSpan);
+    if (code === null) {
+      this.addDiagnostic("error", "unsupported-command", `The argument of ${command.text} must be a character number from 0 to 255.`, argument?.contentSourceSpan ?? command.sourceSpan);
+    }
+    const glyphSpan = argument?.contentSourceSpan ?? sourceSpan;
+    return this.maybeParseScripts({
+      kind: "atom",
+      atomClass: "ord",
+      nucleus: {
+        kind: "alphabet",
+        alphabet,
+        list: code === null ? emptyList(sourceSpan.end) : {
+          kind: "math-list",
+          items: [{ kind: "atom", atomClass: "ord", nucleus: { kind: "glyph", text: String.fromCharCode(code), sourceSpan: glyphSpan }, sourceSpan: glyphSpan }],
+          sourceSpan: glyphSpan,
+        },
         commandSourceSpan: command.sourceSpan,
         sourceSpan,
       },
@@ -6219,6 +6265,15 @@ function verticalDotsCommandName(command: string): "vdots" | "ddots" | null {
   return name === "vdots" || name === "ddots" ? name : null;
 }
 
+/** A TeX number as `\char` reads it: decimal, 'octal or "hexadecimal, from 0 to 255. */
+function texCharNumber(text: string): number | null {
+  const trimmed = text.trim();
+  const value = /^\d+$/u.test(trimmed) ? Number.parseInt(trimmed, 10)
+    : /^'[0-7]+$/u.test(trimmed) ? Number.parseInt(trimmed.slice(1), 8)
+      : /^"[0-9A-F]+$/u.test(trimmed) ? Number.parseInt(trimmed.slice(1), 16) : Number.NaN;
+  return Number.isInteger(value) && value >= 0 && value <= 255 ? value : null;
+}
+
 function stackingCommandName(command: string): "overset" | "underset" | "overunderset" | "stackrel" | null {
   switch (commandName(command)) {
     case "overset":
@@ -6250,6 +6305,14 @@ function alphabetCommandName(command: string): TexMathAlphabetCommand | null {
       return "mathfrak";
     case "mathscr":
       return "mathscr";
+    case "mathbbm":
+      return "mathbbm";
+    case "mathbbmss":
+      return "mathbbmss";
+    case "mathbbmtt":
+      return "mathbbmtt";
+    case "mathds":
+      return "mathds";
     case "mathit":
       return "mathit";
     case "mathrm":

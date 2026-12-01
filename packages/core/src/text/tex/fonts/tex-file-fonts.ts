@@ -18,9 +18,12 @@ import type { GeneratedTexFont } from "./types.js";
  */
 export type TexFileFontId = `tex:${string}`;
 
+/** A text encoding with a Unicode table, or U: a symbol font keyed by slot. */
+export type TexFileFontEncoding = TexTextEncoding | "U";
+
 interface Declared {
   readonly tfm: string;
-  readonly encoding: TexTextEncoding;
+  readonly encoding: TexFileFontEncoding;
   readonly standIn: string;
   readonly hyphenates: boolean;
 }
@@ -45,7 +48,7 @@ export function isTexFileFontId(id: string): id is TexFileFontId {
  * `encoding` is resolved and drawn; `standIn` is the vendored face that sets
  * its text until it has loaded.
  */
-export function texFileFontId(tfm: string, encoding: TexTextEncoding, standIn: string, hyphenates = true): TexFileFontId {
+export function texFileFontId(tfm: string, encoding: TexFileFontEncoding, standIn: string, hyphenates = true): TexFileFontId {
   const id: TexFileFontId = `tex:${tfm}`;
   if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates });
   return id;
@@ -111,10 +114,11 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
   if (!load) {
     const loadEpoch = epoch;
     load = (async () => {
-      const codes = await texEncodingSlotCodes(font.encoding);
+      // U fonts (dingbats, double-struck alphabets) are keyed by slot.
+      const codes = font.encoding === "U" ? undefined : await texEncodingSlotCodes(font.encoding);
       const loaded = await loadTexFontFromFiles(font.tfm, files, codes);
       // OT1's accented letters are TeX's \accent constructions (accents.ts).
-      return font.encoding === "OT1" ? withOt1Accents(loaded, codes) : loaded;
+      return font.encoding === "OT1" && codes ? withOt1Accents(loaded, codes) : loaded;
     })().then(
       (loaded) => {
         if (loadEpoch !== epoch) return null;

@@ -1,4 +1,5 @@
 import type { Span } from "../../ast/types.js";
+import { scanTexMathFontPackageUses, texMathFontPackagesFromUses, type TexMathFontPackageUse, type TexMathFontPackages } from "../../text/tex/math/package-fonts.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { createBeamerSyntaxContext } from "../syntax.js";
 import { beamerTexEngine } from "../compile.js";
@@ -92,6 +93,18 @@ function textEncoding(document: BeamerDocumentModel, t2a: { span: Span } | null,
   if (beamerTexEngine(document.source) !== "pdflatex") return null;
   if (t2a) return { encoding: "T2A", romanOnly: lmodern, span: t2a.span };
   return encoding ? { encoding: "T1", romanOnly: false, span: encoding.span } : null;
+}
+
+/**
+ * The symbol-font packages (bbm, dsfont, bbold, pifont) a deck's preamble
+ * loads, with their \usepackage spans in the deck, and what they change in
+ * math alphabets. Their fonts are the same under every engine.
+ */
+export function scanBeamerMathFontPackages(document: BeamerDocumentModel): { readonly uses: readonly TexMathFontPackageUse[]; readonly packages: TexMathFontPackages | null } {
+  const preamble = document.preamble.span;
+  const uses = scanTexMathFontPackageUses(document.source.slice(preamble.from, preamble.to))
+    .map(use => ({ ...use, from: use.from + preamble.from, to: use.to + preamble.from }));
+  return { uses, packages: texMathFontPackagesFromUses(uses) };
 }
 
 /** A font package a preamble loads (times, helvet, newtxtext), at its \usepackage. */

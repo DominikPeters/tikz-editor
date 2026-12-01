@@ -146,6 +146,7 @@ import {
   createBeamerTexTextFontProfile,
   loadBeamerThemeEncodedFonts,
   beamerPackageFontFileDiagnostics,
+  beamerMathFontPackageDiagnostics,
   createBeamerFrameNavigationSnapshot,
   createBeamerNavigationModel,
   planBeamerBlockTemplate,
@@ -686,6 +687,7 @@ async function renderBeamerFrameStep(params: {
     ...theme.diagnostics,
     // After the render's preload: the package faces it could not read.
     ...beamerPackageFontFileDiagnostics(document, theme.fonts),
+    ...beamerMathFontPackageDiagnostics(document),
   ];
   diagnostics.push(...bodyIr.diagnostics, ...context.references.diagnostics);
   // beamerbasemisc.sty redefines \includegraphics without a star: TeX reads

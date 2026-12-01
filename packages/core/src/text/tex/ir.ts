@@ -2463,6 +2463,35 @@ function scanSimpleTexProseControl(
     }
   }
 
+  // pifont's \ding{n} and \Pisymbol{family}{n}: one character of a symbol
+  // font, set as the math layer sets a symbol font's character (its
+  // \char in a group whose font is U/pzd or U/psy, at the current size).
+  for (const [name, groups] of [["ding", 1], ["Pisymbol", 2]] as const) {
+    const commandEnd = scanSimpleTexControlWord(text, start, name);
+    if (commandEnd === null) continue;
+    let end = commandEnd;
+    for (let group = 0; group < groups; group++) {
+      const groupStart = skipSimpleTexControlWordSpaces(text, end);
+      const groupEnd = text[groupStart] === "{" ? findBalancedSimpleTexGroupEnd(text, groupStart) : null;
+      if (groupEnd === null) return null;
+      end = groupEnd;
+    }
+    return {
+      node: {
+        kind: "math",
+        text: text.slice(start, end),
+        delimiter: "paren",
+        content: text.slice(start, end),
+        sourceStart,
+        sourceEnd: sourceOffset + end,
+        contentStart: sourceStart,
+        contentEnd: sourceOffset + end,
+      },
+      end,
+      unsupportedCommand: false,
+    };
+  }
+
   const ensureMathEnd = scanSimpleTexControlWord(text, start, "ensuremath");
   if (ensureMathEnd !== null) {
     const groupStart = skipSimpleTexControlWordSpaces(text, ensureMathEnd);

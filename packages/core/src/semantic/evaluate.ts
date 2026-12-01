@@ -28,6 +28,7 @@ import type {
 import { pt } from "../coords/scalars.js";
 import { makeDefaultArrowMarker } from "./style/arrows.js";
 import { includeGraphicsDiagnostics } from "../graphics/diagnostics.js";
+import { documentMathFontPackages, mathFontPackageDiagnostics, textEngineWithMathFontPackages } from "./math-font-packages.js";
 import type { Diagnostic } from "../diagnostics/types.js";
 import { initializeFeatureUsage, markFeatureUsage as markFeature, mergeFeatureUsage } from "./feature-usage.js";
 export { initializeFeatureUsage } from "./feature-usage.js";
@@ -289,7 +290,8 @@ export function createSemanticEvaluationRun(
   const context = createSemanticContext(
     initialStyle,
     opts.initialTransform ?? identityMatrix(),
-    opts.textEngine ?? null,
+    // bbold and dsfont's sans option change math alphabets in node text.
+    textEngineWithMathFontPackages(opts.textEngine, documentMathFontPackages(source, figure.span.from).packages) ?? null,
     source,
     opts.sourceFingerprint,
     opts.graphicsResolver
@@ -319,6 +321,7 @@ export function createSemanticEvaluationRun(
     });
   }
   diagnostics.push(...includeGraphicsDiagnostics(source, figure.span));
+  diagnostics.push(...mathFontPackageDiagnostics(source, figure.span));
 
   for (const statement of prePictureContextStatements) {
     const contextStatement = remapPrePictureContextStatement(statement, expanded.statementSourceMaps.get(statement));

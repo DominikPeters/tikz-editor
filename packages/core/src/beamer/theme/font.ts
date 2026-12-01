@@ -19,11 +19,12 @@ import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/compute
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
 import { texFileFontFace, type TexFileFontRole, type TexFileFontSetup, type TexFileFontShape } from "../../text/tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontFailure, texFileFontId, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
+import { loadTexFileFonts, texFileFontFailure, texFileFontId, texFileFontsAvailable, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import { texFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
-import { scanBeamerFontPackages } from "./fontenc.js";
+import { scanBeamerFontPackages, scanBeamerMathFontPackages } from "./fontenc.js";
+import { texMathFontPackageWarnings } from "../../text/tex/math/package-fonts.js";
 
 const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 * 4096);
 
@@ -96,6 +97,22 @@ export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, 
       message: `Package '${use.name}': ${failure} in the TeX installation. Latin Modern is used instead.` });
   }
   return diagnostics;
+}
+
+/**
+ * Warnings at the \usepackage of dsfont, bbold and pifont when the deck uses
+ * their commands but the preview cannot read their fonts from a TeX
+ * installation (none, or a file it lacks, once a render has tried it).
+ */
+export function beamerMathFontPackageDiagnostics(document: BeamerDocumentModel): Diagnostic[] {
+  const { uses } = scanBeamerMathFontPackages(document);
+  if (uses.length === 0) return [];
+  return texMathFontPackageWarnings(uses, document.source.slice(document.preamble.span.to), texFileFontFailure, texFileFontsAvailable()).map(warning => ({
+    severity: "warning",
+    code: warning.kind === "unavailable" ? "beamer-font-unavailable" : "beamer-font-files-missing",
+    message: warning.message,
+    span: { from: warning.use.from, to: warning.use.to },
+  }));
 }
 
 /** The Latin Modern face that sets a package face's text while it loads. */
@@ -284,7 +301,7 @@ export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
   const key = Number.isFinite(role.lineHeightPt) && !Object.is(role.lineHeightPt, -0)
-    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex", role.textEncoding, role.textPackages, role.frenchSpacing, role.hyphenation])
+    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex", role.textEncoding, role.textPackages, role.frenchSpacing, role.hyphenation, role.mathFontPackages])
     : null;
   if (key !== null) {
     const cached = mathProfiles.get(key);
@@ -300,6 +317,7 @@ export function createBeamerTexMathFontProfile(
     id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}`,
     label: `${base.label} with Beamer font substitutions`,
     textFontProfile,
+    ...(role.mathFontPackages ? { mathFontPackages: role.mathFontPackages } : {}),
     layoutParameters: {
       arrayStrutHeight: texLength(role.lineHeightPt * 0.7),
       arrayStrutDepth: texLength(role.lineHeightPt * 0.3),

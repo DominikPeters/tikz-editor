@@ -1,4 +1,5 @@
 import type { TextSourceMap } from "./source-map.js";
+import type { TexMathFontPackages } from "./tex/math/package-fonts.js";
 import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type { TexGraphicsPlacement } from "./tex/vlist/types.js";
 import type { TextLayoutContext } from "./layout-context.js";
@@ -24,6 +25,8 @@ export type NodeTextMeasureRequest = {
   sourceMap?: TextSourceMap;
   graphicsResolver?: DocumentGraphicsResolver;
   colorResolver?: NodeTextColorResolver;
+  /** What the document's symbol-font packages change in math (bbold's \mathbb, dsfont's sans option). */
+  mathFontPackages?: TexMathFontPackages;
 };
 
 /** Resolves document-local xcolor names without rewriting the TeX source. */

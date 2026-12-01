@@ -1,4 +1,5 @@
 import type { Diagnostic } from "../../diagnostics/types.js";
+import type { TexMathFontPackages } from "../../text/tex/math/package-fonts.js";
 import type { BeamerTitleInsert } from "./chrome-metadata.js";
 import type { Span } from "../../ast/types.js";
 import type { TexHyphenationLanguage } from "../../text/knuth-plass/languages/registry.js";
@@ -66,6 +67,8 @@ export type BeamerThemeFont = {
   textPackages?: TexFileFontSetup;
   /** babel's \frenchspacing, which its Cyrillic languages select. */
   frenchSpacing?: boolean;
+  /** What symbol-font packages change in math alphabets (bbold's \mathbb, dsfont's `sans`). */
+  mathFontPackages?: TexMathFontPackages;
   /** Hyphenation patterns of babel's main language, when not English's. */
   hyphenation?: TexHyphenationLanguage;
   /** professionalfonts suppresses Beamer's replacements of math alphabets. */

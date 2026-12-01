@@ -99,6 +99,7 @@ export const FEATURE_IDS = [
   "text_includegraphics",
   "text_tabular", // Source-backed LaTeX tabular and booktabs alignments.
   "text_math_fonts", // Literal mathcodes, genuine math alphabets, scoped bold math and class font substitutions.
+  "text_math_symbol_fonts", // bbm, dsfont, bbold and pifont: \mathbbm, \mathds, bbold's \mathbb, \ding and \Pisymbol.
   "text_dirac_notation", // Fixed braket delimiters and scalable Bra/Ket with source-owned math.
   "beamer_scientific_notation", // Default decimal/scientific quantities and named units.
   "beamer_preformatted", // Bounded listings and alltt blocks.
