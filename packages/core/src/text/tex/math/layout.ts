@@ -6745,11 +6745,11 @@ function resolveMathSymbolParts(
     : null;
   if (alphabetGlyph || profileAlphabetFont) {
     const font = profileAlphabetFont ??
-      fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+      defaultMathFont(
         fontProfile,
         versionAlphabet === "mathcal" ? "cmsy10" : alphabetGlyph?.fontId ?? "cmr10",
         fontProfile.resolveMathStyleAtPt(style, baseAtPt)
-      ));
+      );
     const code = alphabetGlyph?.code ?? nucleus.text.charCodeAt(0);
     const metric = requiredCharMetric(font, code);
     const width = roundTexPt(tfmToPt(font, metric.width));
@@ -6845,16 +6845,16 @@ function resolveBoldMathFont(
   if (profileFont) return profileFont;
   if (family === "operators") {
     // The bold version's operators are OT1/cmr/bx/n, cmbx by size.
-    return fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(fontProfile, "cmbx10", fontProfile.resolveMathStyleAtPt(style, baseAtPt)));
+    return defaultMathFont(fontProfile, "cmbx10", fontProfile.resolveMathStyleAtPt(style, baseAtPt));
   }
   if (family === "letters" || family === "symbols") {
     // OML/cmm/b/it and OMS/cmsy/b/n, the design and size NFSS loads for the
     // style's size (omlcmm.fd and omscmsy.fd: gen*cmmib at 5-9pt; type1cm's ranges).
-    return fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+    return defaultMathFont(
       fontProfile,
       family === "letters" ? "cmmib10" : "cmbsy10",
       fontProfile.resolveMathStyleAtPt(style, baseAtPt)
-    ));
+    );
   }
   // CM has no genuine bold extension or AMS symbol fonts. amsbsy leaves those
   // families alone; \pmb is the explicitly synthetic alternative.
@@ -6880,11 +6880,11 @@ function resolveMathAccent(
     const bold = fontProfile.mathVersion === "bold";
     const versionAlphabet = bold ? boldVersionMathAlphabet(alphabet) : alphabet;
     font = fontProfile.resolveMathAlphabetFont?.({ alphabet, style, baseAtPt, text: "A", ...(bold ? { mathVersion: "bold" as const } : {}) }) ??
-      fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(
+      defaultMathFont(
         fontProfile,
         versionAlphabet === "mathcal" ? "cmsy10" : defaultLuaLatexMathAlphabetFontId(versionAlphabet, style, "A", bold),
         fontProfile.resolveMathStyleAtPt(style, baseAtPt)
-      ));
+      );
   }
   return resolvedMathGlyph({
     kind: "glyph",
@@ -6941,6 +6941,16 @@ function defaultLuaLatexMathAlphabetGlyph(
     fontId: defaultLuaLatexMathAlphabetFontId(alphabet, style, text, bold),
     code: text.charCodeAt(0),
   };
+}
+
+/**
+ * A font of LaTeX's own math defaults (fontmath.ltx's and amsfonts' Computer
+ * Modern) at a math style's size, as the profile's math fonts replace it
+ * (lmodern's, latin-modern-math.ts).
+ */
+function defaultMathFont(fontProfile: TexMathFontProfile, fontId: string, atPt: TexLength): ResolvedTexFont {
+  const font = fontProfile.metricProvider.resolveFont(defaultMathAlphabetFont(fontProfile, fontId, atPt));
+  return fontProfile.replaceDefaultMathFont?.(font, atPt) ?? font;
 }
 
 /**
@@ -7079,8 +7089,8 @@ function accentXHeight(font: ResolvedTexFont): number {
 }
 
 function mathFontSkewChar(font: ResolvedTexFont): number {
-  // LaTeX assigns skewchar 48 to CM symbol families and 127 to math italic.
-  return /^(?:cm|cmb)sy\d/u.test(font.id) ? 48 : TEX_DEFAULT_SKEW_CHAR;
+  // LaTeX assigns skewchar 48 to CM's and LM's symbol families and 127 to math italic.
+  return /^(?:tex:)?(?:cm|cmb|lm|lmb)sy\d/u.test(font.id) ? 48 : TEX_DEFAULT_SKEW_CHAR;
 }
 
 function accentBaseSkew(

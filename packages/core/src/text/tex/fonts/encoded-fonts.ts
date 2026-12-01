@@ -9,6 +9,7 @@ import {
 import { parseEncodedTexFontFamily, unpackEncodedTexFont, type EncodedTexFontFamily } from "./encoded-data.js";
 import { parseGeneratedTexGlyphOutlines } from "./generated-data.js";
 import { registerTexFontDataProvider, trackTexFontDataLoad, type TexGlyphOutlineSource } from "./glyph-outlines.js";
+import { withTexAccents } from "./tex-files/accents.js";
 import { texEncodingSlotCodes } from "./tex-files/encodings.js";
 import type { GeneratedTexFont, TexGlyphOutlines } from "./types.js";
 
@@ -45,10 +46,31 @@ export function encodedTexFont(id: string): GeneratedTexFont | undefined {
   const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
   const family = face ? families.get(face[1]) : undefined;
   if (!family) return undefined;
-  const font = unpackEncodedTexFont(family, id, face && boundaryChars.get(face[1]));
-  if (!font) return undefined;
+  const unpacked = unpackEncodedTexFont(family, id, face && boundaryChars.get(face[1]));
+  if (!unpacked) return undefined;
+  const plain = withDotlessJ(unpacked);
+  plainFonts.set(id, plain);
+  // The accented letters the encoding lacks (ā, ė, ų): \accent constructions.
+  const codes = face ? slotCodes.get(face[1]) : undefined;
+  const font = codes ? withTexAccents({ font: plain, outline: () => "" }, codes, "T1").font : plain;
   fonts.set(id, font);
   return font;
+}
+
+/** Each face's metrics without the \accent constructions, which its outlines compose from its glyphs. */
+const plainFonts = new Map<string, GeneratedTexFont>();
+/** Each family's encoding's slot codes, for its accents. */
+const slotCodes = new Map<string, (slot: number) => readonly number[]>();
+
+/** \j's dotless j, ȷ, is slot 26 of T1 and T2A, which no Unicode character selected when the tables were probed. */
+const DOTLESS_J = 0x237;
+const DOTLESS_J_SLOTS = [0xf001a, 0xf011a];
+
+function withDotlessJ(font: GeneratedTexFont): GeneratedTexFont {
+  const slot = DOTLESS_J_SLOTS.find(code => Object.hasOwn(font.chars, String(code)));
+  const metric = slot === undefined ? undefined : font.chars[String(slot)];
+  if (!metric || Object.hasOwn(font.chars, String(DOTLESS_J))) return font;
+  return { ...font, chars: { ...font.chars, [String(DOTLESS_J)]: { ...metric, code: DOTLESS_J } } };
 }
 
 function loadFamily(module: string): Promise<void> {
@@ -56,7 +78,10 @@ function loadFamily(module: string): Promise<void> {
   const loader = Object.hasOwn(ENCODED_TEX_FONT_FAMILY_LOADERS, module) ? ENCODED_TEX_FONT_FAMILY_LOADERS[module] : undefined;
   if (!loader) return Promise.resolve();
   const encoding = Object.values(ENCODED_TEX_FONT_FACES).find(face => face[1] === module)?.[0];
-  const boundary = encoding ? texEncodingSlotCodes(encoding).then(codes => codes(ENCODED_TEX_FONT_BOUNDARY_SLOT)[0]) : null;
+  const boundary = encoding ? texEncodingSlotCodes(encoding).then(codes => {
+    slotCodes.set(module, codes);
+    return codes(ENCODED_TEX_FONT_BOUNDARY_SLOT)[0];
+  }) : null;
   return trackTexFontDataLoad(`encoded:${module}`, Promise.all([loader(), boundary]).then(([loaded, boundaryChar]) => {
     if (typeof boundaryChar === "number") boundaryChars.set(module, boundaryChar);
     families.set(module, parseEncodedTexFontFamily(loaded.default));
@@ -189,10 +214,11 @@ function outlineLoader(id: string): (() => Promise<TexGlyphOutlineSource>) | und
     const scaleY = reference.fontdimen.xheight > 0 ? font.fontdimen.xheight / reference.fontdimen.xheight : 1;
     const skew = font.fontdimen.slant - reference.fontdimen.slant;
     const drawn = new Map<number, string>();
-    return (code: number): string => {
+    const plain = (code: number): string => {
       const known = drawn.get(code);
       if (known !== undefined) return known;
-      const source = glyphs[`${encoding}:${code}`] ?? glyphs[String(code)] ?? "";
+      const own = code === DOTLESS_J ? DOTLESS_J_SLOTS.find(slot => glyphs[String(slot)] !== undefined || glyphs[`${encoding}:${slot}`] !== undefined) ?? code : code;
+      const source = glyphs[`${encoding}:${own}`] ?? glyphs[String(own)] ?? "";
       const width = font.chars[String(code)]?.width ?? 0;
       const referenceWidth = reference.chars[String(code)]?.width ?? 0;
       const scaleX = width > 0 && referenceWidth > 0 ? width / referenceWidth : scaleY;
@@ -202,6 +228,11 @@ function outlineLoader(id: string): (() => Promise<TexGlyphOutlineSource>) | und
       drawn.set(code, path);
       return path;
     };
+    const plainFont = plainFonts.get(id);
+    const codes = slotCodes.get(module);
+    if (!plainFont || !codes) return plain;
+    const accented = withTexAccents({ font: plainFont, outline: plain }, codes, "T1");
+    return (code: number) => accented.outline(code);
   };
 }
 

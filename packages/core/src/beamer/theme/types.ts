@@ -60,7 +60,7 @@ export type BeamerThemeFont = {
    * whose Computer Modern fonts set the text with their TFM metrics, and
    * lmodern's families (`latinModern`), its Type 1 fonts in OT1 and T1.
    */
-  textEncoding?: { readonly encoding: "OT1" | "T1" | "T2A"; readonly romanOnly: boolean; readonly latinModern?: boolean; readonly pdfLatex?: boolean };
+  textEncoding?: { readonly encoding: "OT1" | "T1" | "T2A"; readonly romanOnly: boolean; readonly latinModern?: boolean; readonly latinModernNoMath?: boolean; readonly pdfLatex?: boolean };
   /**
    * The families pdfLaTeX font packages (times, helvet, newtxtext) set,
    * whose faces, read from the TeX installation, set the role's text in

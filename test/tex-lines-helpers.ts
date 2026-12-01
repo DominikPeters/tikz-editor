@@ -5,21 +5,22 @@ import type { renderTikzToSvgAsync } from "../packages/core/src/render/index.js"
 // line's glyphs' fonts (TFM names) and x from its start (latex + dvitype),
 // and the line's origin from the picture's first glyph (pdflatex + mutool).
 
-/** The glyphs of a rendered picture's node text, in page order, at their positions in the SVG (pt). */
+/** The glyphs of a rendered picture's node text, in page order, at their positions in the SVG (pt; math's groups are scaled). */
 export function svgGlyphs(svg: string): { font: string; code: number; x: number; y: number }[] {
   const glyphs: { font: string; code: number; x: number; y: number }[] = [];
-  const stack: (readonly [number, number])[] = [];
+  const stack: (readonly [number, number, number])[] = [];
   for (const match of svg.matchAll(/<(\/?)(svg|g|use)\b([^>]*?)(\/?)>/gu)) {
     const [, close, tag, attributes = "", selfClosing] = match;
     if (close) {
       stack.pop();
       continue;
     }
-    const base = stack.at(-1) ?? [0, 0];
+    const base = stack.at(-1) ?? [0, 0, 1];
     const offset = tag === "svg"
       ? [Number(/\sx="([-\d.]+)"/u.exec(attributes)?.[1] ?? 0), Number(/\sy="([-\d.]+)"/u.exec(attributes)?.[1] ?? 0)]
       : (/transform="translate\(([-\d.]+)[ ,]+([-\d.]+)\)/u.exec(attributes)?.slice(1).map(Number) ?? [0, 0]);
-    const here = [base[0] + (offset[0] ?? 0), base[1] + (offset[1] ?? 0)] as const;
+    const scale = tag === "g" ? Number(/transform="translate\([^)]*\) scale\(([-\d.]+)\)/u.exec(attributes)?.[1] ?? 1) : 1;
+    const here = [base[0] + (offset[0] ?? 0) * base[2], base[1] + (offset[1] ?? 0) * base[2], base[2] * scale] as const;
     if (tag === "use") {
       const font = /data-tex-font="([^"]+)"/u.exec(attributes)?.[1];
       if (font) glyphs.push({ font: font.replace(/^tex:/u, "").replace(/@.*$/u, ""), code: Number(/data-tex-glyph="(\d+)"/u.exec(attributes)?.[1]), x: here[0], y: here[1] });

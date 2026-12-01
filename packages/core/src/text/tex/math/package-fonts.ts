@@ -5,6 +5,7 @@ import type { ResolvedTexFont, TexMetricProvider } from "../fonts/types.js";
 import type { TexMathAlphabetCommand } from "./ir.js";
 import type { TexMathFontProfile } from "./font-profile.js";
 import { mayLoadTexMathFontPackage, scanTexPreamble, texPreambleMathFontPackageUses } from "../fonts/preamble-fonts.js";
+import { withLatinModernMathFonts } from "./latin-modern-math.js";
 
 /**
  * Math alphabets and symbol fonts of LaTeX packages whose fonts are U-encoded
@@ -17,6 +18,11 @@ import { mayLoadTexMathFontPackage, scanTexPreamble, texPreambleMathFontPackageU
 
 /** What a preamble's packages change in existing math alphabets. */
 export interface TexMathFontPackages {
+  /**
+   * lmodern (under pdfLaTeX, without `nomath`): the math fonts are Latin
+   * Modern's, read from the TeX installation (latin-modern-math.ts).
+   */
+  readonly latinModern?: boolean;
   /** bbold: `\mathbb` is U/bbold (digits, Greek capitals and letters). */
   readonly bbold?: boolean;
   /** dsfont's `sans` option: `\mathds` is U/dsss rather than U/dsrom. */
@@ -66,7 +72,10 @@ export function withTexMathFontPackages(profile: TexMathFontProfile, packages: T
   let byKey = packagedProfiles.get(profile);
   if (!byKey) packagedProfiles.set(profile, byKey = new Map<string, TexMathFontProfile>());
   let packaged = byKey.get(key);
-  if (!packaged) byKey.set(key, packaged = Object.freeze({ ...profile, mathFontPackages: packages }));
+  if (!packaged) {
+    const withPackages = Object.freeze({ ...profile, mathFontPackages: packages });
+    byKey.set(key, packaged = packages.latinModern === true ? withLatinModernMathFonts(withPackages) : withPackages);
+  }
   return packaged;
 }
 

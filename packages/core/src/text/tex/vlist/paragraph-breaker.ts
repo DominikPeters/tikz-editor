@@ -18,6 +18,7 @@ import {
 import { texLayoutItemsForParagraphPlan } from "./paragraph-items.js";
 import type { TexLayoutParagraphPlan } from "./paragraph-plans.js";
 import { texLength, type TexLength } from "../coordinates.js";
+import { texLineLeadingInFont } from "../layout-inline-items.js";
 
 export type TexLayoutParagraphBreakEntriesResult =
   | {
@@ -156,7 +157,7 @@ export function breakSimpleTexLayoutDocumentParagraphs(params: {
       paragraph: {
         blockIndex: plan.blockIndex,
         vlistPath: plan.vlistPath,
-        forcedBreakAfter: plan.segment.forcedBreakAfter,
+        forcedBreakAfter: forcedBreakInFont(plan.segment.forcedBreakAfter, blockShapedRuns),
       },
       broken,
       ...(plan.lineLabel?.label !== undefined ? { label: plan.lineLabel.label } : {}),
@@ -423,4 +424,11 @@ function texParagraphRunStretch(run: ParagraphRun): TexLength {
   return texLength((run.kind === "space" || run.kind === "math")
     ? run.texGlue?.stretch ?? 0
     : 0);
+}
+
+/** A segment's `\\[len]`, with em and ex in the font of its last text (texLineLeadingInFont). */
+function forcedBreakInFont<Break extends { readonly lineLeading?: string }>(forced: Break | undefined, shapedRuns: ReadonlyMap<number, ShapedTexTextRun>): Break | undefined {
+  const font = [...shapedRuns.values()].at(-1)?.font;
+  if (!forced?.lineLeading || !font) return forced;
+  return { ...forced, lineLeading: texLineLeadingInFont(forced.lineLeading, font) };
 }

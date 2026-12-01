@@ -684,6 +684,7 @@ function beamerRoleTextEncoding(encoding: BeamerTextEncoding | null, available: 
     encoding: encoding.encoding,
     romanOnly: encoding.romanOnly,
     ...(encoding.latinModern ? { latinModern: true } : {}),
+    ...(encoding.latinModernNoMath ? { latinModernNoMath: true } : {}),
     ...(encoding.pdfLatex ? { pdfLatex: true } : {}),
   };
 }

@@ -948,7 +948,7 @@ export function simpleTexSegmentToLayoutItems(
         sourceStart: token.sourceStart,
         sourceEnd: token.sourceEnd,
         font,
-        ...(token.lineLeading !== undefined ? { lineLeading: token.lineLeading } : {}),
+        ...(token.lineLeading !== undefined ? { lineLeading: texLineLeadingInFont(token.lineLeading, font) } : {}),
         spaceFactor,
         spaceGlueProfile,
       });
@@ -2353,7 +2353,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
         sourceStart: token.sourceStart,
         sourceEnd: token.sourceEnd,
         font,
-        ...(token.lineLeading !== undefined ? { lineLeading: token.lineLeading } : {}),
+        ...(token.lineLeading !== undefined ? { lineLeading: texLineLeadingInFont(token.lineLeading, font) } : {}),
         spaceFactor,
         spaceGlueProfile: params.spaceGlueProfile,
       });
@@ -2819,6 +2819,18 @@ function texTokenTextForFont(
   return token.texLigatureSource !== undefined && (font.id.startsWith("lmmono") || ENCODED_TYPEWRITER_FACE.test(font.id) || isTexFileFontId(font.id))
     ? token.texLigatureSource
     : token.text;
+}
+
+/**
+ * `\\[len]`'s length with em and ex in the font current at the `\\`: its
+ * quad and x-height at the size it is loaded at (an institute's `\\[1em]`
+ * in Beamer's 8pt cmss8 is 8.5pt).
+ */
+export function texLineLeadingInFont(lineLeading: string, font: ResolvedTexFont): string {
+  const match = /^\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*(em|ex)\s*$/u.exec(lineLeading);
+  if (!match) return lineLeading;
+  const unit = match[2] === "em" ? font.data.fontdimen.quad : font.data.fontdimen.xheight;
+  return `${roundTexPt(Number(match[1]) * unit * Number(font.atPt))}pt`;
 }
 
 /** The T1/T2A typewriter faces (EC/LH tt, st, it, tc), whose TFMs have no TeX ligatures either. */

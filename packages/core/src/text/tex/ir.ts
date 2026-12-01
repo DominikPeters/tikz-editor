@@ -2512,6 +2512,7 @@ function scanSimpleTexProseControl(
     ["asciispace", "\u2423", "visiblespace"],
     ["textellipsis", "\u2026", undefined],
     ["ldots", "\u2026", undefined],
+    ...SIMPLE_TEX_SYMBOL_COMMANDS.map(([name, replacement]) => [name, replacement, name === "textvisiblespace" ? "visiblespace" : undefined] as const),
   ] as const) {
     const commandEnd = scanSimpleTexControlWord(text, start, name);
     if (commandEnd !== null) {
@@ -4623,7 +4624,29 @@ const SIMPLE_TEX_ACCENT_MARKS: Readonly<Record<string, string>> = {
 const SIMPLE_TEX_LETTER_COMMANDS: Readonly<Record<string, string>> = {
   aa: "å", AA: "Å", ae: "æ", AE: "Æ", oe: "œ", OE: "Œ",
   o: "ø", O: "Ø", l: "ł", L: "Ł", ss: "ß",
+  // The dotless letters, and T1's (and TU's) Icelandic, Sami and Croatian letters.
+  i: "ı", j: "ȷ", DH: "Ð", dh: "ð", TH: "Þ", th: "þ", NG: "Ŋ", ng: "ŋ", DJ: "Đ", dj: "đ",
 };
+
+/**
+ * Text symbols LaTeX's encodings declare (\DeclareTextSymbol and the TU
+ * declarations) as the character they set: quotes, dashes, guillemets,
+ * daggers and the like. A font without the character leaves it out or the
+ * node's text falls back, as a character typed in the source does.
+ */
+const SIMPLE_TEX_SYMBOL_COMMANDS: readonly (readonly [string, string])[] = [
+  ["textquotedblleft", "\u201c"], ["textquotedblright", "\u201d"], ["textquoteleft", "\u2018"], ["textquoteright", "\u2019"],
+  ["quotedblbase", "\u201e"], ["quotesinglbase", "\u201a"],
+  ["guillemotleft", "\u00ab"], ["guillemotright", "\u00bb"], ["guillemetleft", "\u00ab"], ["guillemetright", "\u00bb"],
+  ["guilsinglleft", "\u2039"], ["guilsinglright", "\u203a"],
+  ["textendash", "\u2013"], ["textemdash", "\u2014"], ["textexclamdown", "\u00a1"], ["textquestiondown", "\u00bf"],
+  ["textbullet", "\u2022"], ["textperiodcentered", "\u00b7"], ["dag", "\u2020"], ["ddag", "\u2021"],
+  ["textdagger", "\u2020"], ["textdaggerdbl", "\u2021"], ["S", "\u00a7"], ["P", "\u00b6"], ["textsection", "\u00a7"],
+  ["textparagraph", "\u00b6"], ["copyright", "\u00a9"], ["textcopyright", "\u00a9"], ["textregistered", "\u00ae"],
+  ["texttrademark", "\u2122"], ["pounds", "\u00a3"], ["textsterling", "\u00a3"], ["textdollar", "$"],
+  ["textunderscore", "_"], ["textbar", "|"], ["textless", "<"], ["textgreater", ">"], ["textbraceleft", "{"],
+  ["textbraceright", "}"], ["textvisiblespace", "\u2423"],
+];
 
 function scanSimpleTexAccentCommand(
   text: string,
@@ -4640,14 +4663,16 @@ function scanSimpleTexAccentCommand(
   if (command.kind === "word") {
     const replacement = SIMPLE_TEX_LETTER_COMMANDS[command.name];
     if (replacement) {
+      // A control word takes the spaces after it: `\ss x` is ßx.
+      const end = skipSimpleTexControlWordSpaces(text, commandEnd);
       return {
         node: {
           kind: "text",
           text: replacement,
           sourceStart: sourceOffset + start,
-          sourceEnd: sourceOffset + commandEnd,
+          sourceEnd: sourceOffset + end,
         },
-        end: commandEnd,
+        end,
       };
     }
   }
@@ -4663,6 +4688,9 @@ function scanSimpleTexAccentCommand(
     if (groupEnd === null) return null;
     base = text.slice(cursor + 1, groupEnd - 1);
     cursor = groupEnd;
+  } else if (/^\\[ij](?![A-Za-z])/u.test(text.slice(cursor, cursor + 3))) {
+    base = text.slice(cursor, cursor + 2);
+    cursor = skipSimpleTexControlWordSpaces(text, cursor + 2);
   } else {
     const codePoint = text.codePointAt(cursor);
     if (codePoint === undefined) return null;
@@ -4670,6 +4698,10 @@ function scanSimpleTexAccentCommand(
     base = text.slice(cursor, cursor + length);
     cursor += length;
   }
+  // \'\i, \^{\j}: the accent over the dotless letter, as the dotted
+  // letter's accented form (OT1's composites put it on ı themselves).
+  const dotless = /^\s*\\([ij])\s*$/u.exec(base);
+  if (dotless) base = dotless[1] ?? base;
   // Accent primitives take one character. Avoid silently swallowing nested
   // syntax or a multi-character group that needs fuller TeX expansion.
   if ([...base].length !== 1 || base === "\\") {

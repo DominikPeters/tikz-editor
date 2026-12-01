@@ -16,6 +16,8 @@ import {
   texPreambleFontPackages,
   texPreambleLanguageSetup,
   texEncodedTextFace,
+  texLatinModernMath,
+  texEncodedCompanionFace,
   loadTexEncodedTextFaces,
   texPreambleFontFileWarnings,
   texPreambleFontWarnings,
@@ -136,7 +138,9 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   // newtxtext makes \familydefault \rmdefault unless the preamble then names \sfdefault or \ttdefault.
   const familyDefault = usable?.setup.familyDefault ?? scan.familyDefault;
   const changesText = usable !== null || language.textEncoding !== null || language.hyphenation !== null || language.frenchSpacing || familyDefault !== "rm";
-  const mathFontPackages = texMathFontPackagesFromUses(mathFontPackageUses);
+  const usedPackages = texMathFontPackagesFromUses(mathFontPackageUses);
+  // lmodern's math fonts, under pdfLaTeX.
+  const mathFontPackages = texLatinModernMath(language.textEncoding) ? { ...usedPackages, latinModern: true } : usedPackages;
   // A package whose fonts the picture may use (bbm, pifont) changes no alphabet, but is reported at.
   if (!changesText && mathFontPackageUses.length === 0 && !ams) return null;
   const key = JSON.stringify([usable?.setup ?? null, language.textEncoding
@@ -214,6 +218,10 @@ function createTikzDocumentTextFontProfile(
     if (!symbol || !texFileFontsAvailable()) return null;
     const role = fontRole(state);
     const named = packages?.setup.families[role];
+    // Latin Modern under pdfLaTeX: its own TS1 faces.
+    const latinModern = encoding && symbol !== "visiblespace"
+      ? texEncodedCompanionFace(encoding, role, state.series === "bold", fontShape(state), atPt, "standard", named) : null;
+    if (latinModern) return latinModern;
     let family: string | null = null;
     if (named !== undefined && packages && texFileFontFamilyKind(packages.setup, named) === "tex-file") family = named;
     else if (encoding && encoding.latinModern !== true && !named?.startsWith("lm")) {

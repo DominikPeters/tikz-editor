@@ -156,6 +156,12 @@ export interface TexMathFontProfile {
   readonly resolveMathAlphabetFont?: (
     request: TexMathAlphabetFontRequest
   ) => ResolvedTexFont | null;
+  /**
+   * A package's math fonts in place of a font of LaTeX's own defaults that
+   * the layout chooses (a default alphabet's, the bold version's): lmodern's
+   * (latin-modern-math.ts). `atPt` is the math style's size.
+   */
+  readonly replaceDefaultMathFont?: (font: ResolvedTexFont, atPt: TexLength) => ResolvedTexFont;
   /** What symbol-font packages (bbold, dsfont's `sans`) change in math alphabets (package-fonts.ts). */
   readonly mathFontPackages?: TexMathFontPackages;
   /** Set on the bold math version of a profile (boldMathVersion): math alphabets take their bold fonts. */

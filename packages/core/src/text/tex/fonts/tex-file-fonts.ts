@@ -1,6 +1,6 @@
 import { registerTexFontDataProvider, trackTexFontDataLoad, invalidateTexFontData } from "./glyph-outlines.js";
 import { texEncodingSlotCodes, type TexTextEncoding } from "./tex-files/encodings.js";
-import { withOt1Accents } from "./tex-files/accents.js";
+import { withTexAccents } from "./tex-files/accents.js";
 import { loadTexFontFromFiles, type TexFileFont, type TexFontFileSource } from "./tex-files/resolve.js";
 import { TexFontFileError } from "./tex-files/tfm.js";
 import { onTexFontFileSourceChange, texFontFileSource } from "./tex-files/source.js";
@@ -147,7 +147,7 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
       const codes = font.encoding === "U" ? undefined : await texEncodingSlotCodes(font.encoding);
       const loaded = await loadTexFontFromFiles(font.tfm, files, codes);
       // OT1's accented letters are TeX's \accent constructions (accents.ts).
-      return withFontdimens(font.encoding === "OT1" && codes ? withOt1Accents(loaded, codes) : loaded, font.fontdimens);
+      return withFontdimens((font.encoding === "OT1" || font.encoding === "T1") && codes ? withTexAccents(loaded, codes, font.encoding) : loaded, font.fontdimens);
     })().then(
       (loaded) => {
         if (loadEpoch !== epoch) return null;

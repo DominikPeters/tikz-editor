@@ -3,8 +3,8 @@ import { readTexBalancedDelimited, readTexControlSequence, skipTexComment, skipT
 import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
 import type { TexMathFontPackageUse } from "../math/package-fonts.js";
 import { encodedTexFontFaceAt, loadEncodedTexFontFamily, type EncodedTexFontId } from "./encoded-fonts.js";
-import { pdfLatexTextFontFace, pdfLatexTextFontId } from "./pdflatex-text-fonts.js";
-import { loadTexFileFonts, texFileFontsAvailable, type TexFileFontId } from "./tex-file-fonts.js";
+import { pdfLatexTextFontFace, pdfLatexTextFontId, pdfLatexTextFontStandIn } from "./pdflatex-text-fonts.js";
+import { loadTexFileFonts, texFileFontId, texFileFontsAvailable, type TexFileFontId } from "./tex-file-fonts.js";
 import {
   isTexFileFontPackage,
   texFileFontPackageUse,
@@ -200,6 +200,8 @@ export interface TexPreambleTextEncoding {
   readonly romanOnly: boolean;
   /** lmodern makes the families Latin Modern's (OT1 and T1, in a document that names pdfLaTeX). */
   readonly latinModern?: boolean;
+  /** lmodern's `nomath` option: math keeps Computer Modern's fonts. */
+  readonly latinModernNoMath?: boolean;
   /**
    * The document names pdfLaTeX: Latin Modern families (lmodern's, or named
    * by hand) are its Type 1 faces with their TFM metrics.
@@ -250,8 +252,12 @@ export function texPreambleLanguageSetup(
   let encoding: { name: string; span: Span } | null = null;
   let mainLanguage: { name: string; span: Span } | null = null;
   let lmodern: Span | null = null;
+  let noMath = false;
   for (const load of loads) {
-    if (load.name === "lmodern") lmodern = load.span;
+    if (load.name === "lmodern") {
+      lmodern = load.span;
+      noMath = load.options.includes("nomath");
+    }
     if (load.name === "fontenc") {
       const last = load.options.at(-1);
       if (last) encoding = { name: last, span: load.span };
@@ -273,10 +279,10 @@ export function texPreambleLanguageSetup(
   if (t2a && engine() === "pdflatex") {
     textEncoding = { encoding: "T2A", romanOnly: lmodern !== null, ...named, span: t2a.span };
   } else if (encoding?.name === "T1" && (lmodern === null || pdfLatex) && engine() === "pdflatex") {
-    textEncoding = { encoding: "T1", romanOnly: false, ...(lmodern ? { latinModern: true } : {}), ...named, span: encoding.span };
+    textEncoding = { encoding: "T1", romanOnly: false, ...(lmodern ? { latinModern: true, ...(noMath ? { latinModernNoMath: true } : {}) } : {}), ...named, span: encoding.span };
   } else if (pdfLatex && (encoding === null || encoding.name === "OT1")) {
     const span = encoding?.span ?? lmodern;
-    textEncoding = { encoding: "OT1", romanOnly: false, ...(lmodern ? { latinModern: true } : {}), ...named, ...(span ? { span } : {}) };
+    textEncoding = { encoding: "OT1", romanOnly: false, ...(lmodern ? { latinModern: true, ...(noMath ? { latinModernNoMath: true } : {}) } : {}), ...named, ...(span ? { span } : {}) };
   }
   return { textEncoding, frenchSpacing: cyrillic, hyphenation };
 }
@@ -287,6 +293,15 @@ export type TexEncodedFontFamily = "cmr" | "cmss" | "cmtt" | "lmr" | "lmss" | "l
 /** Whether a family named by hand (\renewcommand{\sfdefault}{lmss}) is one of them. */
 export function isTexEncodedFontFamily(family: string | undefined): family is TexEncodedFontFamily {
   return family === "cmr" || family === "cmss" || family === "cmtt" || family === "lmr" || family === "lmss" || family === "lmtt";
+}
+
+/**
+ * Whether math is set in lmodern's math fonts (lmmi, lmsy, lmex, and its
+ * families' OT1 faces for operators and alphabets), read from the TeX
+ * installation: lmodern without `nomath`, in a document that names pdfLaTeX.
+ */
+export function texLatinModernMath(encoding: Pick<TexPreambleTextEncoding, "latinModern" | "latinModernNoMath" | "pdfLatex"> | null | undefined): boolean {
+  return encoding?.pdfLatex === true && encoding.latinModern === true && encoding.latinModernNoMath !== true;
 }
 
 /** Whether pdfLaTeX's faces under `encoding` are read from the TeX installation: OT1's Computer Modern and Latin Modern's Type 1 faces. */
@@ -325,6 +340,30 @@ export function texEncodedTextFace(
     return face ? { id: pdfLatexTextFontId(face.tfm), atPt: face.atPt } : null;
   }
   return encodedTexFontFaceAt(encoding.encoding, family === "cmss" ? "cmss" : family === "cmtt" ? "cmtt" : "cmr", series, shape, atPt, documentClass) ?? null;
+}
+
+/**
+ * \textquotesingle's and \textasciigrave's TS1 face in Latin Modern under
+ * pdfLaTeX (lmodern's, or a family named by hand): ts1lmr.fd and its kin
+ * declare the faces of OT1's tables with ts1- for rm- (ts1-lmr10), keyed by
+ * slot, the symbol's code. Null for other families.
+ */
+export function texEncodedCompanionFace(
+  encoding: TexPreambleTextEncoding,
+  role: "rm" | "sf" | "tt",
+  bold: boolean,
+  shape: "n" | "it" | "sl" | "sc",
+  atPt: number,
+  documentClass: "standard" | "beamer" = "standard",
+  named?: string
+): { readonly id: TexFileFontId; readonly atPt: number } | null {
+  if (encoding.pdfLatex !== true || encoding.encoding === "T2A" || !texFileFontsAvailable()) return null;
+  const own = role === "rm" ? "r" : role === "sf" ? "ss" : "tt";
+  const family = isTexEncodedFontFamily(named) ? named : named === undefined && encoding.latinModern === true ? `lm${own}` as const : undefined;
+  if (!family?.startsWith("lm")) return null;
+  const face = pdfLatexTextFontFace("OT1", family, bold ? "bx" : "m", shape, atPt, documentClass);
+  if (!face) return null;
+  return { id: texFileFontId(face.tfm.replace(/^rm-/u, "ts1-"), "U", pdfLatexTextFontStandIn(face.tfm), true), atPt: face.atPt };
 }
 
 /** The faces text is mostly set in under `encoding`, at `atPt`: each role's upright, bold and italic. */

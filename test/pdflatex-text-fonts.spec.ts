@@ -107,6 +107,16 @@ describe("the engine a document names", () => {
     }
     expect(tikzDocumentFonts(tikzDocument("", ""))).toBeNull();
   });
+
+  it("sets math in lmodern's math fonts only under pdfLaTeX, and not with its nomath option", () => {
+    const mathPackages = (preamble: string, magic = MAGIC) => tikzDocumentFonts(tikzDocument(preamble, magic))?.mathFontPackages;
+    expect(mathPackages(String.raw`\usepackage{lmodern}`)).toEqual({ latinModern: true });
+    expect(mathPackages(String.raw`\usepackage[T1]{fontenc}\usepackage{lmodern}\usepackage{bbold}`)).toEqual({ bbold: true, latinModern: true });
+    expect(mathPackages(String.raw`\usepackage[nomath]{lmodern}`)).toBeUndefined();
+    expect(mathPackages("")).toBeUndefined();
+    expect(mathPackages(String.raw`\usepackage{lmodern}`, "")).toBeUndefined();
+    expect(beamerSetup(String.raw`\usepackage[nomath]{lmodern}`)).toMatchObject({ latinModern: true, latinModernNoMath: true });
+  });
 });
 
 describe("the faces NFSS loads in OT1", () => {
@@ -243,6 +253,82 @@ describe.skipIf(!haveFonts)("TikZ node text in a document that names pdfLaTeX", 
     expectTexLines(await render(tikzDocument(preamble)), lines);
   });
 
+  const nodeDocument = (preamble: string, nodes: readonly string[]) => `${MAGIC}\\documentclass{article}
+${preamble}
+\\usepackage{tikz}
+\\pagestyle{empty}
+\\begin{document}
+\\begin{tikzpicture}
+${nodes.map((node, index) => `\\node[draw] at (0,${-index}) {${node}};`).join("\n")}
+\\end{tikzpicture}
+\\end{document}`;
+
+  it.each([
+    // Text commands of node text: OT1's quotes, dashes and inverted marks are
+    // ligature slots of cmr10; \i and \j are its dotless letters, and the
+    // accents over \i are \accent constructions.
+    { preamble: "", nodes: [String.raw`\textquotedblleft q\textquotedblright{} \textquoteleft s\textquoteright{} a\textendash b\textemdash c \textexclamdown x\textquestiondown{} \i\j \'\i \^{\i} \"\i x`], lines: [
+      [[0, 0], "?q?`s'a{b|c<x>?????x", "cmr10", [0, 5, 10.2778, 18.6111, 21.3889, 25.3334, 31.4445, 36.4445, 41.4445, 47.0001, 57.0001, 64.7779, 67.5557, 72.8335, 80.889, 83.6668, 86.7224, 89.5002, 95.6113, 98.3891]],
+    ] },
+    // T1: guillemets, the base quotes, §, £ (the italic font's dollar), \i\j, and the Icelandic and Sami letters.
+    { preamble: String.raw`\usepackage[T1]{fontenc}`, nodes: [
+      String.raw`\textquotedblleft q\textquotedblright{} \textquoteleft s\textquoteright{} \guillemotleft g\guillemotright{} \guilsinglleft h\guilsinglright{} \quotedblbase b\textquotedblleft`,
+      String.raw`a\textendash b\textemdash c \textexclamdown x\textquestiondown{} \S 2 \pounds 3 \i\j \'\i \^{\i} \DH\dh\TH\th\NG\ng\DJ\dj`,
+    ], lines: [
+      [[0, 0], "?q?`s'?g??h??b?", "ecrm1000", [0, 3.3325, 8.609, 16.1072, 18.8843, 22.8278, 28.9374, 34.4916, 39.4904, 48.3771, 52.8204, 58.3746, 66.1505, 69.483, 75.0372]],
+      [[-31.771, 28.453], "a?b?c?x??2?3????????????", "ecrm1000", [0, 4.9988, 9.9976, 15.5518, 25.5493, 33.3252, 36.1023, 41.3788, 49.4324, 53.8757, 62.207, 68.5944, 76.9257, 79.7028, 82.7576, 85.5347, 91.6443, 99.2813, 104.2801, 110.5286, 116.0828, 123.9975, 129.5517, 137.1887]],
+    ] },
+    // OT1 accents TeX composes with \accent: utf8's ī is \=\i, ǎ \v a; the cedilla's own placement.
+    { preamble: "", nodes: [String.raw`xīx ā \=\i\ ǎ \~e \v{g} \c{c}\c{k} \textit{ī\c{s}}`], lines: [
+      [[0, 0], "x?xa?aegck?s", "cmr10 10:cmti10", [0, 5.2778, 8.0556, 16.6667, 25.0001, 31.1112, 39.4445, 47.2223, 55.5556, 60.0001, 68.6112, 71.6779]],
+    ] },
+    // T1 letters without a slot of their own (t1enc.def): \accent over the
+    // letter, or over \i, and the ogonek set after it.
+    { preamble: String.raw`\usepackage[T1]{fontenc}`, nodes: [String.raw`x\=a\=e\.e\v{a}\k{u}\~{u}x ā ī ū ē \=A\=E\.E \k{U} \textit{\=a\=e\k{u}} \textbf{ā}`], lines: [
+      [[0, 0], "xaeeauuxa?ueAEEUaeua", "ecrm1000 16:ecti1000 19:ecbx1000", [0, 5.2765, 10.2753, 14.7186, 19.162, 24.1608, 29.715, 35.2692, 43.8782, 52.2095, 58.3191, 67.2058, 74.9817, 82.4799, 89.2838, 99.4202, 110.2509, 115.3607, 119.9596, 128.6574]],
+    ] },
+    // lmodern's \textquotesingle and \textasciigrave: its own TS1 faces (ts1-lmr10 and kin).
+    { preamble: String.raw`\usepackage{lmodern}`, nodes: [String.raw`a\textquotesingle b\textasciigrave c \texttt{d\textquotesingle e} \textbf{f\textquotesingle} \textsf{g\textasciigrave}`], lines: [
+      [[0, 0], "a'b`cd'ef'g`", "rm-lmr10 1:ts1-lmr10 2:rm-lmr10 3:ts1-lmr10 4:rm-lmr10 5:rm-lmtt10 6:ts1-lmtt10 7:rm-lmtt10 8:rm-lmbx10 9:ts1-lmbx10 10:rm-lmss10 11:ts1-lmss10", [0, 5, 7.7778, 13.3333, 18.3333, 26.1111, 31.3611, 36.6111, 45.1944, 48.7084, 55.2362, 60.2362]],
+    ] },
+  ] as const satisfies readonly { preamble: string; nodes: readonly string[]; lines: readonly TexLine[] }[])("sets text commands and accents where pdfLaTeX does ($preamble $nodes.0)", async ({ preamble, nodes, lines }) => {
+    expectTexLines(await render(nodeDocument(preamble, nodes)), lines);
+  });
+
+  // lmodern's math fonts (lmmi, lmsy, lmex10 at 10pt at every size, the OT1
+  // faces for operators and alphabets; lmmib, lmbsy and the bold faces in the
+  // bold version, for amsbsy and for bm loaded after lmodern), or with
+  // `nomath` Computer Modern's. Glyphs by baseline, from the node's first.
+  it.each([
+    { preamble: String.raw`\usepackage{lmodern}`, node: String.raw`$\sum_{i=1}^n a_i \int f \mathbf{A}\mathrm{d}\mathit{f}\mathsf{g}\mathtt{h}\mathcal{L}$`, lines: [
+      [-0.5555, "R", "lmex10", [35.9583]],
+      [0, "P", "lmex10", [0]],
+      [2.4722, "n", "lmmi7", [10.5556]],
+      [7.5001, "afAdfghL", "lmmi10 2:rm-lmbx10 3:rm-lmr10 4:rm-lmri10 5:rm-lmss10 6:rm-lmtt10 7:lmsy10", [25.6765, 44.2916, 50.2638, 58.9578, 64.5133, 69.3078, 74.4355, 79.6855]],
+      [9, "i", "lmmi7", [30.9624]],
+      [10.5001, "i=1", "lmmi7 1:rm-lmr7", [10.5556, 13.3849, 19.5239]],
+    ] },
+    { preamble: String.raw`\usepackage{lmodern}`, node: String.raw`\large $x^2 \sum \int$`, lines: [
+      [-8.5556, "R", "lmex10", [25.9826]],
+      [-8.0001, "P", "lmex10", [13.427]],
+      [-4.3547, "2", "rm-lmr8", [6.677]],
+      [0, "x", "lmmi12", [0]],
+    ] },
+    { preamble: String.raw`\usepackage{lmodern}\usepackage{bm}`, node: String.raw`\boldmath $x+\alpha\sum\mathbf{B}\mathit{c}$ \unboldmath $\bm{y}\boldsymbol{2}\bm{\le}$`, lines: [
+      [-7.5001, "P", "lmex10", [30.1684]],
+      [0, "x+?Bcy2?", "lmmib10 1:rm-lmbx10 2:lmmib10 3:rm-lmbx10 4:rm-lmbxi10 5:lmmib10 6:rm-lmbx10 7:lmbsy10", [0, 9.1458, 20.6453, 42.6407, 50.8212, 59.7976, 66.0708, 74.5985]],
+    ] },
+    { preamble: String.raw`\usepackage[nomath]{lmodern}`, node: String.raw`$x^2+y_i \alpha\Gamma \le \sin z \sum$`, lines: [
+      [-7.5001, "P", "cmex10", [77.3743]],
+      [-3.6289, "2", "cmr7", [5.7153]],
+      [0, "x+y???sinz", "cmmi10 1:cmr10 2:cmmi10 4:cmr10 5:cmsy10 6:cmr10 9:cmmi10", [0, 12.4236, 22.4235, 30.6556, 37.0897, 46.1174, 56.6729, 60.6174, 63.3951, 70.6173]],
+      [1.5, "i", "cmmi7", [27.3264]],
+    ] },
+  ] as const satisfies readonly { preamble: string; node: string; lines: readonly TexPageLine[] }[])("sets math in lmodern's math fonts where pdfLaTeX does ($node)", async ({ preamble, node, lines }) => {
+    const glyphs = await render(nodeDocument(preamble, [node]));
+    const first = glyphs[0] ?? { x: 0, y: 0 };
+    expectTexPageLines(glyphs.map(glyph => ({ ...glyph, x: glyph.x - first.x, y: glyph.y - first.y })), lines);
+  });
 });
 
 describe.skipIf(!haveFonts)("a Beamer deck that names pdfLaTeX", () => {
@@ -307,7 +393,80 @@ describe.skipIf(!haveFonts)("a Beamer deck that names pdfLaTeX", () => {
     ]);
   });
 
+  const titlePage = (author: string, institute: string) => `${MAGIC}\\documentclass{beamer}
+\\title{Title}
+\\author{${author}}
+\\institute{${institute}}
+\\date{1 December 2026}
+\\begin{document}
+\\begin{frame}
+  \\titlepage
+\\end{frame}
+\\end{document}`;
 
+  it.each([
+    // \and is \quad between authors and \\[1em] between institutes (beamer's \beamer@andtitle and \beamer@andinst).
+    { author: String.raw`Jane Doe \and John Smith`, institute: String.raw`Inst A \and Inst B`, lines: [
+      [86.9812, "Title", "cmss12", [168.2937, 177.9103, 181.2269, 186.3185, 189.6351]],
+      [122.5354, "JaneDoeJohnSmith", "cmss10", [126.9066, 132.0774, 137.3395, 142.997, 151.5137, 159.4221, 165.2012, 184.6679, 189.8388, 195.3138, 200.9713, 210.2788, 216.3621, 225.0613, 227.6772, 231.6313]],
+      [145.0909, "InstA", "cmss8", [171.3087, 173.6698, 178.0587, 181.3171, 187.22]],
+      [163.091, "InstB", "cmss8", [171.3087, 173.6698, 178.0587, 181.3171, 187.22]],
+      [187.6952, "1December2026", "cmss10", [141.8716, 150.9966, 158.905, 163.7716, 168.6383, 173.505, 182.2042, 188.1658, 193.0325, 200.4238, 205.8988, 211.3738, 216.8488]],
+    ] },
+    // \\[1em] and \\[2ex] in the institute's font (cmss8 at 8pt), not the frame's.
+    { author: String.raw`Jane Doe \and John Smith`, institute: String.raw`Inst A\\ Inst B\\[1em] Inst C\\[2ex] Inst D`, lines: [
+      [75.3762, "Title", "cmss12", [168.2937, 177.9103, 181.2269, 186.3185, 189.6351]],
+      [110.9304, "JaneDoeJohnSmith", "cmss10", [126.9066, 132.0774, 137.3395, 142.997, 151.5137, 159.4221, 165.2012, 184.6679, 189.8388, 195.3138, 200.9713, 210.2788, 216.3621, 225.0613, 227.6772, 231.6313]],
+      [133.486, "InstA", "cmss8", [171.3087, 173.6698, 178.0587, 181.3171, 187.22]],
+      [142.986, "InstB", "cmss8", [171.3087, 173.6698, 178.0587, 181.3171, 187.22]],
+      [160.9861, "InstC", "cmss8", [171.4267, 173.7879, 178.1768, 181.4352, 187.338]],
+      [177.5972, "InstD", "cmss8", [171.0725, 173.4337, 177.8226, 181.081, 186.9839]],
+      [202.2014, "1December2026", "cmss10", [141.8716, 150.9966, 158.905, 163.7716, 168.6383, 173.505, 182.2042, 188.1658, 193.0325, 200.4238, 205.8988, 211.3738, 216.8488]],
+    ] },
+  ] as const satisfies readonly { author: string; institute: string; lines: readonly TexPageLine[] }[])("sets \\and and the institute's line breaks on the title page where pdfLaTeX does ($institute)", async ({ author, institute, lines }) => {
+    expectTexPageLines(await frameGlyphs(titlePage(author, institute), 0), lines);
+  });
+
+  const mathFrame = (theme: string) => `${MAGIC}\\documentclass{beamer}
+\\usepackage{lmodern}
+${theme}
+\\begin{document}
+\\begin{frame}
+  Math $x^2 + \\alpha \\le \\sin z$, $\\sum_{i=1}^n a_i \\int f$ and $\\mathrm{d}\\mathcal{L}$.
+  \\[ \\frac{a}{b} \\ne \\mathbf{A} \\]
+\\end{frame}
+\\end{document}`;
+
+  it.each([
+    // Beamer's own math letters and operators in lmss, the rest in lmodern's math fonts.
+    { theme: "", lines: [
+      [89.2962, "R", "lmex10", [166.0572]],
+      [89.8518, "P", "lmex10", [129.2196]],
+      [93.0184, "n", "rm-lmsso8", [139.7751]],
+      [93.6157, "2", "rm-lmss8", [62.7417]],
+      [97.5893, "Mathx+??sinz,afanddL.", "rm-lmss10 4:rm-lmsso10 5:rm-lmss10 6:lmmi10 7:lmsy10 8:rm-lmss10 11:rm-lmsso10 12:rm-lmss10 13:rm-lmsso10 15:rm-lmss10 18:rm-lmr10 19:lmsy10 20:rm-lmss10", [28.4528, 38.034, 43.296, 47.25, 56.5575, 69.925, 80.8751, 90.962, 102.5203, 106.7178, 109.3338, 116.8162, 122.5279, 155.7156, 174.5488, 183.9189, 189.1809, 194.8384, 204.1459, 210.2291, 217.7816]],
+      [99.2318, "i", "rm-lmsso8", [160.9777]],
+      [100.3519, "i=1", "rm-lmsso8 1:rm-lmss8", [139.7751, 142.5297, 149.1407]],
+      [117.2438, "a", "rm-lmsso10", [168.0307]],
+      [124.6515, "6=A", "lmsy10 1:rm-lmss10 2:rm-lmssbx10", [178.1016, 178.1016, 189.6601]],
+      [132.1627, "b", "rm-lmsso10", [167.7056]],
+    ] },
+    // The serif theme with lmodern: no Beamer replacements, lmodern's math throughout.
+    { theme: String.raw`\usefonttheme{serif}`, lines: [
+      [89.3449, "R", "lmex10", [169.2503]],
+      [89.9005, "P", "lmex10", [131.6078]],
+      [93.0671, "n", "lmmi8", [142.1634]],
+      [93.6644, "2", "rm-lmr8", [64.2155]],
+      [97.638, "Mathx+??sinz,afanddL.", "rm-lmr10 4:lmmi10 5:rm-lmr10 6:lmmi10 7:lmsy10 8:rm-lmr10 11:lmmi10 12:rm-lmr10 13:lmmi10 15:rm-lmr10 19:lmsy10 20:rm-lmr10", [28.4528, 38.4906, 43.9656, 48.2241, 57.9573, 71.3988, 82.349, 92.4359, 103.9942, 108.3134, 111.355, 119.3423, 124.9162, 158.2433, 177.7419, 187.9315, 193.4065, 199.4898, 209.223, 215.3063, 222.8587]],
+      [99.2805, "i", "lmmi8", [164.0314]],
+      [100.4006, "i=1", "lmmi8 1:rm-lmr8", [142.1634, 145.0574, 151.6683]],
+      [117.1707, "a", "lmmi10", [167.1437]],
+      [124.5785, "6=A", "lmsy10 1:rm-lmr10 2:rm-lmbx10", [177.1733, 177.1733, 188.7318]],
+      [132.0896, "b", "lmmi10", [167.688]],
+    ] },
+  ] as const satisfies readonly { theme: string; lines: readonly TexPageLine[] }[])("sets lmodern's math where pdfLaTeX does ($theme)", async ({ theme, lines }) => {
+    expectTexPageLines(await frameGlyphs(mathFrame(theme), 0), lines);
+  });
 });
 
 // Without a TeX installation, or where the document names no engine, the
@@ -395,5 +554,8 @@ describe("text in the vendored fonts", () => {
     expect(deckFrame.diagnostics.map(diagnostic => [diagnostic.code, deck("").slice(diagnostic.span?.from, diagnostic.span?.to)]))
       .toEqual([["beamer-font-unavailable", "% !TEX program = pdflatex"]]);
     expect(deckFrame.glyphs).toEqual((await frame(deck("", true, ""), 1)).glyphs);
+    // lmodern's math stays in Computer Modern's math fonts.
+    const lmodernDeck = deck(String.raw`\usepackage{lmodern}`);
+    expect((await frame(lmodernDeck, 1)).glyphs).toEqual((await frame(lmodernDeck.replace(MAGIC, ""), 1)).glyphs);
   });
 });

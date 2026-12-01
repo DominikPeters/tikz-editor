@@ -2030,9 +2030,12 @@ function prepareTitlePage(params: {
       ? { ...baseFont, lineHeightPt: baseFont.lineHeightPt * 1.15 } : baseFont;
     // colorbox's sep is part of the left/right skips, not extra box width.
     // Its center skips have infinite stretch while retaining normal word glue.
+    // \insertauthor and \insertinstitute define \and (\quad, and \\[1em] in
+    // institutes) and \inst (a superscript) for their text.
     const mapped = value.contentSpan.from === value.contentSpan.to
       ? createGeneratedMappedText(value.value, "Beamer default date", params.node.span)
-      : createIdentityMappedText(value.value, value.contentSpan.from);
+      : field === "author" || field === "institute" ? beamerTitleInsertMapped(value, field)
+        : createIdentityMappedText(value.value, value.contentSpan.from);
     return layoutParagraph({
       mapped,
       sourceSpan: value.contentSpan, paragraphId: `${params.node.id}:${field}`, role: field,

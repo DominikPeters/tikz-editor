@@ -25,7 +25,12 @@ export async function texEncodingSlotCodes(encoding: TexTextEncoding): Promise<(
   const table = (await tables)[encoding];
   if (!table) throw new Error(`No slot table for ${encoding}.`);
   // OT1's ¡ and ¿ are the ligatures !` and ?` (slots 60 and 62 of roman
-  // faces), which utf8 input makes of U+00A1 and U+00BF.
-  if (encoding === "OT1") return (slot: number) => slot === 60 ? [...table[60] ?? [], 0xa1] : slot === 62 ? [...table[62] ?? [], 0xbf] : table[slot] ?? [];
-  return (slot: number) => table[slot] ?? [];
+  // faces), which utf8 input makes of U+00A1 and U+00BF; \j's dotless j,
+  // ȷ, is OT1's slot 17 and T1's 26.
+  const extra: Readonly<Record<number, number>> = encoding === "OT1" ? { 60: 0xa1, 62: 0xbf, 17: 0x237 } : encoding === "T1" ? { 26: 0x237 } : {};
+  return (slot: number) => {
+    const codes = table[slot] ?? [];
+    const added = extra[slot];
+    return added === undefined || codes.includes(added) ? codes : [...codes, added];
+  };
 }

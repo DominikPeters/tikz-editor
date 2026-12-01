@@ -536,6 +536,50 @@ Probed with pdfLaTeX (`\fontname\font`, latex + dvitype, TeX Live 2023):
   cmssbx10 \mathit); lmodern's families are lmss (no mathkerncmss) and its
   serif theme keeps LaTeX's math alphabets.
 
+## Math, accents and text symbols
+
+- **lmodern's math** (`math/latin-modern-math.ts`): lmodern.sty's
+  \SetSymbolFont and \SetMathAlphabet lines make the operators OT1/lmr
+  (bx in the bold version), the letters OML/lmm (lmmi, lmmib), the symbols
+  OMS/lmsy (lmsy, lmbsy) and the large symbols OMX/lmex, which omxlmex.fd
+  declares `<->sfixed*lmex10`: lmex10 at 10pt at every size (\large's ∑ is
+  10pt, not cmex10 at 12pt). Their .fd files declare ranges (lmmi12 from
+  11pt, lmsy10 from 9.5pt, lmmib/lmbsy 5, 7, 10), so the design is loaded at
+  the size asked for. Without `nomath`, in a document or deck that names
+  pdfLaTeX, a wrapper over the math profile replaces the Computer Modern
+  fonts that the profile's rules and the layout's LaTeX defaults
+  (`replaceDefaultMathFont`: the default alphabets, the bold version,
+  \boldsymbol, bm) choose with the Latin Modern font of the same role, read
+  from the TeX installation keyed by slot (the OT1 faces as `tex:rm-lmr10@math`,
+  apart from their Unicode-keyed text loads); lmsy's and lmex's fontdimens 8–22
+  and 8–13 get TeX's math parameter names. Beamer's own replacements (lmss
+  letters and operators) are kept; lmsy is skewchar 48 as cmsy. While a font
+  loads, or without an installation, the Computer Modern font of its design
+  sets the math. bm loaded after lmodern takes lmodern's bold fonts (checked).
+- **T1 accents** (`tex-files/accents.ts`): t1enc.def declares slots 0–12
+  as accents and composes a letter without a slot of its own with
+  `\accent` (ā is `\accent9 a`; ī is `\=\i`, the dotless ı under every
+  accent but the dot, cedilla and ogonek); `\k` is the ogonek (slot 12)
+  `\ooalign`ed at the letter's right edge and `\c` the cedilla (slot 11)
+  centred under it, both boxes without the letter's italic correction. The
+  Latin Extended letters (U+00C0–U+024F, U+1E00–U+1EFF) a face lacks are
+  composed so, in the EC faces and in pdfLaTeX's T1 Latin Modern faces.
+- **Text commands** (`ir.ts`): \i, \j (OT1 slot 17, T1 slot 26), \DH,
+  \dh, \TH, \th, \NG, \ng, \DJ, \dj, \textquotedblleft and
+  \textquotedblright, \textquoteleft/right, \quotedblbase,
+  \quotesinglbase, the guillemets (\guillemotleft, \guilsinglleft and
+  their right ones), \textendash, \textemdash, \textexclamdown,
+  \textquestiondown, \S, \P, \pounds, \dag, \ddag, \copyright and
+  their text-command forms are the characters their encodings set (OT1's
+  ligatures, T1's slots); a control word's following spaces are skipped.
+- **TS1 under lmodern**: ts1lmr.fd and its kin declare the faces of OT1's
+  shape tables with `ts1-` for `rm-` (ts1-lmr10, ts1-lmtt10), so
+  \textquotesingle and \textasciigrave are set in them, by slot.
+- **Beamer's \and**: \insertauthor's \and is \beamer@andtitle (`\quad`),
+  \insertinstitute's \beamer@andinst (`\\[1em]`); a `\\[1em]` or
+  `\\[2ex]` is measured in the font of the text it breaks (the institute's
+  cmss8 at 8pt), not the frame's.
+
 ## Checked against pdfLaTeX
 
 latex + dvitype (positions to 1e-4pt) and, for TikZ line origins, the PDF:
@@ -546,7 +590,7 @@ Beamer deck's title page, a frame with lists, math, a block, `\textsc` and
 every size, a centred frame, the serif theme, and the same deck with
 lmodern (sans and serif). Every glyph's font and position agree within
 0.0006pt (before: Latin Modern's OpenType faces, 0.02–0.76pt off and
-every font different). Bugs found on the way and fixed, affecting EC (T1)
+every font different). Also checked: lmodern's math in TikZ nodes (sums with limits, \large, \boldmath, \boldsymbol and bm, amsmath and T1, `nomath`) and in a deck's sans and serif themes; OT1 and T1 accents and text symbol commands; lmodern's TS1 quotes; Beamer's \and in authors and institutes. Bugs found on the way and fixed, affecting EC (T1)
 documents and decks too: the kern after a word's last character against
 the font's boundary character was dropped at the end of a line (a node
 ending in `''` was 0.83pt narrower); `\check@icl`'s italic correction
@@ -572,14 +616,12 @@ faces 6.9 MB.
 
 ## Not implemented
 
-lmodern's math fonts (lmmi, lmsy, lmex, and operators and \mathrm in its
-families) stay Computer Modern's, which have the same widths; other
-signals of pdfLaTeX than the magic comment; TS1 faces of lmodern
-(\textquotesingle in lmodern keeps the OpenType face's glyph); `\accent`
-composites under T1 (ā); `\i`, `\j`, `\guillemotleft` and
-`\textquotedblright` in node text (not read by the text parser). On the web
-the faces are missing, so a deck's math keeps pdfLaTeX's Computer Modern
-letters while its text is in the Latin Modern stand-ins.
+Other signals of pdfLaTeX than the magic comment; lmodern's math fonts in a
+document whose class options change the base size (the preview's TikZ
+documents are 10pt); the order of bm and lmodern (bm's bold fonts are taken
+to be lmodern's, as when lmodern is loaded first). On the web the faces are
+missing, so a deck's math keeps pdfLaTeX's Computer Modern letters while its
+text is in the Latin Modern stand-ins.
 
 # Math symbol fonts: bbm, dsfont, bbold, pifont
 

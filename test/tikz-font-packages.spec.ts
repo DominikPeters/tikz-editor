@@ -399,12 +399,12 @@ describe("text in node math", () => {
       "cmmi10:x", "ecrm1000:a", "ecrm1000:b", "ecbx1000:c", "ecrm1000:d", "ecss1000:e", "ecrm0700:f", "ecrm0700:g",
       "cmmi10:y", "ecss1000:h", "ecss1000:k", "cmmi10:z", "ecbx1000:m", "ecbx1000:n",
     ]);
-    // Each glyph's x from its formula's first, in pt (the SVG's math units are 0.01pt).
+    // Each glyph's x from its formula's first, in pt.
     const offsets = [[0, 5.71527, 10.71405, 16.26825, 21.37811, 26.93231, 31.37567, 33.85423], [0, 5.26159, 10.427], [0, 5.0903, 14.67129]];
     let index = 0;
     for (const formula of offsets) {
       const first = glyphs[index]?.x ?? 0;
-      for (const offset of formula) expect(Math.abs(((glyphs[index++]?.x ?? 0) - first) / 100 - offset)).toBeLessThan(2e-3);
+      for (const offset of formula) expect(Math.abs((glyphs[index++]?.x ?? 0) - first - offset)).toBeLessThan(2e-3);
     }
   });
 });

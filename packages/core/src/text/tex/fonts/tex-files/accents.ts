@@ -12,6 +12,12 @@ import type { TexFileFont } from "./resolve.js";
  * TeX places it over the letter's. The cedilla is \accent24 for a letter of
  * height 1ex and otherwise centred below it (ot1enc.def's \c), and `Å` is
  * the ring raised by .67 of the `!`'s height above 1ex (its composite).
+ *
+ * T1 has most accented letters; the others (ā, ė, ǎ, ų, …) are \accent
+ * constructions too (t1enc.def's \DeclareTextAccent slots 0–10), its cedilla
+ * \accent11 or centred as OT1's, its ogonek \char12 at the letter's right
+ * edge (\ooalign{\null#1\crcr\hidewidth\char12}). utf8 input reads ī, ĩ and
+ * the like as the accent over the dotless \i.
  */
 const OT1_ACCENT_SLOTS: Readonly<Record<number, number>> = {
   0x300: 18, // grave
@@ -27,14 +33,26 @@ const OT1_ACCENT_SLOTS: Readonly<Record<number, number>> = {
   0x30c: 20, // caron
   0x327: 24, // cedilla
 };
-/** ot1enc.def's composites onto the dotless i (\`i, \'i, \^i, \"i; \.i is ı itself). */
-const DOTLESS_I_ACCENTS = new Set([0x300, 0x301, 0x302, 0x308]);
+const T1_ACCENT_SLOTS: Readonly<Record<number, number>> = {
+  0x300: 0, 0x301: 1, 0x302: 2, 0x303: 3, 0x308: 4, 0x30b: 5, 0x30a: 6, 0x30c: 7, 0x306: 8, 0x304: 9, 0x307: 10, 0x327: 11, 0x328: 12,
+};
+/** Accents utf8 input and ot1enc.def's composites set over the letter i itself: the dot, the cedilla and the ogonek; the others go on ı. */
+const DOTTED_I_ACCENTS = new Set([0x307, 0x327, 0x328]);
 const DOTLESS_I = 0x131;
 
-/** The letters given accents: Latin-1 and Latin Extended-A. */
-const CANDIDATES = Array.from({ length: 0x17f - 0xc0 + 1 }, (_, index) => 0xc0 + index);
+/** The letters given accents: Latin-1, Latin Extended-A and -B (ǎ, ǧ) and Latin Extended Additional (ẽ, ỳ). */
+const CANDIDATES = [
+  ...Array.from({ length: 0x24f - 0xc0 + 1 }, (_, index) => 0xc0 + index),
+  ...Array.from({ length: 0x1eff - 0x1e00 + 1 }, (_, index) => 0x1e00 + index),
+];
 
 export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => readonly number[]): TexFileFont {
+  return withTexAccents(loaded, codes, "OT1");
+}
+
+/** OT1's or T1's \accent constructions (above) for the letters the font lacks. */
+export function withTexAccents(loaded: TexFileFont, codes: (slot: number) => readonly number[], encoding: "OT1" | "T1"): TexFileFont {
+  const slots = encoding === "T1" ? T1_ACCENT_SLOTS : OT1_ACCENT_SLOTS;
   const font = loaded.font;
   const metric = (code: number | undefined): GeneratedTexCharMetric | undefined => code === undefined ? undefined : font.chars[String(code)];
   const x = font.fontdimen.xheight;
@@ -46,9 +64,9 @@ export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => rea
     const parts = [...String.fromCodePoint(code).normalize("NFD")].map(char => char.codePointAt(0) ?? 0);
     if (parts.length !== 2) continue;
     const [letter = 0, mark = 0] = parts;
-    const accentSlot = OT1_ACCENT_SLOTS[mark];
+    const accentSlot = slots[mark];
     if (accentSlot === undefined) continue;
-    const base = letter === 0x69 && DOTLESS_I_ACCENTS.has(mark) ? DOTLESS_I : letter;
+    const base = letter === 0x69 && !DOTTED_I_ACCENTS.has(mark) ? DOTLESS_I : letter;
     const accentCode = codes(accentSlot)[0];
     const baseMetric = metric(base);
     const accentMetric = metric(accentCode);
@@ -58,14 +76,22 @@ export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => rea
     const h = baseMetric.height ?? 0;
     let dx: number;
     let raise: number;
+    // \ooalign builds a box: \/ after it adds no italic correction.
+    let boxed = false;
     if (code === 0xc5) {
       // \r{A}: \rlap{\raise.67\dimen@\hbox{\char23}}A, \dimen@ = \ht of `!` - 1ex.
       dx = 0;
       raise = .67 * ((metric(0x21)?.height ?? x) - x);
+    } else if (mark === 0x328) {
+      // T1's \k: \ooalign{\null#1\crcr\hidewidth\char12}, the ogonek at the letter's right edge.
+      dx = w - a;
+      raise = 0;
+      boxed = true;
     } else if (mark === 0x327 && h !== x) {
       // \ooalign{\unhbox\z@\crcr\hidewidth\char24\hidewidth}: centred, not raised.
       dx = (w - a) / 2;
       raise = 0;
+      boxed = true;
     } else {
       // make_accent: the accent is raised by h - x, and kerned by
       // (w - a)/2 + h t - x s (t and s are both the font's slant here).
@@ -79,7 +105,7 @@ export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => rea
       ...(w !== 0 ? { width: w } : {}),
       ...(height !== 0 ? { height } : {}),
       ...(depth > 0 ? { depth } : {}),
-      ...(baseMetric.italicCorrection !== undefined ? { italicCorrection: baseMetric.italicCorrection } : {}),
+      ...(baseMetric.italicCorrection !== undefined && !boxed ? { italicCorrection: baseMetric.italicCorrection } : {}),
     };
     composites.set(code, { base, accent: accentCode, dx, raise });
   }
@@ -94,7 +120,9 @@ export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => rea
       let path = drawn.get(code);
       if (path === undefined) {
         // Outlines are at 10pt in TeX points, y down; metrics in units of the size.
-        path = translateSvgPath(loaded.outline(composite.accent), composite.dx * 10, -composite.raise * 10) + loaded.outline(composite.base);
+        // A relative path's first moveto is absolute: as an M, it starts afresh after the accent.
+        path = translateSvgPath(loaded.outline(composite.accent), composite.dx * 10, -composite.raise * 10) +
+          loaded.outline(composite.base).replace(/^\s*m/u, "M");
         drawn.set(code, path);
       }
       return path;
@@ -102,8 +130,16 @@ export function withOt1Accents(loaded: TexFileFont, codes: (slot: number) => rea
   };
 }
 
-/** Moves an absolute path (M, L, C, Z, as type1PathToSvg writes them) by (dx, dy). */
+/**
+ * Moves a path by (dx, dy): every point of an absolute one (M, L, C, Z, as
+ * type1PathToSvg writes them), the first moveto of a relative one (the
+ * generated outlines), whose later points follow it.
+ */
 function translateSvgPath(path: string, dx: number, dy: number): string {
+  if (/[mlhvcsqta]/u.test(path)) {
+    return path.replace(/^\s*[mM]\s*([-+]?[\d.]+(?:e[-+]?\d+)?)[\s,]*([-+]?[\d.]+(?:e[-+]?\d+)?)/u,
+      (_, x: string, y: string) => `M${format(Number(x) + dx)} ${format(Number(y) + dy)}`);
+  }
   return path.replace(/([MLC])([^MLCZ]*)/gu, (_, command: string, values: string) => {
     const numbers = values.trim().split(/[\s,]+/u).filter(Boolean).map(Number);
     const moved = numbers.map((value, index) => format(value + (index % 2 === 0 ? dx : dy)));

@@ -21,10 +21,12 @@ import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/reg
 import { texFileFontCompanionFont, texFileFontFaceFont, texFileFontFamilyKind, texFileFontMainFaces, texFileFontStandInFace, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
 import {
   loadTexEncodedTextFaces,
+  texEncodedCompanionFace,
   texEncodedTextFace,
   texEncodedTextMainFaces,
   texEncodingReadsTexFiles,
   texEngineMagicCommentAt,
+  texLatinModernMath,
   texPdfLatexFontsFilesMissingMessage,
   texPreambleFontFileWarnings,
 } from "../../text/tex/fonts/preamble-fonts.js";
@@ -33,6 +35,7 @@ import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { scanBeamerFontPackages, scanBeamerMathFontPackages } from "./fontenc.js";
 import { texMathFontPackageWarnings } from "../../text/tex/math/package-fonts.js";
+import { withLatinModernMathFonts } from "../../text/tex/math/latin-modern-math.js";
 
 const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 * 4096);
 
@@ -223,6 +226,11 @@ export function createBeamerTexTextFontProfile(
     const setup = role.textPackages;
     const named = setup?.families[familyRole];
     const encoding = role.textEncoding;
+    // Latin Modern under pdfLaTeX: its own TS1 faces.
+    const shapeName = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
+    const latinModern = encoding && symbol !== "visiblespace"
+      ? texEncodedCompanionFace(encoding, familyRole, state.series === "bold", shapeName, atPt, "beamer", named) : null;
+    if (latinModern) return latinModern;
     let family: string | null = null;
     if (named !== undefined && setup && texFileFontFamilyKind(setup, named) === "tex-file") family = named;
     else if (encoding && encoding.latinModern !== true && !named?.startsWith("lm")) family = encoding.romanOnly || familyRole === "rm" ? "cmr" : familyRole === "tt" ? "cmtt" : "cmss";
@@ -362,9 +370,9 @@ function beamerPdfLatexCmFamily(role: BeamerThemeFont, family: "rm" | "sf"): boo
  * beamerbasefont.sty's \beamer@font@check: when \mathfamilydefault is cmr
  * (the serif font theme under pdfLaTeX, \rmdefault left at cmr), or with
  * lmodern and serif math, Beamer makes none of its math font replacements,
- * as the professionalfonts theme. (lmodern's own math fonts, lmmi and the
- * like, are Computer Modern's in the preview: the same widths.) Only a deck
- * that names pdfLaTeX has lmodern's families in its roles.
+ * as the professionalfonts theme (lmodern's own math fonts, lmmi and the
+ * like, then set the math: latin-modern-math.ts). Only a deck that names
+ * pdfLaTeX has lmodern's families in its roles.
  */
 function beamerSuppressesMathReplacements(role: BeamerThemeFont): boolean {
   return role.suppressMathReplacements === true || (role.mathFamily === "serif" && beamerPdfLatexCmFamily(role, "rm")) ||
@@ -472,7 +480,7 @@ export function createBeamerTexMathFontProfile(
       atPt,
       computerModernTexMetricProvider
     );
-  const profile: TexMathFontProfile = {
+  const beamerProfile: TexMathFontProfile = {
     ...base,
     id: `${base.id}-beamer-${role.family}-${role.series}-${role.shape}${role.suppressMathReplacements ? "-professional" : ""}-${role.mathFamily ?? "default"}${mathkernLetters ? "-mathkerncmss" : ""}`,
     label: `${base.label} with Beamer font substitutions`,
@@ -603,9 +611,11 @@ export function createBeamerTexMathFontProfile(
       );
     },
   };
+  // lmodern's math fonts, under pdfLaTeX, where Beamer leaves Computer Modern's.
+  const profile = texLatinModernMath(role.textEncoding) ? withLatinModernMathFonts(beamerProfile) : beamerProfile;
   if (key !== null) {
     Object.freeze(textFontProfile);
-    Object.freeze(profile.layoutParameters);
+    Object.freeze(beamerProfile.layoutParameters);
     Object.freeze(profile);
     mathProfiles.set(key, profile, 4096);
   }
