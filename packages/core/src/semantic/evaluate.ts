@@ -28,7 +28,7 @@ import type {
 import { pt } from "../coords/scalars.js";
 import { makeDefaultArrowMarker } from "./style/arrows.js";
 import { includeGraphicsDiagnostics } from "../graphics/diagnostics.js";
-import { tikzDocumentFontDiagnostics } from "../text/tikz-document-fonts.js";
+import { tikzDocumentFontDiagnostics, tikzDocumentFonts } from "../text/tikz-document-fonts.js";
 import type { Diagnostic } from "../diagnostics/types.js";
 import { initializeFeatureUsage, markFeatureUsage as markFeature, mergeFeatureUsage } from "./feature-usage.js";
 export { initializeFeatureUsage } from "./feature-usage.js";
@@ -296,6 +296,9 @@ export function createSemanticEvaluationRun(
     opts.graphicsResolver
   );
   if (opts.documentLengths) context.documentLengths = opts.documentLengths;
+  // A TikZ document's preamble fonts, which its node text and math are set in.
+  const documentFonts = tikzDocumentFonts(source, figure.span.from);
+  if (documentFonts) context.documentFonts = documentFonts;
   if (opts.currentPage) {
     defineCurrentPage(context, opts.currentPage);
   }
@@ -320,8 +323,8 @@ export function createSemanticEvaluationRun(
     });
   }
   diagnostics.push(...includeGraphicsDiagnostics(source, figure.span));
-  // A TikZ document's font packages whose faces the preview cannot read.
-  diagnostics.push(...tikzDocumentFontDiagnostics(source));
+  // A TikZ document's font packages whose fonts the preview cannot read.
+  diagnostics.push(...tikzDocumentFontDiagnostics(source, figure.span));
 
   for (const statement of prePictureContextStatements) {
     const contextStatement = remapPrePictureContextStatement(statement, expanded.statementSourceMaps.get(statement));
@@ -2252,7 +2255,8 @@ function pgfMathTextMeasurer(context: SemanticContext): PgfMathTextMeasurer | un
       fontStyle: style.fontStyle,
       fontWeight: style.fontWeight,
       fontFamily: style.fontFamily,
-      fontSizePt: style.fontSize
+      fontSizePt: style.fontSize,
+      ...(context.documentFonts ? { documentFonts: context.documentFonts } : {})
     });
     if (!metrics) {
       return null;

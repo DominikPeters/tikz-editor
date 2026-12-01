@@ -1,4 +1,5 @@
 import type { ParagraphLayoutReport } from "./knuth-plass/index.js";
+import type { TexMathFontPackages } from "./tex/math/package-fonts.js";
 import { preloadEnglishHyphenator } from "./knuth-plass/paragraph/hyphenate.js";
 import {
   computerModernTexMetricProvider,
@@ -128,22 +129,14 @@ export type TexNodeTextEngineOptions = {
    */
   readonly mathFontProfile?: TexMathFontProfile;
   /**
-   * The document's text fonts, which node text inherits as TeX's does: a
-   * Beamer frame's, or a TikZ document's preamble font packages. Node
-   * text's own family (`\rmfamily`, `\sffamily`, `\ttfamily`, or none) is
-   * resolved through it; without it, Latin Modern.
+   * The text fonts of the document the engine's pictures are in, which node
+   * text inherits as TeX's does (a Beamer frame's: beamerTikzTextFonts).
+   * Node text's own family (`\rmfamily`, `\sffamily`, `\ttfamily`) is
+   * resolved through it; a TikZ picture's font always names its family
+   * there. A request's `documentFonts` (a TikZ document's preamble) take
+   * precedence; without either, Latin Modern.
    */
   readonly textFontProfile?: TexTextFontProfile;
-  /**
-   * The family of a node whose font names none or \rmfamily (TikZ's serif)
-   * under `textFontProfile`: \rmfamily's ("roman", as in a Beamer frame,
-   * where a picture's font names its family), or the document's
-   * \familydefault ("normal": a TikZ document's preamble may make it
-   * \sfdefault).
-   */
-  readonly serifFamily?: "roman" | "normal";
-  /** Loads the document's main faces before the engine first lays text out (they would otherwise load on first use). */
-  readonly preloadFonts?: () => Promise<void>;
 };
 
 export async function createTexNodeTextEngine(
@@ -174,7 +167,7 @@ export async function createTexNodeTextEngine(
 async function initializeEngine(
   options: TexNodeTextEngineOptions
 ): Promise<NodeTextEngine> {
-  await Promise.all([preloadEnglishHyphenator(), preloadTexGlyphOutlines(), options.preloadFonts?.()]);
+  await Promise.all([preloadEnglishHyphenator(), preloadTexGlyphOutlines()]);
 
   const entriesByParagraph = new Map<string, CachedRenderEntry>();
   const renderCache = new TexWeightedLruCache<string, CachedRenderEntry>(RENDER_CACHE_LIMIT, RENDER_CACHE_BYTES, {
@@ -332,7 +325,8 @@ async function initializeEngine(
         fontSizePt,
         alignment,
         request.graphicsResolver?.cacheKey ?? null,
-        request.colorResolver?.cacheKey ?? null
+        request.colorResolver?.cacheKey ?? null,
+        request.documentFonts?.key ?? null
       );
       const cacheKey = bindingKey(layoutCacheKey, layoutInput.sourceMap);
 
@@ -351,8 +345,12 @@ async function initializeEngine(
           ...(layoutInput.sourceMap !== undefined ? { sourceMap: layoutInput.sourceMap } : {}),
           ...(request.graphicsResolver !== undefined ? { graphicsResolver: request.graphicsResolver } : {}),
           ...(request.colorResolver !== undefined ? { colorResolver: request.colorResolver } : {}),
+          ...(request.documentFonts?.mathFontPackages !== undefined ? { mathFontPackages: request.documentFonts.mathFontPackages } : {}),
           ...(options.mathFontProfile !== undefined ? { mathFontProfile: options.mathFontProfile } : {}),
-          ...(options.textFontProfile !== undefined ? { documentTextFontProfile: options.textFontProfile, documentSerifFamily: options.serifFamily ?? "roman" } : {}),
+          // The document's text fonts: the request's (a TikZ document's preamble), else the engine's (a Beamer frame's).
+          ...(request.documentFonts?.textFontProfile !== undefined
+            ? { documentTextFontProfile: request.documentFonts.textFontProfile, documentSerifFamily: request.documentFonts.serifFamily ?? "roman" }
+            : options.textFontProfile !== undefined ? { documentTextFontProfile: options.textFontProfile, documentSerifFamily: "roman" as const } : {}),
           ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
           nextParagraphId,
         });
@@ -419,6 +417,7 @@ function buildTexSharedLayout(params: {
   readonly mathFontProfile?: TexMathFontProfile;
   readonly documentTextFontProfile?: TexTextFontProfile;
   readonly documentSerifFamily?: "roman" | "normal";
+  readonly mathFontPackages?: TexMathFontPackages;
   readonly namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"];
   readonly nextParagraphId: () => string;
 }): TexSharedLayout | null {
@@ -470,6 +469,7 @@ function buildTexSharedLayout(params: {
       ...(params.mathFontProfile
         ? { fontProfile: params.mathFontProfile }
         : {}),
+      ...(params.mathFontPackages ? { mathFontPackages: params.mathFontPackages } : {}),
     }),
     ...(params.graphicsResolver
       ? { graphicsResolver: params.graphicsResolver }
@@ -592,6 +592,7 @@ function buildTexTextCacheEntry(params: {
   readonly mathFontProfile?: TexMathFontProfile;
   readonly documentTextFontProfile?: TexTextFontProfile;
   readonly documentSerifFamily?: "roman" | "normal";
+  readonly mathFontPackages?: TexMathFontPackages;
   readonly nextParagraphId: () => string;
 }): CachedRenderEntry | null {
   const shared = buildTexSharedLayout(params);
@@ -939,7 +940,8 @@ function measurementKey(
   fontSizePt: number,
   alignment: NodeTextParagraphAlignment | null,
   graphicsResolverCacheKey: string | null,
-  colorResolverCacheKey: string | null
+  colorResolverCacheKey: string | null,
+  documentFontsKey: string | null
 ): string {
   return JSON.stringify({
     text,
@@ -948,6 +950,7 @@ function measurementKey(
     alignment,
     graphicsResolverCacheKey,
     colorResolverCacheKey,
+    ...(documentFontsKey !== null ? { documentFonts: documentFontsKey } : {}),
     fontStyle: font.fontStyle,
     fontWeight: font.fontWeight,
     fontFamily: font.fontFamily,

@@ -1,20 +1,22 @@
 import type { Span } from "../ast/types.js";
 import type { Diagnostic } from "../diagnostics/types.js";
-import { readTexBalancedDelimited, readTexControlSequence, skipTexComment, skipTexWhitespaceAndComments } from "../parser/tex-lexical.js";
 import { loadTexLanguageHyphenation } from "./knuth-plass/languages/registry.js";
 import { texLength, type TexLength } from "./tex/coordinates.js";
 import { computerModernTexMetricProvider } from "./tex/fonts/computer-modern.js";
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "./tex/fonts/encoded-fonts.js";
 import {
   mayLoadTexFontPackage,
+  mayLoadTexMathFontPackage,
+  scanTexPreamble,
   texEngineMagicComment,
   texPreambleEngine,
   texPreambleFontPackages,
   texPreambleLanguageSetup,
+  texPreambleMathFontPackageUses,
   type TexEngineName,
-  type TexPackageLoad,
   type TexPreambleFontPackages,
   type TexPreambleLanguageSetup,
+  type TexPreambleScan,
 } from "./tex/fonts/preamble-fonts.js";
 import {
   texFileFontFaceFont,
@@ -29,122 +31,69 @@ import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, type TexFi
 import { luaLatexDefaultTextFontProfile, type TexTextFontProfile } from "./tex/fonts/text-profile.js";
 import type { ResolvedTexFont } from "./tex/fonts/types.js";
 import type { SimpleTexFontState } from "./tex/ir.js";
+import { texMathFontPackagesFromUses, texMathFontPackageWarnings, type TexMathFontPackages, type TexMathFontPackageUse } from "./tex/math/package-fonts.js";
+import type { NodeTextDocumentFonts } from "./types.js";
 
 /**
- * The text fonts of a TikZ document (a standalone or article document whose
- * body is TikZ), from its preamble, as pdfLaTeX sets node text: the font
- * packages whose faces are read from the TeX installation (times, helvet,
- * courier, newtxtext, mathptmx's and txfonts' text families, inconsolata),
- * T1 and T2A text in the vendored EC and LH faces, and babel's Russian.
- * Node text inherits them as TeX's does; a node's own family (\rmfamily,
- * \sffamily, \ttfamily) is resolved through them. Under LuaLaTeX and
- * XeLaTeX these packages name families TU has no faces of, and the
- * document keeps Latin Modern. Math fonts are not changed (mathptmx's,
- * txfonts' and newtxmath's math families are not implemented).
+ * The fonts of a TikZ document (a standalone or article document whose body
+ * is TikZ, or a bare picture with \usepackage lines before it), from one
+ * scan of its preamble, as pdfLaTeX sets node text and math:
+ *
+ * - text: the font packages whose faces are read from the TeX installation
+ *   (times, helvet, courier, newtxtext, mathptmx's and txfonts' text
+ *   families, inconsolata), T1's EC and T2A's LH faces, babel's Russian,
+ *   and \familydefault set to \sfdefault, as a text font profile. Node text
+ *   inherits them; a node's own family (\rmfamily, \sffamily, \ttfamily) is
+ *   resolved through them. Under LuaLaTeX and XeLaTeX the font packages
+ *   name families TU has no faces of, and the text stays Latin Modern.
+ * - math: what the symbol-font packages (bbm, dsfont, bbold, pifont) change
+ *   in math alphabets, under every engine. Math fonts of mathptmx, txfonts
+ *   and newtxmath are not implemented.
+ *
+ * The evaluator puts it on each node text request (`documentFonts`).
  */
-export interface TikzDocumentFonts {
-  /** The same for documents whose preambles select the same fonts. */
-  readonly key: string;
+export interface TikzDocumentFonts extends NodeTextDocumentFonts {
   readonly engine: TexEngineName;
+  /** The text font packages, when pdfLaTeX's OT1 or T1 sets their faces. */
   readonly packages: TexPreambleFontPackages | null;
   readonly language: TexPreambleLanguageSetup;
-  /** The family \familydefault names: \rmdefault unless the preamble redefines it (`\renewcommand{\familydefault}{\sfdefault}`). */
+  /** The family \familydefault names. */
   readonly familyDefault: TexFileFontRole;
-  readonly textFontProfile: TexTextFontProfile;
+  /** The symbol-font packages the preamble loads, at their \usepackage. */
+  readonly mathFontPackageUses: readonly TexMathFontPackageUse[];
   /** Loads the faces text is mostly set in (and the language's patterns) before a render lays nodes out. */
   readonly preload: () => Promise<void>;
   /** The package faces text has asked for, with the family each is of, for reporting the ones the installation lacks. */
   readonly requestedFaces: ReadonlyMap<TexFileFontId, TexFileFontRole>;
 }
 
-interface TexPreambleScan {
-  readonly preamble: string;
-  readonly documentClass: string | null;
-  readonly loads: readonly TexPackageLoad[];
-  readonly directlua: boolean;
-  readonly familyDefault: TexFileFontRole;
-}
-
 const BEGIN_DOCUMENT = "\\begin{document}";
 
-/**
- * The preamble of a LaTeX document: everything before its \begin{document}
- * (none for a bare picture), its class, and its literal \usepackage and
- * \RequirePackage lines, one load per package name, and a literal
- * \renewcommand of \familydefault to \sfdefault or \ttdefault. Comments are
- * skipped; loads through macros or input files are not followed.
- */
-function scanTexPreamble(source: string): TexPreambleScan | null {
-  let documentClass: string | null = null;
-  const loads: TexPackageLoad[] = [];
-  let directlua = false;
-  let familyDefault: TexFileFontRole = "rm";
-  let cursor = 0;
-  while (cursor < source.length) {
-    const char = source.charAt(cursor);
-    if (char === "%") {
-      cursor = skipTexComment(source, cursor);
-      continue;
-    }
-    if (char !== "\\") {
-      cursor += 1;
-      continue;
-    }
-    const command = readTexControlSequence(source, cursor);
-    if (!command) break;
-    cursor = command.to;
-    if (command.raw === "\\begin" && source.startsWith("{document}", skipTexWhitespaceAndComments(source, cursor))) {
-      return { preamble: source.slice(0, command.from), documentClass, loads, directlua, familyDefault };
-    }
-    if (command.raw === "\\directlua") directlua = true;
-    if (command.raw === "\\renewcommand") {
-      const family = /^\*?\s*(?:\{\s*\\familydefault\s*\}|\\familydefault)\s*\{\s*\\(rm|sf|tt)default\s*\}/u.exec(source.slice(cursor, cursor + 64))?.[1];
-      if (family === "rm" || family === "sf" || family === "tt") familyDefault = family;
-      continue;
-    }
-    if (command.raw !== "\\usepackage" && command.raw !== "\\RequirePackage" && command.raw !== "\\documentclass") continue;
-    let next = skipTexWhitespaceAndComments(source, cursor);
-    const optional = readTexBalancedDelimited(source, next, "[", "]");
-    if (optional) next = skipTexWhitespaceAndComments(source, optional.to);
-    const required = readTexBalancedDelimited(source, next, "{", "}");
-    if (!required) continue;
-    cursor = required.to;
-    const list = (span: Span) => source.slice(span.from + 1, span.to - 1).replace(/%[^\n]*/gu, "").split(",").map(part => part.trim()).filter(Boolean);
-    if (command.raw === "\\documentclass") {
-      documentClass ??= list(required)[0] ?? null;
-      continue;
-    }
-    const options = optional ? list(optional) : [];
-    const span = { from: command.from, to: required.to };
-    for (const name of list(required)) loads.push({ name, options, span });
-  }
-  return null;
-}
-
-/** The fonts of documents by preamble (recent ones), and the fonts objects by what they select, so equal setups share profiles and text engines. */
+/** The fonts of documents by preamble (recent ones), and the shared parts by what they select, so equal selections share profiles and layout caches. */
 const byPreamble = new Map<string, TikzDocumentFonts | null>();
-const byKey = new Map<string, TikzDocumentFonts>();
+const byKey = new Map<string, Pick<TikzDocumentFonts, "key" | "textFontProfile" | "serifFamily" | "mathFontPackages" | "preload" | "requestedFaces">>();
 const PREAMBLE_CACHE_LIMIT = 16;
 
 /**
- * The text fonts a TikZ document's preamble selects, or null when it
- * selects none the preview renders differently from Latin Modern (no
- * preamble, a Beamer deck, which sets its own, or only packages without
- * text fonts).
+ * The fonts a TikZ document's preamble selects (above): the text before its
+ * \begin{document}, or, without one, before the picture at `pictureFrom`.
+ * Null when it selects nothing the preview sets differently from Latin
+ * Modern and Computer Modern, and for a Beamer deck, which sets its own.
  */
-export function tikzDocumentFonts(source: string): TikzDocumentFonts | null {
+export function tikzDocumentFonts(source: string, pictureFrom = 0): TikzDocumentFonts | null {
   const begin = source.indexOf(BEGIN_DOCUMENT);
-  if (begin < 0) return null;
   // The preamble ends at the first \begin{document} unless that one is in a comment.
-  const head = source.slice(0, begin + BEGIN_DOCUMENT.length);
+  const head = begin >= 0 ? source.slice(0, begin + BEGIN_DOCUMENT.length) : source.slice(0, Math.max(0, pictureFrom));
+  if (head.length === 0) return null;
   if (byPreamble.has(head)) {
     const known = byPreamble.get(head) ?? null;
     byPreamble.delete(head);
     byPreamble.set(head, known);
     return known;
   }
-  const scan = scanTexPreamble(head) ?? scanTexPreamble(source);
-  const fonts = scan ? documentFonts(scan) : null;
+  let scan = scanTexPreamble(head);
+  if (begin >= 0 && !scan.beginDocument) scan = scanTexPreamble(source);
+  const fonts = documentFonts(scan);
   byPreamble.set(head, fonts);
   if (byPreamble.size > PREAMBLE_CACHE_LIMIT) byPreamble.delete(byPreamble.keys().next().value ?? "");
   return fonts;
@@ -152,33 +101,40 @@ export function tikzDocumentFonts(source: string): TikzDocumentFonts | null {
 
 function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   if (scan.documentClass === "beamer") return null;
-  if (!mayLoadTexFontPackage(scan.preamble) && !/fontenc|babel/u.test(scan.preamble) && scan.familyDefault === "rm") return null;
+  const mayChangeText = mayLoadTexFontPackage(scan.preamble) || /fontenc|babel/u.test(scan.preamble) || scan.familyDefault !== "rm";
+  const mathFontPackageUses = mayLoadTexMathFontPackage(scan.preamble) ? texPreambleMathFontPackageUses(scan.loads) : [];
+  if (!mayChangeText && mathFontPackageUses.length === 0) return null;
   let engine: TexEngineName | undefined;
   const engineOf = () => engine ??= texPreambleEngine(texEngineMagicComment(scan.preamble), scan.directlua, scan.loads.map(load => load.name));
-  const packages = texPreambleFontPackages(scan.loads, engineOf);
-  const language = texPreambleLanguageSetup(scan.loads, engineOf);
+  const packages = mayChangeText ? texPreambleFontPackages(scan.loads, engineOf) : null;
+  const language: TexPreambleLanguageSetup = mayChangeText ? texPreambleLanguageSetup(scan.loads, engineOf) : { textEncoding: null, frenchSpacing: false, hyphenation: null };
   // T2A has no Times or Helvetica: the packages' families fall back to T2A's default, cmr.
   const usable = language.textEncoding?.encoding === "T2A" ? null : packages;
   const familyDefault = scan.familyDefault;
-  if (!usable && !language.textEncoding && !language.hyphenation && !language.frenchSpacing && familyDefault === "rm") return null;
+  const changesText = usable !== null || language.textEncoding !== null || language.hyphenation !== null || language.frenchSpacing || familyDefault !== "rm";
+  const mathFontPackages = texMathFontPackagesFromUses(mathFontPackageUses);
+  // A package whose fonts the picture may use (bbm, pifont) changes no alphabet, but is reported at.
+  if (!changesText && mathFontPackageUses.length === 0) return null;
   const key = JSON.stringify([usable?.setup ?? null, language.textEncoding ? [language.textEncoding.encoding, language.textEncoding.romanOnly] : null,
-    language.hyphenation, language.frenchSpacing, familyDefault]);
-  const shared = byKey.get(key);
+    language.hyphenation, language.frenchSpacing, familyDefault, mathFontPackages]);
+  let shared = byKey.get(key);
+  if (!shared) {
+    const requestedFaces = new Map<TexFileFontId, TexFileFontRole>();
+    shared = {
+      key,
+      ...(changesText ? {
+        textFontProfile: createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces),
+        // A node in no family is in \familydefault's (TikZ does not tell it from \rmfamily).
+        serifFamily: "normal" as const,
+      } : {}),
+      ...(mathFontPackages ? { mathFontPackages } : {}),
+      preload: () => preloadDocumentFonts(usable, language),
+      requestedFaces,
+    };
+    byKey.set(key, shared);
+  }
   // Each document reports at its own \usepackage lines; the profile is shared.
-  if (shared) return { ...shared, engine: engineOf(), packages: usable, language };
-  const requestedFaces = new Map<TexFileFontId, TexFileFontRole>();
-  const fonts: TikzDocumentFonts = {
-    key,
-    engine: engineOf(),
-    packages: usable,
-    language,
-    familyDefault,
-    textFontProfile: createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces),
-    preload: () => preloadDocumentFonts(usable, language),
-    requestedFaces,
-  };
-  byKey.set(key, fonts);
-  return fonts;
+  return { ...shared, engine: engineOf(), packages: usable, language, familyDefault, mathFontPackageUses };
 }
 
 function fontRole(state: SimpleTexFontState): TexFileFontRole {
@@ -259,39 +215,42 @@ function preloadDocumentFonts(packages: TexPreambleFontPackages | null, language
 }
 
 /**
- * Warnings at a TikZ document's font packages: without a TeX installation
- * to read their faces from, at each \usepackage; with one, at the package
- * that set a family whose face the installation lacks (a missing TFM or
- * Type 1 file), once a load has tried it. Latin Modern sets that text.
+ * Warnings at a TikZ document's font packages whose fonts the preview
+ * cannot read. Text font packages: without a TeX installation, at each
+ * \usepackage; with one, at the package that set a family whose face the
+ * installation lacks (a missing TFM or Type 1 file), once a load has tried
+ * it; Latin Modern sets that text. Symbol-font packages: when the picture
+ * (`figureSpan`) uses their commands; a substitute draws the symbols.
  */
-export function tikzDocumentFontDiagnostics(source: string): Diagnostic[] {
-  const fonts = tikzDocumentFonts(source);
-  const packages = fonts?.packages;
-  if (!fonts || !packages) return [];
-  if (!texFileFontsAvailable()) {
-    return packages.uses.map(use => ({ severity: "warning", code: "font-package-unavailable", span: use.span, message: texFileFontUnavailableMessage(use.name) }));
-  }
-  const faces = new Map([...texFileFontMainFaces(packages.setup, 10), ...fonts.requestedFaces]);
+export function tikzDocumentFontDiagnostics(source: string, figureSpan: Span): Diagnostic[] {
+  const fonts = tikzDocumentFonts(source, figureSpan.from);
+  if (!fonts) return [];
   const diagnostics: Diagnostic[] = [];
-  const reported = new Set<string>();
-  for (const [id, role] of faces) {
-    const failure = texFileFontFailure(id);
-    if (failure === undefined) continue;
-    const use = texFileFontPackageOfRole(packages.uses, role);
-    if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
-    reported.add(`${use.span.from}:${failure}`);
-    diagnostics.push({ severity: "warning", code: "font-package-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure) });
+  const available = texFileFontsAvailable();
+  const packages = fonts.packages;
+  if (packages && !available) {
+    for (const use of packages.uses) diagnostics.push({ severity: "warning", code: "tex-font-unavailable", span: use.span, message: texFileFontUnavailableMessage(use.name) });
+  } else if (packages) {
+    const reported = new Set<string>();
+    for (const [id, role] of new Map([...texFileFontMainFaces(packages.setup, 10), ...fonts.requestedFaces])) {
+      const failure = texFileFontFailure(id);
+      if (failure === undefined) continue;
+      const use = texFileFontPackageOfRole(packages.uses, role);
+      if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
+      reported.add(`${use.span.from}:${failure}`);
+      diagnostics.push({ severity: "warning", code: "tex-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure) });
+    }
+  }
+  if (fonts.mathFontPackageUses.length > 0) {
+    for (const warning of texMathFontPackageWarnings(fonts.mathFontPackageUses, source.slice(figureSpan.from, figureSpan.to), texFileFontFailure, available)) {
+      diagnostics.push({ severity: "warning", code: warning.kind === "unavailable" ? "tex-font-unavailable" : "tex-font-files-missing",
+        message: warning.message, span: { from: warning.use.from, to: warning.use.to } });
+    }
   }
   return diagnostics;
 }
 
-/** The text engine options of a TikZ document (createTexNodeTextEngine's): its preamble's fonts, or none for Latin Modern. */
-export function tikzDocumentTextEngineOptions(source: string): {
-  readonly textFontProfile?: TexTextFontProfile;
-  readonly serifFamily?: "normal";
-  readonly preloadFonts?: () => Promise<void>;
-} {
-  const fonts = tikzDocumentFonts(source);
-  // A node in no family is in \familydefault's (TikZ does not tell it from \rmfamily).
-  return fonts ? { textFontProfile: fonts.textFontProfile, serifFamily: "normal", preloadFonts: fonts.preload } : {};
+/** Loads a TikZ document's main faces before a render lays its nodes out (they otherwise load on first use, and the render repeats). */
+export function preloadTikzDocumentFonts(source: string): Promise<void> {
+  return tikzDocumentFonts(source)?.preload() ?? Promise.resolve();
 }

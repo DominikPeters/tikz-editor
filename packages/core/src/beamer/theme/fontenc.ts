@@ -1,8 +1,11 @@
+import { texMathFontPackagesFromUses, type TexMathFontPackageUse, type TexMathFontPackages } from "../../text/tex/math/package-fonts.js";
 import type { BeamerDocumentModel } from "../types.js";
 import { createBeamerSyntaxContext } from "../syntax.js";
 import { beamerTexEngine } from "../compile.js";
 import {
   mayLoadTexFontPackage,
+  mayLoadTexMathFontPackage,
+  texPreambleMathFontPackageUses,
   texPreambleFontPackages,
   texPreambleLanguageSetup,
   type TexFontPackageLoad,
@@ -61,6 +64,18 @@ export function scanBeamerLanguageSetup(document: BeamerDocumentModel): BeamerLa
 export type BeamerFontPackageUse = TexFontPackageLoad;
 
 export type BeamerFontPackages = TexPreambleFontPackages;
+
+/**
+ * The symbol-font packages (bbm, dsfont, bbold, pifont) a deck's preamble
+ * loads, with their \usepackage spans in the deck, and what they change in
+ * math alphabets. Their fonts are the same under every engine.
+ */
+export function scanBeamerMathFontPackages(document: BeamerDocumentModel): { readonly uses: readonly TexMathFontPackageUse[]; readonly packages: TexMathFontPackages | null } {
+  const preamble = document.preamble.span;
+  if (!mayLoadTexMathFontPackage(document.source.slice(preamble.from, preamble.to))) return { uses: [], packages: null };
+  const uses = texPreambleMathFontPackageUses(beamerPreamblePackageLoads(document));
+  return { uses, packages: texMathFontPackagesFromUses(uses) };
+}
 
 /**
  * The pdfLaTeX font packages whose faces the preview reads from a TeX

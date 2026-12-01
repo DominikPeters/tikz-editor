@@ -155,3 +155,78 @@ Not implemented: package options other than helvet's `scaled` (newtxtext's
 osf, scaled, helvratio, …), other font packages, the space factor 1000 after
 an `\accent` (999 for an uppercase letter here), `\b`, `\d`, `\L`/`\l` and
 `\k` in OT1, and TikZ pictures' text.
+
+# Math symbol fonts: bbm, dsfont, bbold, pifont
+
+Status: implemented 2026-12-01 for TikZ documents and Beamer decks, under
+every engine (the fonts are U-encoded TFM fonts, keyed by slot).
+
+## What TeX does
+
+Checked with pdfLaTeX (`\showbox`, `\wd`, latex + dvitype) and dvilualatex:
+
+- bbm declares `\mathbbm` (U/bbm), `\mathbbmss` and `\mathbbmtt`, with bold
+  versions (bbmbx…) for `\boldmath`. ubbm.fd lists sizes 5–12 (bbm5…bbm12),
+  10.95 → bbm10, 14.4 → bbm12, 17.28–24.88 → bbm17; a size it does not list
+  is substituted by the nearest one it does (11pt is bbm10 at 10.95pt, 30pt
+  is bbm17 at 24.88pt). bbm exists only as METAFONT source.
+- dsfont declares `\mathds` as U/dsrom (`<-10>` dsrom8, `<10-12>` dsrom10,
+  `<12->` dsrom12); the `sans` option makes it U/dsss.
+- bbold declares `\mathbb` as U/bbold; amsfonts declares `\mathbb` only where
+  it is undefined, so bbold wins in either order. Its fonts have digits and
+  Greek capitals: `\mathbb{\Gamma}` is slot 0.
+- pifont's `\ding{n}` is `{\Pifont{pzd}\char n}` (pzdr, Zapf Dingbats);
+  `\Pisymbol{psy}{n}` is Symbol (psyr). In math mode TeX would read the
+  `\char` through its mathcode.
+- A math alphabet applies to class-7 characters (letters, digits, Greek
+  capitals); symbols keep their math fonts. A character the font lacks is
+  dropped ("Missing character").
+
+## Implementation
+
+- **bbm** (`scripts/generate-bbm-font-data.mjs`, run once with TeX; the
+  output is committed): each design is typeset at 10pt with plain `tex` and
+  traced by `dvisvgm --no-fonts` (METAFONT + potrace), stored with its TFM
+  as one module per font under `fonts/data/bbm/` (JSON strings, no imports).
+  `\mathbbm` has all eight designs; `\mathbbmss` and `\mathbbmtt` keep every
+  size's TFM but draw their 10pt design, scaled to each glyph's width and
+  height. The relative paths are lossless (dvisvgm's coordinates are
+  multiples of 0.01pt once in TeX points; `--check` reports 0 deviation), so
+  points were not reduced. `fonts/bbm-fonts.ts` loads a font on first use;
+  cmr10, cmss10 or cmtt10 stands in until then.
+- **dsfont, bbold, pifont**: read from the TeX installation through
+  `tex-file-fonts.ts` with the `U` encoding (keyed by slot). Without a
+  source, or for a file the installation lacks, AMS blackboard capitals,
+  Roman characters, and a check mark, cross or bullet stand in, and a
+  warning sits at the package's `\usepackage` when the document uses its
+  commands (`tex-font-unavailable`/`tex-font-files-missing` in pictures,
+  `beamer-font-unavailable`/`beamer-font-files-missing` in decks).
+- **Math** (`math/package-fonts.ts`): alphabets `mathbbm`, `mathbbmss`,
+  `mathbbmtt`, `mathds`, and `pzd`/`psy` for `\ding`/`\Pisymbol`, resolved
+  before the default alphabets; `TexMathFontProfile.mathFontPackages`
+  carries bbold and dsfont's `sans`. A character the font lacks makes the
+  formula unsupported, as `\mathscr{x}` does. Text-mode `\ding` and
+  `\Pisymbol` are parsed as a math node holding the command (an ordinary
+  atom at the current size).
+- **Preambles**: Beamer roles get `mathFontPackages` from the preamble
+  (`scanBeamerMathFontPackages`); a TikZ document's packages are scanned
+  from the text before the picture, and the semantic context's text engine
+  adds them to its measure requests (`semantic/math-font-packages.ts`).
+
+Box widths and glyph positions agree with pdfLaTeX within 0.0001pt
+(`test/math-symbol-font-packages.spec.ts`: sizes 9–30pt, scripts, nodes);
+in a frame the symbols' glyphs agree with dvilualatex within 0.001pt.
+
+## Size (gzip -9)
+
+bbm: 18 modules, 147.6 KB in all, loaded per font: 14–17 KB for each
+`\mathbbm` design, 11 and 14 KB for the sans and typewriter 10pt designs,
+under 1 KB for each of their other sizes' TFMs; the eager index is 0.5 KB.
+
+## Not implemented
+
+Bold math versions (bbmbx, bbmssbx: the regular design stands in),
+`\textbb`/`\bbfamily`, `\dingline`, `\dingfill`, `dinglist`, other Pi font
+families, options given as class options (`\documentclass[sans]`), and a
+warning where a document uses `\mathds` or `\ding` without loading the
+package.

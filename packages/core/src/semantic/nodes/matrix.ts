@@ -227,7 +227,9 @@ export function evaluateMatrixNodeItem(params: EvaluateMatrixNodeParams): Matrix
         params.context.textEngine,
         params.matrixMode.textMode,
         normalizedMappedCellText.sourceMap,
-        params.context.graphicsResolver
+        params.context.graphicsResolver,
+        undefined,
+        params.context.documentFonts
       );
 
       requireArrayValue(cellGrid, row)[column] = {

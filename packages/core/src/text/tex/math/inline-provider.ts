@@ -64,6 +64,7 @@ import {
 } from "./spacing.js";
 import { TexWeightedLruCache } from "../cache.js";
 import { texGlyphOutlineGeneration } from "../fonts/glyph-outlines.js";
+import { withTexMathFontPackages, type TexMathFontPackages } from "./package-fonts.js";
 
 type MathBoxLayout = {
   readonly list: TexMathList;
@@ -92,12 +93,15 @@ export interface TexDerivedInlineMathBoxProviderOptions {
   readonly baseAtPt?: number;
   /** Skip unused inline SVG when the paragraph renderer consumes the hlist. */
   readonly deferInlineSvg?: boolean;
+  /** What the document's symbol-font packages change in math alphabets (bbold's \mathbb). */
+  readonly mathFontPackages?: TexMathFontPackages;
 }
 
 export function createTexDerivedInlineMathBoxProvider(
   options: TexDerivedInlineMathBoxProviderOptions = {}
 ): TexMathBoxProvider {
-  const configuredFontProfile = options.fontProfile;
+  const configuredFontProfile = options.fontProfile ? withTexMathFontPackages(options.fontProfile, options.mathFontPackages) : undefined;
+  const packages = options.mathFontPackages;
   const baseAtPt = texLength(options.baseAtPt ?? 10);
   const renderInlineSvg = !options.deferInlineSvg;
   let cache: MathBoxCaches | undefined;
@@ -107,13 +111,13 @@ export function createTexDerivedInlineMathBoxProvider(
   return {
     ...(configuredFontProfile ? { fontProfile: configuredFontProfile } : {}),
     getInlineMathBox: (params) => {
-      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg, params.mathVersion);
+      return getMathBox(params, "text", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, renderInlineSvg, params.mathVersion, packages);
     },
     getDisplayMathBox: (params) => {
-      return getMathBox(params, "display", getCache(), configuredFontProfile, params.atPt ?? baseAtPt);
+      return getMathBox(params, "display", getCache(), configuredFontProfile, params.atPt ?? baseAtPt, true, undefined, packages);
     },
     getDisplayMathAlignment: (params) => {
-      return withCaretBudget(budget => getDisplayMathAlignment(params, configuredFontProfile, params.atPt ?? baseAtPt, budget));
+      return withCaretBudget(budget => getDisplayMathAlignment(params, configuredFontProfile, params.atPt ?? baseAtPt, budget, packages));
     },
   };
 }
@@ -136,7 +140,8 @@ function getMathBox(
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
   renderSvg = true,
-  mathVersion?: "bold"
+  mathVersion?: "bold",
+  packages?: TexMathFontPackages
 ): TexMathBox | null {
   const requestedLabel = params.displayLabel ? {
     ...params.displayLabel,
@@ -160,7 +165,7 @@ function getMathBox(
   if (cached !== undefined) {
     return cached;
   }
-  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt, mathVersion);
+  const layout = getMathBoxLayout(params, style, configuredFontProfile, baseAtPt, mathVersion, packages);
   if (!layout) {
     cache.boxes.set(key, null, key.length * 2 + 64);
     return null;
@@ -234,14 +239,15 @@ function getMathBoxLayout(
   style: "text" | "display",
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
-  mathVersion?: "bold"
+  mathVersion?: "bold",
+  packages?: TexMathFontPackages
 ): MathBoxLayout | null {
   // The node engine creates a provider for each paragraph build. Copying/freezing a reusable
   // relative graph cost more than parsing/layout for repeated formulas in the
   // benchmark catalog. Exact final boxes still reuse their complete metadata.
   const parsed = parseMathBoxContent(params, style);
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) return null;
-  const versionProfile = configuredFontProfile ?? resolveDefaultTexMathFontProfileForList(parsed.list);
+  const versionProfile = configuredFontProfile ?? withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages);
   const fontProfile = displayFontProfile(mathVersion === "bold" ? boldMathVersion(versionProfile, baseAtPt) : versionProfile, params.baselineSkip);
   const laidOut = layoutTexMathList(parsed.list, { style, fontProfile, baseAtPt });
   if (!laidOut.supported) return null;
@@ -1416,7 +1422,8 @@ function getDisplayMathAlignment(
   },
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
-  budget: { remaining: number }
+  budget: { remaining: number },
+  packages?: TexMathFontPackages
 ): TexMathDisplayAlignment | null {
   if (!texMathDisplayAlignmentDelimiter(params.delimiter)) {
     return null;
@@ -1431,7 +1438,7 @@ function getDisplayMathAlignment(
   if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
     return null;
   }
-  const fontProfile = displayFontProfile(configuredFontProfile ?? resolveDefaultTexMathFontProfileForList(parsed.list), params.baselineSkip);
+  const fontProfile = displayFontProfile(configuredFontProfile ?? withTexMathFontPackages(resolveDefaultTexMathFontProfileForList(parsed.list), packages), params.baselineSkip);
   const laidOut = layoutTexMathList(parsed.list, {
     style: "display",
     fontProfile,

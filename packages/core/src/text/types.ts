@@ -1,4 +1,6 @@
 import type { TextSourceMap } from "./source-map.js";
+import type { TexMathFontPackages } from "./tex/math/package-fonts.js";
+import type { TexTextFontProfile } from "./tex/fonts/text-profile.js";
 import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type { TexGraphicsPlacement } from "./tex/vlist/types.js";
 import type { TextLayoutContext } from "./layout-context.js";
@@ -24,7 +26,28 @@ export type NodeTextMeasureRequest = {
   sourceMap?: TextSourceMap;
   graphicsResolver?: DocumentGraphicsResolver;
   colorResolver?: NodeTextColorResolver;
+  /** The fonts the document's preamble selects for node text and math (a TikZ document's; tikz-document-fonts.ts). */
+  documentFonts?: NodeTextDocumentFonts;
 };
+
+/**
+ * What a document's preamble changes in the fonts node text is set in: its
+ * text font packages and encoding (as a text font profile) and what its
+ * symbol-font packages change in math alphabets. One object per distinct
+ * selection, so `key` identifies it in layout caches.
+ */
+export interface NodeTextDocumentFonts {
+  readonly key: string;
+  /** The text fonts, which node text inherits; the engine's own without it. */
+  readonly textFontProfile?: TexTextFontProfile;
+  /**
+   * The family of a node whose font names none or \rmfamily (TikZ's serif)
+   * under `textFontProfile`: the document's \familydefault ("normal").
+   */
+  readonly serifFamily?: "roman" | "normal";
+  /** What the symbol-font packages change in math (bbold's \mathbb, dsfont's sans option). */
+  readonly mathFontPackages?: TexMathFontPackages;
+}
 
 /** Resolves document-local xcolor names without rewriting the TeX source. */
 export type NodeTextColorResolver = {

@@ -232,7 +232,8 @@ export function measureNodeAnchorExtents(
     "text",
     normalizedMappedText.sourceMap,
     context.graphicsResolver,
-    createNodeTextColorResolver(context, statement.id)
+    createNodeTextColorResolver(context, statement.id),
+    context.documentFonts
   );
   const nodeLayout = adjustNodeLayoutForShape(baseNodeLayout, nodeShape);
   const anchor = resolveNodeAnchor(expandedNodeOptions);
@@ -529,7 +530,8 @@ export function evaluateNodeItem(
     placementOptions.textMode ?? "text",
     layoutNodeMappedText.sourceMap,
     context.graphicsResolver,
-    createNodeTextColorResolver(context, statement.id)
+    createNodeTextColorResolver(context, statement.id),
+    context.documentFonts
   );
   const adjustedNodeLayout = adjustNodeLayoutForShape(baseNodeLayout, nodeShape);
   const shapeGeometry = resolveNodeShapeGeometryParams(expandedNodeOptions, () => context.mathRandom.nextRaw());
@@ -832,7 +834,8 @@ export function evaluateNodeItem(
             placementOptions.textMode ?? "text",
             undefined,
             context.graphicsResolver,
-            createNodeTextColorResolver(context, statement.id)
+            createNodeTextColorResolver(context, statement.id),
+            context.documentFonts
           );
           pushNodeElement(
             makeTextElement(
@@ -875,7 +878,8 @@ export function evaluateNodeItem(
             placementOptions.textMode ?? "text",
             undefined,
             context.graphicsResolver,
-            createNodeTextColorResolver(context, statement.id)
+            createNodeTextColorResolver(context, statement.id),
+            context.documentFonts
           );
           pushNodeElement(
             makeTextElement(
@@ -919,7 +923,8 @@ export function evaluateNodeItem(
             placementOptions.textMode ?? "text",
             undefined,
             context.graphicsResolver,
-            createNodeTextColorResolver(context, statement.id)
+            createNodeTextColorResolver(context, statement.id),
+            context.documentFonts
           );
           pushNodeElement(
             makeTextElement(
@@ -957,7 +962,8 @@ export function evaluateNodeItem(
             placementOptions.textMode ?? "text",
             undefined,
             context.graphicsResolver,
-            createNodeTextColorResolver(context, statement.id)
+            createNodeTextColorResolver(context, statement.id),
+            context.documentFonts
           );
           pushNodeElement(
             makeTextElement(

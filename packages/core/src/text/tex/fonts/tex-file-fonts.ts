@@ -18,9 +18,12 @@ import type { GeneratedTexFont } from "./types.js";
  */
 export type TexFileFontId = `tex:${string}`;
 
+/** A text encoding with a Unicode table, or U: a symbol font keyed by slot. */
+export type TexFileFontEncoding = TexTextEncoding | "U";
+
 interface Declared {
   readonly tfm: string;
-  readonly encoding: TexTextEncoding;
+  readonly encoding: TexFileFontEncoding;
   readonly standIn: string;
   readonly hyphenates: boolean;
   /** \fontdimen values its family's load code sets, as factors of its quad. */
@@ -49,7 +52,7 @@ export function isTexFileFontId(id: string): id is TexFileFontId {
  * family's .fd file sets on loading it (factors of the face's quad, by the
  * font's parameter name), which replace the TFM's.
  */
-export function texFileFontId(tfm: string, encoding: TexTextEncoding, standIn: string, hyphenates = true, fontdimens?: Readonly<Record<string, number>>): TexFileFontId {
+export function texFileFontId(tfm: string, encoding: TexFileFontEncoding, standIn: string, hyphenates = true, fontdimens?: Readonly<Record<string, number>>): TexFileFontId {
   const id: TexFileFontId = `tex:${tfm}`;
   if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates, ...(fontdimens ? { fontdimens } : {}) });
   return id;
@@ -123,10 +126,11 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
   if (!load) {
     const loadEpoch = epoch;
     load = (async () => {
-      const codes = await texEncodingSlotCodes(font.encoding);
+      // U fonts (dingbats, double-struck alphabets) are keyed by slot.
+      const codes = font.encoding === "U" ? undefined : await texEncodingSlotCodes(font.encoding);
       const loaded = await loadTexFontFromFiles(font.tfm, files, codes);
       // OT1's accented letters are TeX's \accent constructions (accents.ts).
-      return withFontdimens(font.encoding === "OT1" ? withOt1Accents(loaded, codes) : loaded, font.fontdimens);
+      return withFontdimens(font.encoding === "OT1" && codes ? withOt1Accents(loaded, codes) : loaded, font.fontdimens);
     })().then(
       (loaded) => {
         if (loadEpoch !== epoch) return null;

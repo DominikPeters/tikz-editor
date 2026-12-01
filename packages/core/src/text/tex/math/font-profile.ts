@@ -15,6 +15,7 @@ import type {
   TexMathAlphabetCommand,
   TexMathStyle,
 } from "./ir.js";
+import type { TexMathFontPackages } from "./package-fonts.js";
 
 export type TexMathFontFamily =
   | "operators"
@@ -153,6 +154,8 @@ export interface TexMathFontProfile {
   readonly resolveMathAlphabetFont?: (
     request: TexMathAlphabetFontRequest
   ) => ResolvedTexFont | null;
+  /** What symbol-font packages (bbold, dsfont's `sans`) change in math alphabets (package-fonts.ts). */
+  readonly mathFontPackages?: TexMathFontPackages;
 }
 
 const defaultManifest = [

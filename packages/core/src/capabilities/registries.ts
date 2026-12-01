@@ -10,6 +10,7 @@ function featuresSupportedBy(layer: CapabilityLayer): readonly FeatureId[] {
   // Manual bibliography stock templates share the existing bibliography ID.
   // Source-backed tabular and booktabs share the text alignment ID.
   // Literal mathcodes, scoped math alphabets and class font substitutions share one ID.
+  // Symbol-font packages (bbm, dsfont, bbold, pifont) have their own font-source contract.
   // Graphicx text/paragraph transforms share the text transform box ID.
   // Ordered xslant/yslant shorthands share the affine transform_cm contract.
   // Frame footnote projection and stock insertion share the footnote ID.

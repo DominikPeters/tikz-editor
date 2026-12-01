@@ -1,5 +1,7 @@
 import type { Span } from "../../../ast/types.js";
+import { readTexBalancedDelimited, readTexControlSequence, skipTexComment, skipTexWhitespaceAndComments } from "../../../parser/tex-lexical.js";
 import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
+import type { TexMathFontPackageUse } from "../math/package-fonts.js";
 import { isTexFileFontPackage, texFileFontPackageUse, texFileFontSetup, type TexFileFontPackageUse, type TexFileFontSetup } from "./tex-file-faces.js";
 
 /**
@@ -16,6 +18,72 @@ export interface TexPackageLoad {
   readonly name: string;
   readonly options: readonly string[];
   readonly span: Span;
+}
+
+/** What a preamble's text declares about fonts, read lexically (TikZ documents; Beamer decks read theirs from the syntax index). */
+export interface TexPreambleScan {
+  /** The text before \begin{document}, or all the text scanned when it has none. */
+  readonly preamble: string;
+  /** Whether the scan stopped at \begin{document}. */
+  readonly beginDocument: boolean;
+  readonly documentClass: string | null;
+  readonly loads: readonly TexPackageLoad[];
+  readonly directlua: boolean;
+  /** The family \familydefault names: \rmdefault unless a literal `\renewcommand{\familydefault}{\sfdefault}` (or \ttdefault) changes it. */
+  readonly familyDefault: "rm" | "sf" | "tt";
+}
+
+/**
+ * Reads a preamble up to its \begin{document} (or the end of `text`): its
+ * class, its literal \usepackage and \RequirePackage lines, one load per
+ * package name, \directlua, and a literal \renewcommand of \familydefault.
+ * Comments are skipped; loads through macros or input files are not followed.
+ */
+export function scanTexPreamble(text: string): TexPreambleScan {
+  let documentClass: string | null = null;
+  const loads: TexPackageLoad[] = [];
+  let directlua = false;
+  let familyDefault: TexPreambleScan["familyDefault"] = "rm";
+  const list = (span: Span) => text.slice(span.from + 1, span.to - 1).replace(/%[^\n]*/gu, "").split(",").map(part => part.trim()).filter(Boolean);
+  let cursor = 0;
+  while (cursor < text.length) {
+    const char = text.charAt(cursor);
+    if (char === "%") {
+      cursor = skipTexComment(text, cursor);
+      continue;
+    }
+    if (char !== "\\") {
+      cursor += 1;
+      continue;
+    }
+    const command = readTexControlSequence(text, cursor);
+    if (!command) break;
+    cursor = command.to;
+    if (command.raw === "\\begin" && text.startsWith("{document}", skipTexWhitespaceAndComments(text, cursor))) {
+      return { preamble: text.slice(0, command.from), beginDocument: true, documentClass, loads, directlua, familyDefault };
+    }
+    if (command.raw === "\\directlua") directlua = true;
+    if (command.raw === "\\renewcommand") {
+      const family = /^\*?\s*(?:\{\s*\\familydefault\s*\}|\\familydefault)\s*\{\s*\\(rm|sf|tt)default\s*\}/u.exec(text.slice(cursor, cursor + 64))?.[1];
+      if (family === "rm" || family === "sf" || family === "tt") familyDefault = family;
+      continue;
+    }
+    if (command.raw !== "\\usepackage" && command.raw !== "\\RequirePackage" && command.raw !== "\\documentclass") continue;
+    let next = skipTexWhitespaceAndComments(text, cursor);
+    const optional = readTexBalancedDelimited(text, next, "[", "]");
+    if (optional) next = skipTexWhitespaceAndComments(text, optional.to);
+    const required = readTexBalancedDelimited(text, next, "{", "}");
+    if (!required) continue;
+    cursor = required.to;
+    if (command.raw === "\\documentclass") {
+      documentClass ??= list(required)[0] ?? null;
+      continue;
+    }
+    const options = optional ? list(optional) : [];
+    const span = { from: command.from, to: required.to };
+    for (const name of list(required)) loads.push({ name, options, span });
+  }
+  return { preamble: text, beginDocument: false, documentClass, loads, directlua, familyDefault };
 }
 
 const UNICODE_PACKAGES = new Set(["fontspec", "unicode-math", "polyglossia", "xeCJK", "xltxtra", "mathspec"]);
@@ -121,6 +189,17 @@ export interface TexPreambleFontPackages {
   /** The families the packages set, under the preamble's encoding (OT1 or T1). */
   readonly setup: TexFileFontSetup;
   readonly uses: readonly TexFontPackageLoad[];
+}
+
+/** Whether a preamble's text may load one of the symbol-font packages (a quick test before scanning it). */
+export function mayLoadTexMathFontPackage(preamble: string): boolean {
+  return /bbm|dsfont|bbold|pifont/u.test(preamble);
+}
+
+/** The symbol-font packages (bbm, dsfont, bbold, pifont) among a preamble's loads, in order, at their \usepackage. */
+export function texPreambleMathFontPackageUses(loads: readonly TexPackageLoad[]): TexMathFontPackageUse[] {
+  return loads.flatMap(({ name, options, span }) => name === "bbm" || name === "dsfont" || name === "bbold" || name === "pifont"
+    ? [{ name, options, from: span.from, to: span.to }] : []);
 }
 
 /** Whether a preamble's text may load one of the font packages (a quick test before scanning it). */

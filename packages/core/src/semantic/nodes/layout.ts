@@ -4,6 +4,7 @@ import type { DocumentGraphicsResolver } from "../../graphics/types.js";
 import type {
   NodeTextEngine,
   NodeTextColorResolver,
+  NodeTextDocumentFonts,
   NodeTextLayoutKind,
   NodeTextParagraphAlignment,
   NodeTextRenderInfo
@@ -51,7 +52,8 @@ export function resolveNodeLayout(
   textMode: "text" | "math" = "text",
   textSourceMap?: TextSourceMap,
   graphicsResolver?: DocumentGraphicsResolver,
-  colorResolver?: NodeTextColorResolver
+  colorResolver?: NodeTextColorResolver,
+  documentFonts?: NodeTextDocumentFonts
 ): NodeLayout {
   void _transformScale;
   const fontSize = style.fontSize;
@@ -218,7 +220,8 @@ export function resolveNodeLayout(
         fontSizePt: style.fontSize,
         ...(measureSourceMap ? { sourceMap: measureSourceMap } : {}),
         ...(graphicsResolver ? { graphicsResolver } : {}),
-        ...(colorResolver ? { colorResolver } : {})
+        ...(colorResolver ? { colorResolver } : {}),
+        ...(documentFonts ? { documentFonts } : {})
       }) ?? null : null;
     } catch {
       return null;

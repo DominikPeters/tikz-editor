@@ -51,7 +51,6 @@ import {
 } from "@tikz-editor/core/beamer/index";
 import type { BeamerPosterSettings } from "@tikz-editor/core/beamer/poster";
 import { createTexNodeTextEngine } from "@tikz-editor/core/text/tex-node-text-engine";
-import { tikzDocumentFonts, tikzDocumentTextEngineOptions } from "@tikz-editor/core/text/tikz-document-fonts";
 import { sameSyntaxTree } from "@tikz-editor/core/text/tex/syntax-index";
 import type { Diagnostic } from "@tikz-editor/core/diagnostics/types";
 import { translationMatrix } from "@tikz-editor/core/semantic/transform";
@@ -235,8 +234,8 @@ export type ComputeResponse = {
 };
 
 let revisionCounter = 0;
-/** Text engines by the document fonts they set node text in ("" for Latin Modern). */
-const textEngines = new Map<string, NodeTextEngine | Promise<NodeTextEngine>>();
+let textEnginePromise: Promise<NodeTextEngine> | null = null;
+let resolvedTextEngine: NodeTextEngine | null = null;
 
 function resolveSvgPadding(parse: ParseTikzResult): number {
   return resolveFigureBoundsFromFigure(parse.figure).mode === "fixed" ? 0 : 18;
@@ -472,7 +471,7 @@ async function computeSnapshotWithCache(request: ComputeRequest, revision: numbe
 
     const phases: Record<string, number> = {};
     let phaseStartedAt = performance.now();
-    const maybeTextEngine = renderContext?.textEngine ?? getTextEngine(request.source);
+    const maybeTextEngine = renderContext?.textEngine ?? getTextEngine();
     const textEngine = maybeTextEngine instanceof Promise ? await maybeTextEngine : maybeTextEngine;
     phases.textEngine = performance.now() - phaseStartedAt;
     // Full renders also seed the incremental cache. Route their one semantic
@@ -1432,7 +1431,7 @@ async function computeSnapshotIncremental(
 }> {
   const phases: Record<string, number> = {};
   let phaseStartedAt = performance.now();
-  const maybeTextEngine = renderContext?.textEngine ?? getTextEngine(source);
+  const maybeTextEngine = renderContext?.textEngine ?? getTextEngine();
   const textEngine = maybeTextEngine instanceof Promise ? await maybeTextEngine : maybeTextEngine;
   phases.textEngine = performance.now() - phaseStartedAt;
   phaseStartedAt = performance.now();
@@ -1777,25 +1776,20 @@ function buildSvgReuseHints(
   };
 }
 
-/** The engine a TikZ document's node text is set with: its preamble's text fonts (times, T1, …), else Latin Modern. */
-function getTextEngine(source: string): NodeTextEngine | Promise<NodeTextEngine> {
-  const fonts = tikzDocumentFonts(source);
-  const key = fonts?.key ?? "";
-  const known = textEngines.get(key);
-  if (known) {
-    return known;
+function getTextEngine(): NodeTextEngine | Promise<NodeTextEngine> {
+  if (resolvedTextEngine) {
+    return resolvedTextEngine;
   }
-  const engine = (async () => {
+  textEnginePromise ??= (async () => {
     const { createTexNodeTextEngine } = await import(
       "@tikz-editor/core/text/tex-node-text-engine"
     );
-    return await createTexNodeTextEngine(tikzDocumentTextEngineOptions(source));
-  })().then((created) => {
-    textEngines.set(key, created);
-    return created;
+    return await createTexNodeTextEngine();
+  })().then((engine) => {
+    resolvedTextEngine = engine;
+    return engine;
   });
-  textEngines.set(key, engine);
-  return engine;
+  return textEnginePromise;
 }
 
 function normalizeChangedSourceIds(sourceIds: readonly string[]): string[] {

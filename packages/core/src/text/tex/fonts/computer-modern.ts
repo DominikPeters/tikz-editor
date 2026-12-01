@@ -2,6 +2,7 @@ import { COMPUTER_MODERN_OT1_FONTS } from "./computer-modern-table.js";
 import { runtimeTexFont } from "./runtime-registry.js";
 import { encodedTexFont, encodedTexFontStandIn, isEncodedTexFontId, requestEncodedTexFont } from "./encoded-fonts.js";
 import { isTexFileFontId, requestTexFileFont, texFileFont, texFileFontStandIn } from "./tex-file-fonts.js";
+import { bbmTexFont, bbmTexFontStandIn, isBbmTexFontId, requestBbmTexFont } from "./bbm-fonts.js";
 import type {
   ResolveTexFontOptions,
   ResolvedTexFont,
@@ -155,7 +156,7 @@ export class ComputerModernTexMetricProvider implements TexMetricProvider {
     let id = options.fontId ?? "cmr10";
     let data = Object.hasOwn(COMPUTER_MODERN_OT1_FONTS, id)
       ? COMPUTER_MODERN_OT1_FONTS[id]
-      : runtimeTexFont(id) ?? encodedTexFont(id) ?? texFileFont(id);
+      : runtimeTexFont(id) ?? encodedTexFont(id) ?? texFileFont(id) ?? bbmTexFont(id);
     if (!data && isEncodedTexFontId(id)) {
       // A T1/T2A face loads on first use; its Latin Modern counterpart
       // stands in until then, and the render runs again once it has loaded.
@@ -168,6 +169,13 @@ export class ComputerModernTexMetricProvider implements TexMetricProvider {
       // for good when the platform has no installation to read or lacks it.
       requestTexFileFont(id);
       id = texFileFontStandIn(id);
+      data = COMPUTER_MODERN_OT1_FONTS[id];
+    }
+    if (!data && isBbmTexFontId(id)) {
+      // A bbm font (\mathbbm) loads on first use; a Computer Modern face
+      // with the same characters stands in until then.
+      requestBbmTexFont(id);
+      id = bbmTexFontStandIn(id);
       data = COMPUTER_MODERN_OT1_FONTS[id];
     }
     if (!data) {

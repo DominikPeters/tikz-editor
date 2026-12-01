@@ -725,6 +725,14 @@ export const capabilityMatrix: CapabilityMatrix = {
     fixtures: ["text_math_fonts"],
     notes: "Shared math layout supports literal LaTeX mathcodes, scoped math alphabets, boldsymbol and the common bm alphabet with genuine bold fonts, class-specific Latin/operator substitutions, nested Roman alphabets, scripts and accents. Literal bars and vert are single; escaped bars and Vert are double. Literal punctuation uses its declared font and atom class, including ordinary slash spacing. Escaped percent uses the active operators font. bm's unavailable bold extension fallback (pmb) is explicitly unsupported; arbitrary math font declarations are not executed. Dedicated parser, spacing, font and LuaLaTeX glyph checks cover these contracts.",
   },
+  text_math_symbol_fonts: {
+    parser: "partial",
+    semantic: "not-applicable",
+    svg: "partial",
+    edit: "none",
+    fixtures: ["text_math_symbol_fonts"],
+    notes: "bbm's \\mathbbm, \\mathbbmss and \\mathbbmtt are set in the fonts NFSS loads for each size (ubbm.fd's designs, a size outside its table substituted as pdfLaTeX does), with the TFMs' metrics and outlines traced from the METAFONT sources (vendored, loaded on first use; the sans and typewriter sizes draw their 10pt design fitted to each glyph). dsfont's \\mathds (dsrom, or dsss with `sans`), bbold's \\mathbb (digits, letters and Greek capitals) and pifont's \\ding and \\Pisymbol{pzd|psy} in text and math are set in the TFM and Type 1 fonts read from the TeX installation the platform offers (the desktop app's); without one, AMS blackboard capitals, Roman characters, a check mark, a cross or a bullet stand in and the package is reported at its \\usepackage, as a file the installation lacks is. Literal \\usepackage lines in a TikZ document's or a deck's preamble select bbold's \\mathbb and dsfont's sans option. Box widths and glyph positions are checked against pdfLaTeX (\\wd, latex + dvitype) and frames against dvilualatex. A character the font lacks (TeX leaves it out) makes the formula fall back to its source, as for mathrsfs. Bold math versions keep the regular designs; \\dingline, \\dingfill, dinglist and other Pi font families are not implemented.",
+  },
   text_transform_boxes: {
     parser: "partial",
     semantic: "not-applicable",

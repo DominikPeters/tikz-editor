@@ -324,6 +324,15 @@ export type TexMathAlphabetCommand =
   | "mathcal"
   | "mathfrak"
   | "mathscr"
+  /** bbm's double-struck alphabets (roman, sans serif, typewriter). */
+  | "mathbbm"
+  | "mathbbmss"
+  | "mathbbmtt"
+  /** dsfont's double-stroke alphabet. */
+  | "mathds"
+  /** pifont's `\ding` (Zapf Dingbats) and `\Pisymbol{psy}` (Symbol): one character by its slot. */
+  | "pzd"
+  | "psy"
   | "mathit"
   | "mathrm"
   | "mathsf"

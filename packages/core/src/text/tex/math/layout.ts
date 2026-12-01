@@ -100,6 +100,7 @@ import {
 } from "./spacing.js";
 import { parseTexMath } from "./parser.js";
 import { texMathCharacterDeclaration, texMathSymbolDeclaration } from "./symbol-definitions.js";
+import { isTexMathPackageAlphabet, resolveTexMathPackageAlphabetFont, texMathPackageAlphabetCode } from "./package-fonts.js";
 
 export type TexMathHListItem =
   | TexMathGlyphLayoutItem
@@ -1970,6 +1971,12 @@ function nestedMathAlphabet(
     case "mathscr":
     case "mathsf":
     case "mathtt":
+    case "mathbbm":
+    case "mathbbmss":
+    case "mathbbmtt":
+    case "mathds":
+    case "pzd":
+    case "psy":
       // Blackboard, RSFS, sans, and typewriter do not acquire a
       // synthetic bold face merely because the surrounding math version is bold.
       return alphabet;
@@ -6697,6 +6704,27 @@ function resolveMathSymbolParts(
   if (alphabet === "mathscr" && /^[a-z]$/.test(nucleus.text)) {
     return [];
   }
+  // bbm, dsfont, bbold and pifont: U-encoded fonts that hold a character
+  // (or leave it out, as TeX does a missing character) by its slot.
+  if (alphabet && (isTexMathPackageAlphabet(alphabet) || (alphabet === "mathbb" && fontProfile.mathFontPackages?.bbold === true))) {
+    const code = texMathPackageAlphabetCode(alphabet, nucleus.text, fontProfile.mathFontPackages);
+    if (code !== null) {
+      const resolved = resolveTexMathPackageAlphabetFont(alphabet, code, fontProfile.resolveMathStyleAtPt(style, baseAtPt), fontProfile.mathFontPackages, fontProfile.metricProvider);
+      if (!resolved) return [];
+      const metric = requiredCharMetric(resolved.font, resolved.code);
+      return [resolvedMathGlyph({
+        kind: "glyph",
+        font: resolved.font,
+        family: "alphabet",
+        code: resolved.code,
+        text: nucleus.text,
+        xOffset: 0,
+        yOffset: 0,
+        advance: roundTexPt(tfmToPt(resolved.font, metric.width)),
+        sourceSpan: nucleus.sourceSpan,
+      })];
+    }
+  }
   const appliesAlphabet = alphabet !== "mathscr" || /^[A-Z]$/.test(nucleus.text);
   const alphabetGlyph = alphabet && appliesAlphabet
     ? defaultLuaLatexMathAlphabetGlyph(nucleus.text, alphabet, style)
@@ -6987,6 +7015,14 @@ function defaultLuaLatexMathAlphabetFontId(
       if (style === "script") return "rsfs7";
       if (style === "scriptscript") return "rsfs5";
       return "rsfs10";
+    case "mathbbm":
+    case "mathbbmss":
+    case "mathbbmtt":
+    case "mathds":
+    case "pzd":
+    case "psy":
+      // Resolved by package-fonts.ts before the default alphabet fonts.
+      return "cmr10";
     case "mathit":
       if (style === "text" || style === "display") {
         return "cmti10";

@@ -5,7 +5,7 @@ import { defaultAxisBasis, type AxisBasis } from "./coords/axis-basis.js";
 import { PT_PER_CM } from "../coords/source.js";
 import type { DocumentGraphicsResolver } from "../graphics/types.js";
 import type { OptionListAst } from "../options/types.js";
-import type { NodeTextEngine } from "../text/types.js";
+import type { NodeTextDocumentFonts, NodeTextEngine } from "../text/types.js";
 import type { MacroBinding, MacroExpansionTraceEvent } from "../macros/index.js";
 import { parseLength } from "./coords/parse-length.js";
 import type { AxisBodyItem, Statement } from "../ast/types.js";
@@ -206,6 +206,8 @@ export type SemanticContext = {
   currentPoint: WorldPoint | null;
   pathStartPoint: WorldPoint | null;
   textEngine: NodeTextEngine | null;
+  /** The document's preamble fonts, which node text requests carry (a TikZ document's; tikz-document-fonts.ts). */
+  documentFonts?: NodeTextDocumentFonts;
   graphicsResolver?: DocumentGraphicsResolver;
   /** Document lengths the host knows for this picture (`\textwidth` where it is set), pt. */
   documentLengths?: Readonly<Partial<Record<"textwidth" | "textheight" | "linewidth" | "columnwidth" | "paperwidth" | "paperheight", number>>>;

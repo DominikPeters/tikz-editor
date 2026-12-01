@@ -9,7 +9,7 @@ import { loadAllTexGlyphOutlines, withTexGlyphOutlines } from "../packages/core/
 import { texFileFontFace, texFileFontSetup } from "../packages/core/src/text/tex/fonts/tex-file-faces.js";
 import { setTexFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
 import { computerModernTexMetricProvider } from "../packages/core/src/text/tex/index.js";
-import { tikzDocumentFontDiagnostics, tikzDocumentFonts } from "../packages/core/src/text/tikz-document-fonts.js";
+import { tikzDocumentFonts } from "../packages/core/src/text/tikz-document-fonts.js";
 
 // Node text in a TikZ document takes its fonts from the preamble (times,
 // helvet, courier, newtxtext, mathptmx's and txfonts' text families,
@@ -73,6 +73,16 @@ describe("a TikZ document's preamble fonts", () => {
     expect(fonts(String.raw`% \usepackage{times}`)).toBeNull();
   });
 
+  it("carries text and symbol-font packages in one object, the symbol fonts under every engine", () => {
+    const both = fonts(String.raw`\usepackage{times,bbold}`);
+    expect(both).toMatchObject({ packages: { setup: { families: { rm: "ptm" } } }, mathFontPackages: { bbold: true }, serifFamily: "normal" });
+    expect(both?.mathFontPackageUses.map(use => use.name)).toEqual(["bbold"]);
+    const lua = fonts(String.raw`\usepackage{fontspec}\usepackage{times}\usepackage[sans]{dsfont}`);
+    expect(lua).toMatchObject({ packages: null, mathFontPackages: { dsfontSans: true } });
+    expect(lua?.textFontProfile).toBeUndefined();
+    expect(fonts(String.raw`\usepackage{times}`)?.key).not.toBe(both?.key);
+  });
+
   it("names inconsolata's faces by its options and keeps the spacing its .fd file sets", () => {
     const setup = texFileFontSetup([{ name: "inconsolata", variant: 5 }], "T1");
     expect(setup && texFileFontFace(setup, "tt", "b", "it", 10)).toMatchObject({ tfm: "t1-zi4b-5", hyphenates: false,
@@ -90,7 +100,7 @@ describe("a TikZ document with font packages and no TeX installation to read", (
     const source = document(String.raw`\usepackage{times}
 \usepackage[scaled]{helvet}`);
     const result = await renderTikzToSvgAsync(source);
-    const unavailable = result.semantic.diagnostics.filter(diagnostic => diagnostic.code === "font-package-unavailable");
+    const unavailable = result.semantic.diagnostics.filter(diagnostic => diagnostic.code === "tex-font-unavailable");
     expect(unavailable.map(diagnostic => source.slice(diagnostic.span.from, diagnostic.span.to)))
       .toEqual([String.raw`\usepackage{times}`, String.raw`\usepackage[scaled]{helvet}`]);
     expect(unavailable[0]?.message).toBe("The fonts of the package 'times' are not available to this preview, which reads them from a TeX installation; the current fonts are used instead.");
@@ -184,8 +194,7 @@ describe.skipIf(!haveFonts)("node text in fonts read from a TeX installation", (
   ] as const satisfies readonly { preamble: string; lines: readonly TexLine[] }[])("sets node text where pdfLaTeX does ($preamble)", async ({ preamble, lines }) => {
     const source = document(preamble);
     const result = await withTexGlyphOutlines(() => renderTikzToSvgAsync(source));
-    expect(tikzDocumentFontDiagnostics(source)).toEqual([]);
-    expect(result.semantic.diagnostics.filter(diagnostic => diagnostic.code?.startsWith("font-package"))).toEqual([]);
+    expect(result.semantic.diagnostics.filter(diagnostic => diagnostic.code?.startsWith("tex-font"))).toEqual([]);
     expectTexLines(svgGlyphs(svgMarkup(result)), lines);
   });
 
@@ -223,7 +232,7 @@ describe.skipIf(!haveFonts)("a TikZ document whose font package the TeX installa
     const source = document(String.raw`\usepackage{mathptmx}
 \usepackage{courier}`);
     const result = await withTexGlyphOutlines(() => renderTikzToSvgAsync(source));
-    const missing = result.semantic.diagnostics.filter(diagnostic => diagnostic.code === "font-package-files-missing");
+    const missing = result.semantic.diagnostics.filter(diagnostic => diagnostic.code === "tex-font-files-missing");
     expect(missing.map(diagnostic => diagnostic.message)).toEqual(["Package 'courier': ucrr8a.pfb not found in the TeX installation. Latin Modern is used instead."]);
     expect(source.slice(missing[0]?.span.from, missing[0]?.span.to)).toBe(String.raw`\usepackage{courier}`);
     const used = new Set(svgGlyphs(svgMarkup(result)).map(glyph => glyph.font));
