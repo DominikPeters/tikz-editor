@@ -44,11 +44,36 @@ export type ThumbnailCancelGroup = {
   groupId: string;
 };
 
+/**
+ * Whether the main thread's platform reads TeX font files (the desktop):
+ * the worker then reads them through it, by `ThumbnailReadTexFontFiles`.
+ */
+export type ThumbnailTexFontFilesAvailable = {
+  type: "texFontFiles";
+  available: boolean;
+};
+
+/** The main thread's answer to `ThumbnailReadTexFontFiles`: each file's bytes, or null. */
+export type ThumbnailTexFontFilesRead = {
+  type: "texFontFilesRead";
+  readId: number;
+  files: (ArrayBuffer | null)[];
+};
+
 export type ThumbnailWorkerRequestMessage =
   | ThumbnailRegisterGraphicsMessage
   | ThumbnailUnregisterGraphicsMessage
   | ThumbnailRenderRequest
-  | ThumbnailCancelGroup;
+  | ThumbnailCancelGroup
+  | ThumbnailTexFontFilesAvailable
+  | ThumbnailTexFontFilesRead;
+
+/** The worker asks the main thread for TeX font files (Tauri cannot be called from a worker). */
+export type ThumbnailReadTexFontFiles = {
+  type: "readTexFontFiles";
+  readId: number;
+  names: string[];
+};
 
 export type ThumbnailRenderSuccess = {
   type: "result";

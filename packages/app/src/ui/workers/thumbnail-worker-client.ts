@@ -1,13 +1,17 @@
 import { isRecord } from "../../validation";
+import { texFontFileSource } from "@tikz-editor/core/text/tex/fonts/tex-files/source";
 import { createDocumentGraphicsResolverFromPreviewBundle } from "@tikz-editor/core/graphics/index";
 import { beamerProjectFilesFromBundle } from "../../project-files";
 import type { DocumentGraphicsPreviewBundle } from "@tikz-editor/core/graphics/index";
 import { documentGraphicsPreviewBundleBytes, getDocumentGraphicsPreviewBundle } from "../../image-asset-cache";
 import type {
+  ThumbnailReadTexFontFiles,
   ThumbnailRegisterGraphicsMessage,
   ThumbnailRenderFailure,
   ThumbnailRenderRequest,
   ThumbnailRenderSuccess,
+  ThumbnailTexFontFilesAvailable,
+  ThumbnailTexFontFilesRead,
   ThumbnailWorkerResponseMessage
 } from "./thumbnail-worker-types";
 
@@ -20,6 +24,8 @@ type PendingRequest = {
 
 let sharedWorker: Worker | null = null;
 let workerInitFailed = false;
+/** What the worker knows about the platform's TeX font files (a new one starts without them). */
+let workerTexFontFilesAvailable = false;
 const pendingRequests = new Map<string, PendingRequest>();
 const requestIdsByGroup = new Map<string, Set<string>>();
 // Keep main-thread registration state and worker-owned image data in sync.
@@ -40,6 +46,7 @@ function getWorker(): Worker | null {
   }
   try {
     sharedWorker = new Worker(new URL("./thumbnail-render.worker.ts", import.meta.url), { type: "module" });
+    workerTexFontFilesAvailable = false;
     sharedWorker.addEventListener("message", onWorkerMessage);
     sharedWorker.addEventListener("error", onWorkerError);
     sharedWorker.addEventListener("messageerror", onWorkerError);
@@ -71,6 +78,7 @@ export async function requestThumbnail(
     idsForGroup.add(request.requestId);
     requestIdsByGroup.set(request.groupId, idsForGroup);
     try {
+      syncTexFontFiles(worker);
       registerGraphicsBundleIfNeeded(worker, request.graphicsPreviewBundleKey, graphicsPreviewBundle);
       worker.postMessage(request);
       trimGraphicsBundles();
@@ -109,8 +117,50 @@ export function cancelGroup(groupId: string): void {
   trimGraphicsBundles();
 }
 
+/**
+ * Tells the worker whether the platform reads TeX font files (the desktop
+ * does, through its shell), before a render that may need them: the worker
+ * cannot reach the shell, so it reads them through this thread.
+ */
+function syncTexFontFiles(worker: Worker): void {
+  const available = texFontFileSource() !== null;
+  if (workerTexFontFilesAvailable === available) return;
+  workerTexFontFilesAvailable = available;
+  const message: ThumbnailTexFontFilesAvailable = { type: "texFontFiles", available };
+  worker.postMessage(message);
+}
+
+/**
+ * Reads TeX font files for the worker through this thread's source, whose
+ * cache the editor's own renders share, and hands the worker copies.
+ */
+function answerTexFontFileRead(worker: Worker, request: ThumbnailReadTexFontFiles): void {
+  const source = texFontFileSource();
+  const reply = (results: readonly (Uint8Array | null)[]) => {
+    // Copies, transferred: the source keeps its bytes for later reads.
+    const buffers = results.map(bytes => bytes ? bytes.slice().buffer : null);
+    const message: ThumbnailTexFontFilesRead = { type: "texFontFilesRead", readId: request.readId, files: buffers };
+    worker.postMessage(message, buffers.filter((buffer): buffer is ArrayBuffer => buffer !== null));
+  };
+  const none = () => { reply(request.names.map(() => null)); };
+  if (!source) {
+    none();
+    return;
+  }
+  Promise.all(request.names.map(name => source.read(name))).then(reply, none);
+}
+
+function isTexFontFileRead(value: unknown): value is ThumbnailReadTexFontFiles {
+  return isRecord(value) && value.type === "readTexFontFiles" && typeof value.readId === "number" &&
+    Array.isArray(value.names) && value.names.every(name => typeof name === "string");
+}
+
 function onWorkerMessage(event: MessageEvent<unknown>): void {
   const value = event.data;
+  if (isTexFontFileRead(value)) {
+    if (sharedWorker) answerTexFontFileRead(sharedWorker, value);
+    return;
+  }
   const message = parseWorkerResponse(value);
   if (!message) {
     return;

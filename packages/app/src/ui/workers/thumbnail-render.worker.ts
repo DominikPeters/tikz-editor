@@ -8,10 +8,28 @@ import {
   type DocumentGraphicsResolver
 } from "@tikz-editor/core/graphics/index";
 import type {
+  ThumbnailReadTexFontFiles,
   ThumbnailRenderRequest,
   ThumbnailWorkerRequestMessage,
   ThumbnailWorkerResponseMessage
 } from "./thumbnail-worker-types";
+import { setTexFontFileSource } from "@tikz-editor/core/text/tex/fonts/tex-files/source";
+import { createTexFontFileSource } from "../../platform/tex-font-files";
+
+// Fonts read from a TeX installation (times, helvet, …): the desktop shell
+// reads them, which only the main thread can reach, so the worker asks it
+// by message, batched as the main thread's own source batches.
+const pendingTexFontFileReads = new Map<number, (files: (Uint8Array | null)[]) => void>();
+let nextTexFontFileRead = 0;
+const workerTexFontFileSource = createTexFontFileSource({
+  maxNamesPerRead: 256,
+  read: (names) => new Promise((resolve) => {
+    const readId = nextTexFontFileRead++;
+    pendingTexFontFileReads.set(readId, resolve);
+    const request: ThumbnailReadTexFontFiles = { type: "readTexFontFiles", readId, names: [...names] };
+    self.postMessage(request);
+  }),
+});
 
 const queue: ThumbnailRenderRequest[] = [];
 const cancelledGroupIds = new Set<string>();
@@ -38,6 +56,18 @@ self.onmessage = (event: MessageEvent<ThumbnailWorkerRequestMessage | null>) => 
   if (message.type === "unregisterGraphics") {
     graphicsResolvers.delete(message.cacheKey);
     projectFilesByBundle.delete(message.cacheKey);
+    return;
+  }
+
+  if (message.type === "texFontFiles") {
+    setTexFontFileSource(message.available ? workerTexFontFileSource : null);
+    return;
+  }
+
+  if (message.type === "texFontFilesRead") {
+    const pending = pendingTexFontFileReads.get(message.readId);
+    pendingTexFontFileReads.delete(message.readId);
+    pending?.(message.files.map(buffer => buffer ? new Uint8Array(buffer) : null));
     return;
   }
 

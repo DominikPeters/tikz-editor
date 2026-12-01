@@ -308,4 +308,53 @@ describe("thumbnail-worker-client", () => {
     });
     await second;
   });
+
+  it("tells the worker about the TeX font file source and answers its reads with transferred copies", async () => {
+    const { setTexFontFileSource } = await import("../../packages/core/src/text/tex/fonts/tex-files/source");
+    const files: Record<string, Uint8Array> = { "ptmr8t.tfm": new Uint8Array([1, 2, 3]) };
+    const read = vi.fn(async (name: string) => files[name] ?? null);
+    setTexFontFileSource({ read });
+    try {
+      const client = await import("../../packages/app/src/ui/workers/thumbnail-worker-client");
+      const request = {
+        type: "render" as const,
+        groupId: "grp-fonts",
+        source: "",
+        figureId: "beamer-frame:0",
+        figureSignature: "sig-fonts",
+        parseOptions: { activeRootId: "beamer-frame:0", includeContextDefinitions: true }
+      };
+      void client.requestThumbnail({ ...request, requestId: "fonts-1" }).catch(() => undefined);
+      void client.requestThumbnail({ ...request, requestId: "fonts-2" }).catch(() => undefined);
+      const worker = FakeWorker.instances[0];
+      // Said once, before the first render that may need the files.
+      expect(worker.posted[0]).toEqual({ type: "texFontFiles", available: true });
+      expect(worker.posted.slice(1).map((message) => (message as { type: string }).type)).toEqual(["render", "render"]);
+
+      const transfers: unknown[] = [];
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (message: unknown, transfer?: unknown) => {
+        transfers.push(transfer);
+        post(message);
+      };
+      worker.emitMessage({ type: "readTexFontFiles", readId: 7, names: ["ptmr8t.tfm", "nosuch.vf"] });
+      await vi.waitFor(() => expect(worker.posted).toHaveLength(4));
+      const reply = worker.posted[3] as { type: string; readId: number; files: (ArrayBuffer | null)[] };
+      expect(reply).toMatchObject({ type: "texFontFilesRead", readId: 7 });
+      expect(new Uint8Array(reply.files[0]!)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(reply.files[1]).toBeNull();
+      expect(reply.files[0]).not.toBe(files["ptmr8t.tfm"]!.buffer);
+      expect(transfers).toEqual([[reply.files[0]]]);
+      expect(read.mock.calls.map(([name]) => name)).toEqual(["ptmr8t.tfm", "nosuch.vf"]);
+
+      // A platform without the files: the worker is told before the next render.
+      setTexFontFileSource(null);
+      void client.requestThumbnail({ ...request, requestId: "fonts-3" }).catch(() => undefined);
+      expect(worker.posted[4]).toEqual({ type: "texFontFiles", available: false });
+      expect(worker.posted[5]).toMatchObject({ type: "render", requestId: "fonts-3" });
+      client.cancelGroup("grp-fonts");
+    } finally {
+      setTexFontFileSource(null);
+    }
+  });
 });
