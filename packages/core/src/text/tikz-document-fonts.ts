@@ -101,11 +101,20 @@ export function tikzDocumentFonts(source: string, pictureFrom = 0): TikzDocument
   return fonts;
 }
 
+/** Packages and classes that load amsgen.sty (latex: \show\frenchspacing gives 1006 after them). */
+const AMSGEN_PACKAGES = new Set(["amsmath", "amstext", "amsbsy", "amsopn", "amscd", "amsthm", "mathtools"]);
+const AMSGEN_CLASSES = new Set(["amsart", "amsbook", "amsproc"]);
+
+function loadsAmsgen(scan: TexPreambleScan): boolean {
+  return AMSGEN_CLASSES.has(scan.documentClass ?? "") || scan.loads.some(load => AMSGEN_PACKAGES.has(load.name));
+}
+
 function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   if (scan.documentClass === "beamer") return null;
   const mayChangeText = mayLoadTexFontPackage(scan.preamble) || /fontenc|babel/u.test(scan.preamble) || scan.familyDefault !== "rm";
   const mathFontPackageUses = mayLoadTexMathFontPackage(scan.preamble) ? texPreambleMathFontPackageUses(scan.loads) : [];
-  if (!mayChangeText && mathFontPackageUses.length === 0) return null;
+  const ams = loadsAmsgen(scan);
+  if (!mayChangeText && mathFontPackageUses.length === 0 && !ams) return null;
   let engine: TexEngineName | undefined;
   const engineOf = () => engine ??= texPreambleEngine(texEngineMagicComment(scan.preamble), scan.directlua, scan.loads.map(load => load.name));
   const packages = mayChangeText ? texPreambleFontPackages(scan.loads, engineOf, scan.defaults) : null;
@@ -117,16 +126,19 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   const changesText = usable !== null || language.textEncoding !== null || language.hyphenation !== null || language.frenchSpacing || familyDefault !== "rm";
   const mathFontPackages = texMathFontPackagesFromUses(mathFontPackageUses);
   // A package whose fonts the picture may use (bbm, pifont) changes no alphabet, but is reported at.
-  if (!changesText && mathFontPackageUses.length === 0) return null;
+  if (!changesText && mathFontPackageUses.length === 0 && !ams) return null;
   const key = JSON.stringify([usable?.setup ?? null, language.textEncoding ? [language.textEncoding.encoding, language.textEncoding.romanOnly] : null,
-    language.hyphenation, language.frenchSpacing, familyDefault, mathFontPackages]);
+    language.hyphenation, language.frenchSpacing, familyDefault, mathFontPackages, ams]);
   let shared = byKey.get(key);
   if (!shared) {
     const requestedFaces = new Map<TexFileFontId, TexFileFontRole>();
+    // amsmath's amsgen.sty redefines \frenchspacing (codes 1006 to 1001).
+    const profile = changesText ? createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces)
+      : ams ? { ...luaLatexDefaultTextFontProfile, id: `tikz-document-${key}` } : null;
     shared = {
       key,
-      ...(changesText ? {
-        textFontProfile: createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces),
+      ...(profile ? {
+        textFontProfile: ams ? { ...profile, amsFrenchSpacing: true } : profile,
         // A node in no family is in \familydefault's; an explicit \rmfamily is in \rmdefault's (NodeTextFontFamily "roman").
         serifFamily: "normal" as const,
       } : {}),
