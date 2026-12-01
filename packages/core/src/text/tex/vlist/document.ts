@@ -67,6 +67,8 @@ export function prepareSimpleTexLayoutScope(
   const baseVList = params.items
     ? lowerSimpleTexBlockItemsToVList(params.items, {
       ...(params.options.listProfile?.dimensionFontSizePt !== undefined ? { listDimensionFontSizePt: params.options.listProfile.dimensionFontSizePt } : {}),
+      ...(params.options.listProfile?.labelSepEm !== undefined ? { listLabelSepEm: params.options.listProfile.labelSepEm } : {}),
+      ...(params.options.listProfile?.outerMarginsPt !== undefined ? { listOuterMarginsPt: params.options.listProfile.outerMarginsPt } : {}),
       ...(params.options.commitPostDisplayParagraph !== undefined ? { commitPostDisplayParagraph: params.options.commitPostDisplayParagraph } : {}),
       ...(params.options.resolveBlockBox !== undefined ? { resolveBlockBox: params.options.resolveBlockBox } : {}),
         font: params.font,

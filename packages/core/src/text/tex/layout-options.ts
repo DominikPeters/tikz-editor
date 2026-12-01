@@ -96,6 +96,13 @@ export interface TexListLayoutProfile {
   readonly suppressInitialTopsep?: boolean;
   readonly leftMarginEmByDepth: readonly number[];
   /**
+   * Where a list's lines sit against the paragraph's own margins, in pt.
+   * A list resets a box's \leftskip and \rightskip (Beamer's \raggedright
+   * in a title box with a sep): its margins then count from the box's edges,
+   * which lie these widths outside the paragraph's (negative).
+   */
+  readonly outerMarginsPt?: { readonly left: number; readonly right: number };
+  /**
    * Beamer's description lists: the labels sit in a column this wide
    * (`description width`, 2cm), right-aligned, with the items' text after
    * it at its width plus `\labelsep`; a wider label pushes its first line

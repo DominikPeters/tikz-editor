@@ -37,6 +37,8 @@ import type { TexDimensionContext } from "../dimensions.js";
 
 export interface LowerSimpleTexBlockItemsToVListOptions {
   readonly listDimensionFontSizePt?: number;
+  readonly listLabelSepEm?: number;
+  readonly listOuterMarginsPt?: { readonly left: number; readonly right: number };
   readonly commitPostDisplayParagraph?: (sourceEnd: number) => boolean;
   readonly resolveBlockBox?: (box: SimpleTexBoxBlockItem) => readonly TexVListItem[] | undefined;
   readonly font?: ResolvedTexFont;
@@ -374,7 +376,7 @@ function scopedDisplayMathTargetWidth(
     return width;
   }
   const marginWidth = scopePath.reduce((sum, role) => {
-    const layout = texVBoxLayoutForScopeRole(role, font, options.listDimensionFontSizePt);
+    const layout = texVBoxLayoutForScopeRole(role, font, options.listDimensionFontSizePt, options.listLabelSepEm, options.listOuterMarginsPt);
     return texLength(sum + layout.leftMarginWidth + layout.rightMarginWidth);
   }, texLength(0));
   return texLength(Math.max(0, width - marginWidth));
