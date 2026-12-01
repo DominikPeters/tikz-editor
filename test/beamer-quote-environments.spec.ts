@@ -104,6 +104,32 @@ Short line
       ["ecsi1095", 50.35281, 33.28176], ["msam10", 36.36111, 52.7604], ["ecss1095", 50.35281, 54.0104]]);
   });
 
+  it("sets a quote that text runs straight into in the line of that text's last word", async () => {
+    // `One\begin{quote}`: the box (\textwidth wide, overfull) is on the
+    // same line as "One", its bottom on the baseline; the break before it
+    // is the item label's \penalty 0 (or a space), so the label stands alone.
+    // The preview set "One" on the label's line and the box below it.
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+\begin{itemize}\item One\begin{quote}Nested quote jy\end{quote}\item Two\end{itemize}
+\end{frame}`), [["msam10", 36.36111, 21.04048], ["ecsi1095", 90.71299, 33.28176], ["ecss1095", 50.35281, 37.4104],
+      ["msam10", 36.36111, 52.7604], ["ecss1095", 50.35281, 54.0104]]);
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+\begin{itemize}\item One\begin{itemize}\item Inner jy\begin{quote}Deep quote\end{quote}\end{itemize}\item Two\end{itemize}
+\end{frame}`), [["msam10", 36.36111, 19.44047], ["ecss1095", 50.35281, 20.69047], ["msam10", 59.00006, 33.19047],
+      ["ecss1000", 72.25286, 34.69047], ["ecsi1000", 101.42892, 44.63322], ["ecss1000", 72.25286, 48.57719],
+      ["msam10", 36.36111, 63.9272], ["ecss1095", 50.35281, 65.1772]]);
+    // In a block; what follows the block is spaced from the box's line (depth 0).
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+\begin{block}{B}Text\begin{quote}Nested quote jy\end{quote}\end{block}
+After.
+\end{frame}`), [["ecss1200", 28.45275, 25.29048], ["ecsi1095", 70.62623, 37.0651], ["ecss1095", 28.45275, 42.19374],
+      ["ecss1095", 28.45275, 58.79374]]);
+    // quotation's first line, indented 1.5em, moves with its box.
+    expectLineStarts(await lineStarts(String.raw`\begin{frame}[t]
+Text\begin{quotation}Quotation text\end{quotation}\par Next.
+\end{frame}`), [["ecsi1095", 86.94625, 17.29376], ["ecss1095", 28.45275, 21.66777], ["ecss1095", 28.45275, 35.26777]]);
+  });
+
   it("paints \\setbeamercolor{quote}'s background and sets its foreground", async () => {
     // latex + dvitype: a 307.29pt rule, as tall as the box (16.12pt),
     // `color push rgb 1 0.8 0.8`; the text in rgb 0 0 1.

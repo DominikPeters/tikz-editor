@@ -5,6 +5,7 @@ import type {
   PreparedFrameFlowItem,
 } from "./render-model.js";
 import { flattenPositionedTexVListItems } from "../text/tex/vlist/traversal.js";
+import type { TexVListBoxReportItem } from "../text/tex/vlist/types.js";
 import { texVListSetGlueItems } from "../text/tex/vlist/layout.js";
 import { tcolorboxSurroundingSpacing } from "./tcolorbox.js";
 
@@ -277,7 +278,7 @@ export function paragraphEndingMaterialDepth(
     // list's trailing glue is followed by the default block template: the
     // block title line still computes its inter-line glue from the final
     // list hbox.
-    if (item.itemKind === "glue" || item.itemKind === "penalty") {
+    if (item.itemKind === "glue" || item.itemKind === "penalty" || isAttachedQuoteReportItem(item)) {
       continue;
     }
     if (item.itemKind === "paragraph" || item.itemKind === "vbox") {
@@ -327,7 +328,7 @@ export function previousDepthBeforeTrailingVerticalSpace(
   }
   for (let index = items.length - 2; index >= 0; index -= 1) {
     const item = requireArrayValue(items, index);
-    if (item.itemKind === "glue" || item.itemKind === "penalty") {
+    if (item.itemKind === "glue" || item.itemKind === "penalty" || isAttachedQuoteReportItem(item)) {
       continue;
     }
     if (
@@ -393,7 +394,26 @@ export function leadingBeamerTrivlistAdjustment(
 }
 
 export function paragraphLastLineDepth(paragraph: LaidParagraph): number {
-  return Number(paragraph.layout.report.lines.at(-1)?.descent ?? 0);
+  const lines = paragraph.layout.report.lines;
+  if (!containsAttachedQuote(paragraph.layout.vlistLayout.boxReport.items)) return Number(lines.at(-1)?.descent ?? 0);
+  // A quote box set in a line (`Text\begin{quote}`) has its lines above
+  // that line's baseline: the last line is the lowest one.
+  const tops = new Map(paragraph.layout.vlistLayout.linePlacements.map(placement => [placement.lineIndex, Number(placement.y)]));
+  let last: { readonly baseline: number; readonly depth: number } | undefined;
+  for (const line of lines) {
+    const baseline = (tops.get(line.lineIndex) ?? 0) + Number(line.ascent);
+    if (!last || baseline >= last.baseline) last = { baseline, depth: Number(line.descent) };
+  }
+  return last?.depth ?? 0;
+}
+
+/** A quote box set in the line before it (TexParagraphItem.trailingBox): it takes no room in the list. */
+export function isAttachedQuoteReportItem(item: TexVListBoxReportItem): boolean {
+  return item.itemKind === "vbox" && item.role?.kind === "quote" && item.role.attached === true;
+}
+
+function containsAttachedQuote(items: readonly TexVListBoxReportItem[]): boolean {
+  return items.some(item => isAttachedQuoteReportItem(item) || containsAttachedQuote(item.children ?? []));
 }
 
 function verticalInterlineGlue(

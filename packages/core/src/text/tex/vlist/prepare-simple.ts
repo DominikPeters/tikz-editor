@@ -67,7 +67,7 @@ function boxSimpleTexVListQuotes(
   listDepth: number,
   outerLeftMargin = 0
 ): TexVListItem[] {
-  return items.map((item): TexVListItem => {
+  const boxed = items.map((item): TexVListItem => {
     if (item.kind !== "vbox") return item;
     const role = item.role;
     const depth = role?.kind === "quote" || role?.kind === "list" ? listDepth + 1 : listDepth;
@@ -127,6 +127,27 @@ function boxSimpleTexVListQuotes(
         paragraphPolicy: { resetInheritedAlignment: true, resetAlignment: "justified", resetSpaceGlueProfile: false, allowForcedBreakIndent: true } },
       items: [topsep(), ...body, topsep()],
     };
+  });
+  return attachQuoteBoxesToParagraphs(boxed);
+}
+
+/**
+ * A quote that text runs straight into (`One\begin{quote}`) is a box in the
+ * line of that text's last word: the paragraph before it sets it at the end
+ * of its last line. Without such a paragraph it starts a line of its own.
+ */
+function attachQuoteBoxesToParagraphs(items: TexVListItem[]): TexVListItem[] {
+  return items.map((item, index): TexVListItem => {
+    const next = items[index + 1];
+    if (item.kind === "paragraph" && next?.kind === "vbox" && next.role?.kind === "quote" && next.role.attached && next.role.sourceStart !== undefined) {
+      return { ...item, trailingBox: { sourceStart: next.role.sourceStart } };
+    }
+    const previous = items[index - 1];
+    if (item.kind === "vbox" && item.role?.kind === "quote" && item.role.attached && previous?.kind !== "paragraph") {
+      const { attached: _attached, ...role } = item.role;
+      return { ...item, role };
+    }
+    return item;
   });
 }
 
