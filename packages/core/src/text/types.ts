@@ -7,7 +7,8 @@ import type { TextLayoutContext } from "./layout-context.js";
 
 export type NodeTextFontStyle = "normal" | "italic";
 export type NodeTextFontWeight = "normal" | "bold";
-export type NodeTextFontFamily = "serif" | "sans" | "monospace";
+/** "serif" is no family (\familydefault's in a document), "roman" an explicit \rmfamily (\rmdefault's). */
+export type NodeTextFontFamily = "serif" | "roman" | "sans" | "monospace";
 export type NodeTextParagraphAlignment = "ragged-right" | "ragged-left" | "center" | "justified";
 
 export type NodeTextValidationIssue = {

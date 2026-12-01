@@ -76,7 +76,7 @@ export function resolveNodeLayout(
     const font = { fontSize: ambientSize, fontFamily: style.fontContext?.fontFamily ?? "serif",
       fontWeight: style.fontContext?.fontWeight ?? "normal", fontStyle: style.fontContext?.fontStyle ?? "normal", ...style.nodeFont };
     const resolved = defaultTexTextFontProfile.resolveTextFont({
-      family: font.fontFamily === "serif" ? "roman" : font.fontFamily === "sans" ? "sans" : "typewriter",
+      family: font.fontFamily === "sans" ? "sans" : font.fontFamily === "monospace" ? "typewriter" : "roman",
       series: font.fontWeight === "bold" ? "bold" : "medium", shape: font.fontStyle === "italic" ? "italic" : "upright"
     }, texLength(font.fontSize));
     const scale = resolved.atPt;

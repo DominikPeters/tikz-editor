@@ -41,14 +41,14 @@ const FONT_WEIGHT_BY_COMMAND: Record<string, ResolvedStyle["fontWeight"]> = {
 };
 
 const FONT_FAMILY_BY_COMMAND: Record<string, ResolvedStyle["fontFamily"]> = {
-  "\\rm": "serif",
-  "\\rmfamily": "serif",
+  "\\rm": "roman",
+  "\\rmfamily": "roman",
   "\\sf": "sans",
   "\\sffamily": "sans",
   "\\tt": "monospace",
   "\\ttfamily": "monospace",
   "\\normalfont": "serif",
-  "\\pgfutil@font@rmfamily": "serif",
+  "\\pgfutil@font@rmfamily": "roman",
   "\\pgfutil@font@sffamily": "sans",
   "\\pgfutil@font@ttfamily": "monospace",
   "\\pgfutil@font@normalfont": "serif"

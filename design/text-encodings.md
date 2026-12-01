@@ -155,9 +155,13 @@ Probed with pdfLaTeX (`scripts/generate-tex-file-font-data.mjs`, TeX Live 2023):
 
 ## Implementation
 
-- `data/tex-file-faces.generated.ts` (2.1 KB gzipped, eager; 1.3 KB with the first three packages): per package its
-  families, familyDefault, typewriter families; scales; the face of every
-  encoding/family/series/shape. `fonts/tex-file-faces.ts` composes the
+- `data/tex-file-faces.generated.ts` (2.8 KB gzipped, 1.7 KB minified and
+  gzipped, eager; 2.1 KB and 1.3 KB before package options and families
+  named by hand, 1.3 KB with the first three packages): per package its
+  families, familyDefault, typewriter families, scales, option data (below);
+  the factor of a family's .fd file; the face of every
+  encoding/family/series/shape, newtxtext's figure families as renaming
+  rules on ntxtlf's, and the faces a family named without its package has. `fonts/tex-file-faces.ts` composes the
   packages a preamble loads and picks faces, scaling with TeX's arithmetic.
 - `fonts/tex-file-fonts.ts`: fonts by TFM name (`tex:phvr8t`), keyed by
   Unicode through the encoding's slot table, loaded on demand from the
@@ -195,8 +199,54 @@ face (`.5em`, `.25em`, `.167em`, `0em` of the face's quad): the generator
 records the values that differ from the TFM (`TEX_FILE_FONT_DIMENS`:
 stretch .25, shrink .167007, extra space 0) and the font is loaded with
 them, so `x. y` in typewriter has no extra space after the period. The
-`mono` and `narrow` options are not read. In Beamer decks these packages
+`mono` and `narrow` options are read now (below). In Beamer decks these packages
 work as the first three (txfonts makes Beamer's sans text txss).
+
+## Package options and families named by hand
+
+Probed the same way (the generator checks each rule below against pdfLaTeX):
+
+- A family named by hand (`\renewcommand{\rmdefault}{ptm}`, `\renewcommand*\sfdefault{phv}`,
+  `\def\ttdefault{pcr}`) is set as a package sets it, in order with the
+  packages; with the package's own families (times', for instance) the DVI
+  is the same glyph for glyph. Without its package a family's .fd file loads
+  it alone: qhv unscaled (0.94 is newtxtext's), zi4 with its TFM's spacing,
+  ntxtlf with real slanted faces (`t1xsl`, `ztmbsl-tlf-t1`) and large small
+  caps (`-scl-`); txss keeps its .fd's .95. newtxtext sets \rmdefault at the
+  end of the preamble, so a hand-set \rmdefault before or after it is
+  ntxtlf, and \familydefault to \rmdefault at load and again at the end
+  unless it then names \sfdefault or \ttdefault. cm and lm families keep
+  Computer Modern (EC under T1) and Latin Modern; a family the preview has no
+  faces of is reported (`tex-font-family-unknown`).
+- newtxtext: `osf`/`oldstyle`, `lf`/`lining`, `p`/`proportional`, `t`/`tabular`
+  choose \rmdefault ntxtlf, ntxlf, ntxtosf or ntxosf (their faces are
+  ntxtlf's renamed; the theorem font's sl face follows osf only in T1);
+  `scaled=f` loads the Roman and typewriter families at f, except the
+  typewriter shapes its .fd substitutes from txtt (bold, italic), which stay
+  unscaled; qhv is at `\strip@pt` of helvratio (.94) times f in TeX's
+  arithmetic; `tighter` and `looser` set the interword stretch (.125em) or
+  space (.3em), `spacing`/`stretch`/`shrink` in em their values; `nohelv` and
+  `nott` leave \sfdefault and \ttdefault alone; `largesc` renames `-sc-` faces
+  `-scl-`. Options that change nothing pdfLaTeX sets (fontspec's,
+  superiors', `type1`, …) are accepted; others (`theoremfont`,
+  `trueslanted`, `scosf`, unknown ones) are reported at the \usepackage
+  (`tex-font-option-ignored`, `beamer-font-option-ignored`).
+- inconsolata: `var0` adds 2 to the faces' number; `narrow` renames
+  `zi4r`/`zi4b` faces `zi4nr`/`zi4nb`; `mono` sets stretch and shrink 0 and
+  the extra space .5em (.45em narrow); narrow's space is .45em, stretch .225em,
+  shrink .15em; `spacing`, `stretch`, `shrink` and `extrasp` (em) override
+  these; `nott` makes Inconsolata \rmdefault instead of \ttdefault, and it
+  and `hyphenate` keep its faces' \hyphenchar. A face loaded with other
+  \fontdimen values or \hyphenchar than another load of the same TFM is a
+  font of its own (`tex:t1-zi4r-0@stretch=0,…`).
+- inconsolata loads upquote (unless `noupquote`), which changes only
+  verbatim material (`\@noligs`: \verb, verbatim, alltt), not \texttt:
+  there `'` and `` ` `` stay the text font's (curly unless `varqu`). TikZ node
+  text has no verbatim the preview sets; in a Beamer frame without
+  `[fragile]` the body is read as an argument, so alltt keeps ligatures and
+  upquote does nothing, as the preview sets it. In a fragile frame TeX sets
+  alltt without ligatures, `'` in TS1's `ts1-zi4r` and `` ` `` in `tctt` (not
+  implemented: the preview has no TS1 fonts).
 
 ## TikZ text
 
@@ -219,9 +269,10 @@ work as the first three (txfonts makes Beamer's sans text txss).
   semantic context and every node text request (`documentFonts`); the
   engine keys layouts on its `key` and sets text in its profile, math with
   its packages; the incremental session keys on it too. Article's
-  \bfdefault is b as Beamer's, and \familydefault is \rmdefault, so TikZ's
-  serif (no family or \rmfamily, which TikZ does not tell apart) is
-  \familydefault's family. Only pdfLaTeX uses the package faces (magic
+  \bfdefault is b as Beamer's, and \familydefault is \rmdefault. TikZ's
+  serif (no family, or `\normalfont`) is \familydefault's family; an
+  explicit `font=\rmfamily` (or `\rm`) is the style's "roman" family and
+  \rmdefault's. Only pdfLaTeX uses the package faces (magic
   comment, fontspec, Lua packages as for decks). `renderTikzToSvgAsync`
   loads the main faces first; others load on first use.
 - Diagnostics: `tex-font-unavailable` at each \usepackage without a TeX
@@ -235,7 +286,11 @@ each line's origin from the picture's first glyph in the PDF (mutool,
 1e-3bp). mathptmx + helvet[scaled=.90] + courier, T1 txfonts +
 inconsolata[varqu], T1 helvet[scaled=0.92] with \familydefault sans, and a
 T1 Beamer frame with times and inconsolata: all fonts match, x within lines
-within 0.0003pt, line origins within 0.0013pt. Also matched (not in the
+within 0.0003pt, line origins within 0.0013pt. So are T1 ptm/phv named by
+hand with \familydefault sans, `font=\rmfamily` and
+inconsolata[mono,narrow,var0]; T1
+newtxtext[osf,scaled=0.9,helvratio=0.9,looser,largesc]; and OT1 ntxtlf,
+txss and pcr named by hand without their packages. Also matched (not in the
 spec): times, txfonts, newtxtext, T1 alone and T1 + inconsolata documents
 (115 glyphs each). Seen while comparing, not caused by fonts: a ragged
 `text width` node in EC faces spaces words up to 0.0034pt differently.
@@ -254,14 +309,13 @@ exactly where LuaLaTeX puts them. Node lengths in em and ex use the quad
 and x-height of the document's own text fonts (EC's quad is .99361 of its
 size); with the default fonts em is the size and ex cmr10's x-height.
 
-Not implemented: package options other than helvet's and inconsolata's
-`scaled` and inconsolata's `varl`/`varqu` (newtxtext's osf, scaled,
-helvratio, …; inconsolata's `mono`, `narrow`), math fonts of mathptmx,
+Not implemented: newtxtext's theorem options, `trueslanted` and `scosf`,
+math fonts of mathptmx,
 txfonts and newtxmath (they need their math font tables: ztmcm*/txmi/txsy/
 txex and newtxmath's, and a math font profile choosing them), `\text` in
-node math (still the default math profile's Latin Modern), inconsolata's
-upquote (straight quotes in typewriter text), `\rmdefault` set by hand,
-TikZ `font=\rmfamily` in a document whose \familydefault is sans, the space
+node math (still the default math profile's Latin Modern), upquote's TS1
+quotes in a fragile frame's alltt, a \familydefault naming a family
+literally, the space
 factor 1000 after an `\accent` (999 for an uppercase letter here), `\b`,
 `\d`, `\L`/`\l` and `\k` in OT1. Canvas edit geometry for a nested Beamer
 picture still measures with the default engine (Latin Modern).

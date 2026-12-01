@@ -59,10 +59,13 @@ export function isTexFileFontId(id: string): id is TexFileFontId {
  * `encoding` is resolved and drawn; `standIn` is the vendored face that sets
  * its text until it has loaded. `fontdimens` are the \fontdimen values the
  * family's .fd file sets on loading it (factors of the face's quad, by the
- * font's parameter name), which replace the TFM's.
+ * font's parameter name), which replace the TFM's. `loadKey` names what
+ * sets this load apart from others of the same TFM (its \fontdimen values,
+ * its \hyphenchar): the id is `tex:<tfm>@<loadKey>` then, so that each is a
+ * font of its own.
  */
-export function texFileFontId(tfm: string, encoding: TexFileFontEncoding, standIn: string, hyphenates = true, fontdimens?: Readonly<Record<string, number>>): TexFileFontId {
-  const id: TexFileFontId = `tex:${tfm}`;
+export function texFileFontId(tfm: string, encoding: TexFileFontEncoding, standIn: string, hyphenates = true, fontdimens?: Readonly<Record<string, number>>, loadKey?: string): TexFileFontId {
+  const id: TexFileFontId = `tex:${tfm}${loadKey ? `@${loadKey}` : ""}`;
   if (!declared.has(id)) declared.set(id, { tfm, encoding, standIn, hyphenates, ...(fontdimens ? { fontdimens } : {}) });
   return id;
 }

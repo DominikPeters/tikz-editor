@@ -18,7 +18,8 @@ import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
-import { texFileFontFaceFont, texFileFontFilesMissingMessage, texFileFontMainFaces, texFileFontPackageOfRole, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
+import { texFileFontFaceFont, texFileFontMainFaces, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
+import { texPreambleFontFileWarnings } from "../../text/tex/fonts/preamble-fonts.js";
 import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
@@ -73,25 +74,15 @@ function beamerThemePackageFaces(fonts: Readonly<Record<string, BeamerThemeFont>
  * installation could not supply (a missing TFM or Type 1 file: the package
  * is not installed, or only partly), once the render's preload has tried
  * them. The face's Latin Modern stand-in keeps setting its text. A face
- * belongs to the last package that set its family.
+ * belongs to the last package (or \\renewcommand) that set its family.
  */
 export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, fonts: Readonly<Record<string, BeamerThemeFont>>): Diagnostic[] {
-  const failures = [...beamerThemePackageFaces(fonts)].flatMap(([id, family]) => {
-    const failure = texFileFontFailure(id);
-    return failure === undefined ? [] : [{ family, failure }];
-  });
-  if (failures.length === 0) return [];
+  const faces = beamerThemePackageFaces(fonts);
+  if (![...faces.keys()].some(id => texFileFontFailure(id) !== undefined)) return [];
   const packages = scanBeamerFontPackages(document);
   if (!packages) return [];
-  const diagnostics: Diagnostic[] = [];
-  const reported = new Set<string>();
-  for (const { family, failure } of failures) {
-    const use = texFileFontPackageOfRole(packages.uses, family);
-    if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
-    reported.add(`${use.span.from}:${failure}`);
-    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span, message: texFileFontFilesMissingMessage(use.name, failure, texFileFontSourceLabel()) });
-  }
-  return diagnostics;
+  return texPreambleFontFileWarnings(packages, faces, texFileFontFailure, texFileFontSourceLabel())
+    .map((warning): Diagnostic => ({ severity: "warning", code: "beamer-font-files-missing", span: warning.span, message: warning.message }));
 }
 
 /**
@@ -228,7 +219,7 @@ export function createBeamerTexTextFontProfile(
     defaultFontState: { ...luaLatexDefaultTextFontProfile.defaultFontState, emphasisStyle: "beamer" },
     ...(role.frenchSpacing ? { babelFrenchSpacing: true } : {}),
     ...(role.hyphenation ? { hyphenationLanguage: role.hyphenation } : {}),
-    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${role.textPackages.encoding}-${(["rm", "sf", "tt"] as const).map(family => role.textPackages?.families[family] ?? "").join("-")}${Object.entries(role.textPackages.scales).map(([family, scale]) => `-${family}@${scale}`).join("")}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
+    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${JSON.stringify(role.textPackages)}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
     label: `LuaLaTeX Beamer ${role.family}`,
     resolveTextFontId(state, atPt) {
       const normalized = normalize(state);
