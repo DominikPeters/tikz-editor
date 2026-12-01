@@ -316,30 +316,30 @@ function scanFrameHeader(
 } {
   let cursor = from;
   let headerEnd = from;
+  // Beamer reads each header argument with \@ifnextchar, which skips spaces
+  // and comments but stops at the \par of a blank line.
+  const unbroken = <T extends { span: Span }>(argument: T | null): T | undefined =>
+    argument && !texGapHasParagraphBreak(context.source.slice(cursor, argument.span.from)) ? argument : undefined;
 
-  const overlay =
-    beamerOverlayArgumentAfter(context, cursor, frameEnd) ?? undefined;
+  const overlay = unbroken(beamerOverlayArgumentAfter(context, cursor, frameEnd));
   if (overlay) {
     headerEnd = overlay.span.to;
     cursor = overlay.span.to;
   }
 
-  const options =
-    beamerOptionalArgumentAfter(context, cursor, frameEnd) ?? undefined;
+  const options = unbroken(beamerOptionalArgumentAfter(context, cursor, frameEnd));
   if (options) {
     headerEnd = options.span.to;
     cursor = options.span.to;
   }
 
-  const title =
-    beamerRequiredArgumentAfter(context, cursor, frameEnd) ?? undefined;
+  const title = unbroken(beamerRequiredArgumentAfter(context, cursor, frameEnd));
   if (title) {
     headerEnd = title.span.to;
     cursor = title.span.to;
   }
 
-  const subtitle =
-    beamerRequiredArgumentAfter(context, cursor, frameEnd) ?? undefined;
+  const subtitle = title ? unbroken(beamerRequiredArgumentAfter(context, cursor, frameEnd)) : undefined;
   if (subtitle) {
     headerEnd = subtitle.span.to;
   }
@@ -351,6 +351,14 @@ function scanFrameHeader(
     ...(title !== undefined ? { title } : {}),
     ...(subtitle !== undefined ? { subtitle } : {}),
   };
+}
+
+/** Whether TeX reads a \par from the spaces and comments between two
+ * tokens: a line after the first that holds nothing but spaces is blank. */
+function texGapHasParagraphBreak(gap: string): boolean {
+  const lines = gap.split("\n");
+  // The last piece runs into the next token, so only whole lines count.
+  return lines.slice(1, -1).some(line => /^[ \t\r]*$/u.test(line));
 }
 
 function parseFrameOptions(

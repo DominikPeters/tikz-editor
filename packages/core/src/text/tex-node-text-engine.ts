@@ -442,6 +442,7 @@ function buildTexSharedLayout(params: {
   );
   const paragraphId = params.nextParagraphId();
 
+  const baselineSkip = texNodeBaselineSkipPt(renderFont.sizePt ?? renderFont.atPt, params.namedFontSizes);
   const runLayout = (
     width: TexLength,
     alignment: NodeTextParagraphAlignment
@@ -450,6 +451,7 @@ function buildTexSharedLayout(params: {
     width,
     alignment,
     font: renderFont,
+    baselineSkip,
     metricProvider,
     textFontProfile,
     tikzTextWidthNode: true,
@@ -593,6 +595,7 @@ function buildTexTextCacheEntry(params: {
   readonly documentTextFontProfile?: TexTextFontProfile;
   readonly documentSerifFamily?: "roman" | "normal";
   readonly mathFontPackages?: TexMathFontPackages;
+  readonly namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"];
   readonly nextParagraphId: () => string;
 }): CachedRenderEntry | null {
   const shared = buildTexSharedLayout(params);
@@ -619,7 +622,7 @@ function buildTexTextCacheEntry(params: {
     })),
   };
 
-  const baselineMetrics = texNormalBaselineMetrics(renderFont);
+  const baselineMetrics = texNormalBaselineMetrics(renderFont, params.namedFontSizes);
   const lineHeightPt = baselineMetrics.baselineskip;
   const singleNaturalLine =
     shared.isSingleNaturalLine
@@ -852,7 +855,7 @@ function texVListPlacedLineTop(
   return placement.y;
 }
 
-function texNormalBaselineMetrics(font: ResolvedTexFont): {
+function texNormalBaselineMetrics(font: ResolvedTexFont, namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"]): {
   readonly baselineskip: TexLength;
   readonly strutHeight: TexLength;
 } {
@@ -860,9 +863,26 @@ function texNormalBaselineMetrics(font: ResolvedTexFont): {
   // for: \fontsize set the baseline skip and strut from that size.
   const sizePt = font.sizePt ?? font.atPt;
   return {
-    baselineskip: texLength(sizePt * LATEX_NORMAL_BASELINESKIP_EM),
+    baselineskip: texLength(texNodeBaselineSkipPt(sizePt, namedFontSizes)),
     strutHeight: texLength(sizePt * LATEX_NORMAL_STRUT_HEIGHT_EM),
   };
+}
+
+// size10.clo's \baselineskip for each of its sizes (\tiny to \Huge).
+const LATEX_10PT_BASELINE_SKIPS: readonly (readonly [number, number])[] = [
+  [5, 6], [7, 8], [8, 9.5], [9, 11], [10, 12], [12, 14], [14.4, 18], [17.28, 22], [20.74, 25], [24.88, 30],
+];
+
+/**
+ * Node text is typeset with the \baselineskip of the size it is set in:
+ * a `text width` node's minipage and an `align` node's lines keep the one
+ * the class's size command installed (13.6pt for Beamer's 11pt \normalsize,
+ * 11pt for article's \small). The document's size table when it has one,
+ * else the standard 10pt class's; a size outside the table gets 1.2em.
+ */
+function texNodeBaselineSkipPt(sizePt: number, namedFontSizes?: TexNodeTextEngineOptions["namedFontSizes"]): number {
+  const table = namedFontSizes ? Object.values(namedFontSizes).map(entry => [entry.sizePt, entry.baselineSkipPt] as const) : LATEX_10PT_BASELINE_SKIPS;
+  return table.find(([size]) => Math.abs(size - sizePt) < 1e-3)?.[1] ?? sizePt * LATEX_NORMAL_BASELINESKIP_EM;
 }
 
 function resolveParagraphAlignment(

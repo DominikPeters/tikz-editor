@@ -25,6 +25,22 @@ export function createBeamerAmbientText(source: string, syntaxContext?: BeamerSy
       if (from !== undefined) groupPairs.push({ from, to: control.to });
     }
   }
+  // `\column{width}` opens a minipage that the next column (either form) or
+  // the end of its columns environment closes, so it scopes declarations
+  // like a group (beamerbaseframecomponents.sty, \beamer@colclose).
+  const columnsEnvironments = environments.filter(env => env.name === "columns");
+  const columnEnvironments = environments.filter(env => env.name === "column");
+  const columnScopes: { from: number; to: number }[] = [];
+  for (const env of columnsEnvironments) {
+    const directly = (from: number) => env.begin.span.to <= from && from < env.end.span.from &&
+      !columnsEnvironments.some(inner => inner !== env && env.begin.span.to <= inner.begin.span.from &&
+        inner.begin.span.from < from && from < inner.end.span.from);
+    const commands = controls.filter(control => control.name === "column" && directly(control.from));
+    const starts = [...commands.map(command => command.from),
+      ...columnEnvironments.filter(column => directly(column.begin.span.from)).map(column => column.begin.span.from)];
+    for (const command of commands)
+      columnScopes.push({ from: command.from, to: Math.min(env.end.span.from, ...starts.filter(start => start > command.from)) });
+  }
   const events = controls.flatMap(command => {
     if (!declarations.has(command.name) && command.name !== "color" && command.name !== "fontsize") return [];
     let to = command.to;
@@ -53,12 +69,14 @@ export function createBeamerAmbientText(source: string, syntaxContext?: BeamerSy
           node.name === "OptionalArgument" && storedOptions.has(node.from)) end = Math.min(end, node.to);
     }
     for (const group of groupPairs) if (group.from < command.from && command.from < group.to) end = Math.min(end, group.to);
+    for (const scope of columnScopes) if (scope.from < command.from && command.from < scope.to) end = Math.min(end, scope.to);
     return [{ from: command.from, to, end, text: source.slice(command.from, to) }];
   });
   for (const env of environments) {
     if (!["column", "block", "alertblock", "exampleblock"].includes(env.name)) continue;
     events.push({ from: env.begin.span.from, to: env.begin.span.to, end: env.end.span.to, text: "\\raggedright" });
   }
+  for (const scope of columnScopes) events.push({ from: scope.from, to: scope.from, end: scope.to, text: "\\raggedright" });
   const lists = environments.filter(env => ["itemize", "enumerate"].includes(env.name));
   for (const env of lists) {
     const depth = lists.filter(parent => parent.begin.span.from < env.begin.span.from && env.end.span.to < parent.end.span.to).length;

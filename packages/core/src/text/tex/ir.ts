@@ -116,6 +116,7 @@ export type SimpleTexVerticalGlueCommandName =
   | "medskip"
   | "bigskip"
   | "vfill"
+  | "vfil"
   | "nointerlineskip";
 export type SimpleTexBoxCommandName = "parbox" | "minipage";
 export type SimpleTexBoxAlignment = "top" | "center" | "bottom";
@@ -2598,20 +2599,21 @@ function scanSimpleTexVerticalGlueCommand(
     };
   }
 
-  const vfillEnd = scanSimpleTexControlWord(text, start, "vfill");
-  if (vfillEnd !== null) {
+  for (const command of ["vfill", "vfil"] as const) {
+    const fillEnd = scanSimpleTexControlWord(text, start, command);
+    if (fillEnd === null) continue;
     return {
       node: {
         kind: "vertical-glue",
-        text: text.slice(start, vfillEnd),
-        command: "vfill",
+        text: text.slice(start, fillEnd),
+        command,
         sourceStart: sourceOffset + start,
-        sourceEnd: sourceOffset + vfillEnd,
+        sourceEnd: sourceOffset + fillEnd,
         size: texLength(0),
         stretch: texLength(1),
-        stretchOrder: "fill",
+        stretchOrder: command === "vfill" ? "fill" : "fil",
       },
-      end: vfillEnd,
+      end: fillEnd,
       unsupportedCommand: false,
     };
   }
@@ -5883,11 +5885,16 @@ function buildSimpleTexParagraphBlocksFromNodes(
 
     if (node.kind === "vertical-glue") {
       if (
-        hasNonSpaceSourceText(
-          text,
-          blockStart,
-          node.sourceStart,
-          sourceOffset
+        (
+          hasNonSpaceSourceText(
+            text,
+            blockStart,
+            node.sourceStart,
+            sourceOffset
+          ) &&
+          // Font and style declarations do not leave vertical mode.
+          !sourceNodes.slice(prefix.start, index).every(candidate =>
+            candidate.kind === "space" || candidate.kind === "style-declaration" || candidate.kind === "font-declaration")
         ) ||
         (
           ["vspace", "smallskip", "medskip", "bigskip"].includes(node.command) &&

@@ -771,7 +771,7 @@ async function renderBeamerFrameStep(params: {
       const font = theme.fonts[role];
       const measured = layoutParagraph({ mapped, sourceSpan: value.contentSpan, paragraphId: `${frame.id}:${role}:measure`, role,
         bounds: { x: 0, y: 0, width, height: 0 }, font, alignment: "left", macroBindings,
-        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt,
+        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt, listProfile: beamerListLayoutProfile(theme, references.crampedLists),
         references: { ...references, renderDiagnostics: [] }, ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width });
       return measured ? { firstHeight: paragraphStartingMaterialHeight(measured), extent: paragraphMaterialExtent(measured),
         endingDepth: paragraphEndingMaterialDepth(measured), baselineSkip: paragraphStartingBaselineSkip(measured, font.lineHeightPt),
@@ -1488,6 +1488,7 @@ function renderChrome(params: {
       colorResolver: beamerAlertColorResolver(theme),
       alignment: primitive.alignment,
       ...(primitive.baselineSkipPt !== undefined ? { initialBaselineSkipPt: primitive.baselineSkipPt } : {}),
+      ...(isFrameHeading ? { listProfile: beamerListLayoutProfile(theme, params.references.crampedLists) } : {}),
       ...(primitive.justify !== undefined ? { justify: primitive.justify } : {}),
       ...(primitive.interwordSpacePt !== undefined ? { interwordSpacePt: primitive.interwordSpacePt } : {}),
       ...(primitive.disableAutomaticHyphenation !== undefined ? { disableAutomaticHyphenation: primitive.disableAutomaticHyphenation } : {}),
