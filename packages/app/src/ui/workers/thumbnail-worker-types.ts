@@ -58,6 +58,8 @@ export type ThumbnailTexFontFilesRead = {
   type: "texFontFilesRead";
   readId: number;
   files: (ArrayBuffer | null)[];
+  /** The read failed (the shell or the network): the worker asks again later. */
+  failed?: true;
 };
 
 export type ThumbnailWorkerRequestMessage =

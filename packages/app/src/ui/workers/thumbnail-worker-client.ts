@@ -147,7 +147,10 @@ function answerTexFontFileRead(worker: Worker, request: ThumbnailReadTexFontFile
     none();
     return;
   }
-  Promise.all(request.names.map(name => source.read(name))).then(reply, none);
+  Promise.all(request.names.map(name => source.read(name))).then(reply, () => {
+    const message: ThumbnailTexFontFilesRead = { type: "texFontFilesRead", readId: request.readId, files: [], failed: true };
+    worker.postMessage(message);
+  });
 }
 
 function isTexFontFileRead(value: unknown): value is ThumbnailReadTexFontFiles {

@@ -70,7 +70,7 @@ describe("the web platform's TeX font files", () => {
     expect((await read).map(text)).toEqual(["b.enc", "c.pfb", "d.tfm"]);
   });
 
-  it("answers null for a failed request and asks again next time, through the renderer's source", async () => {
+  it("fails a read whose request failed and asks again next time, through the renderer's source", async () => {
     let failing = true;
     let manifestRequests = 0;
     const fetch = async (url: string) => {
@@ -85,11 +85,13 @@ describe("the web platform's TeX font files", () => {
     const files = createWebTexFontFiles({ baseUrl: BASE, fetch });
     // The manifest could not be fetched: nothing is found, and it is fetched again.
     const first = createTexFontFileSource(files);
-    expect(await first.read("8r.enc")).toBeNull();
+    await expect(first.read("8r.enc")).rejects.toThrow();
     const source = createTexFontFileSource(files);
     expect(source.label).toBe(WEB_TEX_FONT_FILES_LABEL);
     // One file failing fails its read: both are asked again.
-    expect(await Promise.all([source.read("8r.enc"), source.read("ptmr8r.tfm")])).toEqual([null, null]);
+    const both = [source.read("8r.enc"), source.read("ptmr8r.tfm")];
+    await expect(both[0]).rejects.toThrow("network down");
+    await expect(both[1]).rejects.toThrow("network down");
     failing = false;
     expect(text(await source.read("8r.enc"))).toBe("8r.enc");
     expect(text(await source.read("ptmr8r.tfm"))).toBe("ptmr8r.tfm");

@@ -357,4 +357,22 @@ describe("thumbnail-worker-client", () => {
       setTexFontFileSource(null);
     }
   });
+
+  it("tells the worker when a TeX font file read failed", async () => {
+    const { setTexFontFileSource } = await import("../../packages/core/src/text/tex/fonts/tex-files/source");
+    setTexFontFileSource({ read: () => Promise.reject(new Error("network down")) });
+    try {
+      const client = await import("../../packages/app/src/ui/workers/thumbnail-worker-client");
+      void client.requestThumbnail({
+        type: "render", requestId: "f-1", groupId: "grp-f", source: "", figureId: "beamer-frame:0", figureSignature: "sig-f",
+        parseOptions: { activeRootId: "beamer-frame:0", includeContextDefinitions: true }
+      }).catch(() => undefined);
+      const worker = FakeWorker.instances[0];
+      worker.emitMessage({ type: "readTexFontFiles", readId: 3, names: ["ptmr8t.tfm"] });
+      await vi.waitFor(() => expect(worker.posted).toContainEqual({ type: "texFontFilesRead", readId: 3, files: [], failed: true }));
+      client.cancelGroup("grp-f");
+    } finally {
+      setTexFontFileSource(null);
+    }
+  });
 });

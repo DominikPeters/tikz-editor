@@ -88,4 +88,20 @@ describe("thumbnail render worker lifecycle", () => {
     send({ type: "texFontFiles", available: false });
     expect(texFontFileSource()).toBeNull();
   });
+
+  it("fails a TeX font file read the main thread could not make, so it is asked again later", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { texFontFileSource } = await import("@tikz-editor/core/text/tex/fonts/tex-files/source");
+    send({ type: "texFontFiles", available: true });
+    const tfm = texFontFileSource()!.read("ptmr8t.tfm");
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+    const ask = worker.postMessage.mock.calls[0]?.[0] as { readId: number };
+    send({ type: "texFontFilesRead", readId: ask.readId, files: [], failed: true });
+    await expect(tfm).rejects.toThrow();
+    // Asked again on the next read.
+    void texFontFileSource()!.read("ptmr8t.tfm").catch(() => undefined);
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(2));
+    warn.mockRestore();
+    send({ type: "texFontFiles", available: false });
+  });
 });

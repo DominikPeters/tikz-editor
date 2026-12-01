@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadTexFontFromFiles } from "../packages/core/src/text/tex/fonts/tex-files/resolve.js";
-import { texFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
+import { setTexFontFileSource, texFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
+import { loadTexFileFont, texFileFontFailure, texFileFontId } from "../packages/core/src/text/tex/fonts/tex-file-fonts.js";
 import { getActiveEditorPlatform, setActiveEditorPlatform } from "../packages/app/src/platform/current.js";
 import { createTexFontFileSource } from "../packages/app/src/platform/tex-font-files.js";
 import type { EditorPlatform, PlatformTexFontFiles } from "../packages/app/src/platform/types.js";
@@ -79,7 +80,7 @@ describe("TeX font file source", () => {
         return names.map(() => bytes("ok"));
       }
     });
-    expect(await flaky.read("8r.enc")).toBeNull();
+    await expect(flaky.read("8r.enc")).rejects.toThrow("bridge down");
     fail = false;
     expect(new TextDecoder().decode((await flaky.read("8r.enc"))!)).toBe("ok");
     expect(warn).toHaveBeenCalledOnce();
@@ -150,5 +151,50 @@ describe("reading a TeX font through a batching source", () => {
       ["pdftex.map", "ptmr8t.tfm", "ptmr8t.vf"],
       ["8r.enc", "ptmr8r.tfm", "ptmr8r.vf", "utmr8a.pfb"],
     ]);
+  });
+});
+
+describe("a font whose files could not be fetched", () => {
+  const kpsewhich = (file: string): Uint8Array | null => {
+    try {
+      const path = execFileSync("kpsewhich", [file], { encoding: "utf8" }).trim();
+      return path ? readFileSync(path) : null;
+    } catch {
+      return null;
+    }
+  };
+  afterEach(() => {
+    setTexFontFileSource(null);
+    vi.restoreAllMocks();
+  });
+
+  it.skipIf(kpsewhich("ptmr8t.tfm") === null)("is not reported missing and loads again after a while", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let online = false;
+    setTexFontFileSource(createTexFontFileSource({
+      maxNamesPerRead: 256,
+      read: async (names) => {
+        if (!online) throw new TypeError("network down");
+        return names.map(kpsewhich);
+      },
+    }));
+    const id = texFileFontId("ptmr8t", "T1", "lmroman10-regular");
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    expect(await loadTexFileFont(id)).toBeNull();
+    expect(texFileFontFailure(id)).toBeUndefined();
+    online = true;
+    // Not asked again at once (a render after the failed load would ask again in a loop)…
+    expect(await loadTexFileFont(id)).toBeNull();
+    // …but after the delay.
+    now += 31_000;
+    expect(await loadTexFileFont(id)).not.toBeNull();
+  });
+
+  it.skipIf(kpsewhich("ptmr8t.tfm") === null)("is reported when the source has no such file", async () => {
+    setTexFontFileSource(createTexFontFileSource({ maxNamesPerRead: 256, read: async (names) => names.map(() => null) }));
+    const id = texFileFontId("ptmr8t", "T1", "lmroman10-regular");
+    expect(await loadTexFileFont(id)).toBeNull();
+    expect(texFileFontFailure(id)).toBe("ptmr8t.tfm not found");
   });
 });

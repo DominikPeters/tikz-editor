@@ -203,7 +203,9 @@ const allFiles = [...sorted, "pdftex.map"].sort();
 const size = (name) => statSync(join(OUT, name)).size;
 writeFileSync(join(OUT, "manifest.json"), `${JSON.stringify({ files: Object.fromEntries(allFiles.map(name => [name, size(name)])) }, null, 2)}\n`);
 
-const texts = new Set(Object.values(config.packages).flatMap(entry => entry.texts));
+// Only the licences of the TeX Live packages whose files are served.
+const servedPackages = new Set([...owner.values()].filter(name => name !== null));
+const texts = new Set(Object.entries(config.packages).filter(([name]) => servedPackages.has(name)).flatMap(([, entry]) => entry.texts));
 for (const text of [...texts].sort()) {
   const source = config.licenseTexts[text];
   if (!source) throw new Error(`No source for the licence text ${text}`);

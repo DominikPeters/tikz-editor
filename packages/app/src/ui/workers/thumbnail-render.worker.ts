@@ -19,13 +19,13 @@ import { createTexFontFileSource } from "../../platform/tex-font-files";
 // Fonts read from a TeX installation (times, helvet, …): the desktop shell
 // reads them, which only the main thread can reach, so the worker asks it
 // by message, batched as the main thread's own source batches.
-const pendingTexFontFileReads = new Map<number, (files: (Uint8Array | null)[]) => void>();
+const pendingTexFontFileReads = new Map<number, { resolve: (files: (Uint8Array | null)[]) => void; reject: (error: Error) => void }>();
 let nextTexFontFileRead = 0;
 const workerTexFontFileSource = createTexFontFileSource({
   maxNamesPerRead: 256,
-  read: (names) => new Promise((resolve) => {
+  read: (names) => new Promise((resolve, reject) => {
     const readId = nextTexFontFileRead++;
-    pendingTexFontFileReads.set(readId, resolve);
+    pendingTexFontFileReads.set(readId, { resolve, reject });
     const request: ThumbnailReadTexFontFiles = { type: "readTexFontFiles", readId, names: [...names] };
     self.postMessage(request);
   }),
@@ -67,7 +67,8 @@ self.onmessage = (event: MessageEvent<ThumbnailWorkerRequestMessage | null>) => 
   if (message.type === "texFontFilesRead") {
     const pending = pendingTexFontFileReads.get(message.readId);
     pendingTexFontFileReads.delete(message.readId);
-    pending?.(message.files.map(buffer => buffer ? new Uint8Array(buffer) : null));
+    if (message.failed) pending?.reject(new Error("Reading TeX font files failed on the main thread"));
+    else pending?.resolve(message.files.map(buffer => buffer ? new Uint8Array(buffer) : null));
     return;
   }
 

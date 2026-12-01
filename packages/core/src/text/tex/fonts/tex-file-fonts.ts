@@ -2,6 +2,7 @@ import { registerTexFontDataProvider, trackTexFontDataLoad, invalidateTexFontDat
 import { texEncodingSlotCodes, type TexTextEncoding } from "./tex-files/encodings.js";
 import { withOt1Accents } from "./tex-files/accents.js";
 import { loadTexFontFromFiles, type TexFileFont, type TexFontFileSource } from "./tex-files/resolve.js";
+import { TexFontFileError } from "./tex-files/tfm.js";
 import { onTexFontFileSourceChange, texFontFileSource } from "./tex-files/source.js";
 import type { GeneratedTexFont } from "./types.js";
 
@@ -35,6 +36,14 @@ const fonts = new Map<string, TexFileFont>();
 const loads = new Map<string, Promise<TexFileFont | null>>();
 /** Fonts that could not be read from this source, and why (a missing file). */
 const failed = new Map<string, string>();
+/**
+ * Fonts whose files could not be fetched (the network or the shell failed,
+ * not a missing file): not reported, and loaded again by a render after
+ * this time (ms).
+ */
+const retryAfter = new Map<string, number>();
+const RETRY_DELAY_MS = 30_000;
+const waitingToRetry = (id: string) => (retryAfter.get(id) ?? 0) > Date.now();
 /** Fonts a render asked for before they had loaded: it used the stand-in. */
 const missed = new Set<string>();
 /** Each source's files, read once (tex-files/resolve.ts parses each once). */
@@ -126,7 +135,7 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
   if (known) return Promise.resolve(known);
   const font = declared.get(id);
   const files = sourceFiles();
-  if (!font || !files || failed.has(id)) return Promise.resolve(null);
+  if (!font || !files || failed.has(id) || waitingToRetry(id)) return Promise.resolve(null);
   let load = loads.get(id);
   if (!load) {
     const loadEpoch = epoch;
@@ -143,7 +152,10 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
         return loaded;
       },
       (error: unknown) => {
-        if (loadEpoch === epoch) failed.set(id, error instanceof Error ? error.message : String(error));
+        if (loadEpoch !== epoch) return null;
+        // A file the source does not have, or cannot be parsed: final.
+        if (error instanceof TexFontFileError) failed.set(id, error.message);
+        else retryAfter.set(id, Date.now() + RETRY_DELAY_MS);
         return null;
       }
     ).finally(() => { if (loadEpoch === epoch) loads.delete(id); });
@@ -164,7 +176,7 @@ export function loadTexFileFonts(ids: Iterable<string>): Promise<void> {
  * again.
  */
 export function requestTexFileFont(id: string): void {
-  if (fonts.has(id) || failed.has(id) || !declared.has(id) || !texFontFileSource()) return;
+  if (fonts.has(id) || failed.has(id) || waitingToRetry(id) || !declared.has(id) || !texFontFileSource()) return;
   missed.add(id);
   void loadTexFileFont(id);
 }
@@ -186,6 +198,7 @@ onTexFontFileSourceChange(() => {
   fonts.clear();
   loads.clear();
   failed.clear();
+  retryAfter.clear();
   missed.clear();
   // Decks chose their faces knowing whether there was a source; with a new
   // one every render is stale, and outlines are read from the new fonts.
