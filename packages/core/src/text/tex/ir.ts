@@ -5037,7 +5037,9 @@ function simpleTexInlineNodesForRange(
   return nodes.filter((node): node is SimpleTexInlineNode =>
     isSimpleTexInlineNode(node) &&
     node.sourceStart >= sourceStart &&
-    node.sourceEnd <= sourceEnd
+    // A control word's node also covers the spaces it takes (`\ldots` and
+    // a line end), which a range trimmed of trailing spaces leaves out.
+    (node.sourceEnd <= sourceEnd || node.kind !== "space" && node.sourceStart < sourceEnd)
   );
 }
 
@@ -6376,9 +6378,11 @@ export function splitSimpleTexParagraphSegments(
         text: block.text.slice(start - block.sourceSpan.start, end - block.sourceSpan.start),
         sourceStart: start,
         sourceEnd: end,
+        // As in simpleTexInlineNodesForRange: a control word's node runs
+        // into the trailing spaces trimmed here.
         nodes: rawNodes.filter((node) =>
           node.sourceStart >= start &&
-          node.sourceEnd <= end
+          (node.sourceEnd <= end || node.kind !== "space" && node.sourceStart < end)
         ),
         noIndent: segmentNoIndent,
         ...(firstLineIndentEm !== undefined ? { firstLineIndentEm: firstLineIndentEm } : {}),

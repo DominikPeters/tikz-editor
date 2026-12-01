@@ -227,9 +227,8 @@ describe("list material before the first \\item", () => {
       expect(preItemBlock, `body: ${midEdit}`).toBeDefined();
       const literals = literalNodes(preItemBlock!.nodes);
       expect(literals.length, `body: ${midEdit}`).toBeGreaterThan(0);
-      // Nodes that were already literal (e.g. the unknown command `\i`)
-      // keep their own reason; everything else is wrapped as missing-item
-      // malformed input.
+      // Nodes that were already literal keep their own reason; everything
+      // else (`\i` sets a dotless i) is wrapped as missing-item malformed input.
       expect(
         literals.every(
           (node) =>
@@ -398,5 +397,18 @@ describe("malformed TeX environments", () => {
       }),
     ]);
     expect(parsed.unsupportedCommand).toBe(false);
+  });
+});
+
+describe("control words at the end of a paragraph", () => {
+  it("keeps a symbol or letter command whose trailing spaces end the paragraph", () => {
+    // TeX sets `a \ldots` + line end as "a …": the control word takes the
+    // spaces after it, and the paragraph end removes no further material.
+    for (const [source, text] of [["a \\ldots\n", "\u2026"], ["a \\i\n", "\u0131"], ["a \\ss \n", "\u00df"]] as const) {
+      const nodes = analyzeSimpleTexParagraph(source, 100).ir?.blocks.flatMap((block) => block.nodes) ?? [];
+      expect(nodes.some((node) => node.kind === "text" && node.text === text), JSON.stringify(source)).toBe(true);
+    }
+    const listNodes = analyzeSimpleTexParagraph("\\begin{itemize}\\item a \\ss\n\\end{itemize}", 100).ir?.blocks.flatMap((block) => block.nodes) ?? [];
+    expect(listNodes.some((node) => node.kind === "text" && node.text === "\u00df")).toBe(true);
   });
 });
