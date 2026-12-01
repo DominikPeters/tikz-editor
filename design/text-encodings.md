@@ -78,12 +78,13 @@ T1/T2A included. A deck downloads only what it uses: a T2A sans deck about 46 KB
 TS1 symbols (`\texteuro` and the like keep the Latin Modern faces), other
 encodings (T2B/T2C, LGR, T5, …), patterns for Cyrillic languages other than
 Russian, `\accent` composites (é under T2A), ruhyphen's compound-word hyphen
-patterns, display-size outline designs, and encodings in TikZ documents
-(which have no preamble-driven text fonts yet).
+patterns and display-size outline designs. TikZ documents' encodings: see
+"TikZ text" below.
 
-# Font packages: times, helvet, newtxtext
+# Font packages: times, helvet, newtxtext, courier, mathptmx, txfonts, inconsolata
 
-Status: implemented 2026-12-01 for pdfLaTeX Beamer decks in OT1 or T1. The
+Status: implemented 2026-12-01 for pdfLaTeX Beamer decks in OT1 or T1, and
+for TikZ pictures in frames and TikZ documents (below). The
 faces are not vendored: they are read from the TeX installation the platform
 offers (`tex-files/source.ts`; the desktop app's).
 
@@ -124,7 +125,7 @@ Probed with pdfLaTeX (`scripts/generate-tex-file-font-data.mjs`, TeX Live 2023):
 
 ## Implementation
 
-- `data/tex-file-faces.generated.ts` (1.3 KB gzipped, eager): per package its
+- `data/tex-file-faces.generated.ts` (2.1 KB gzipped, eager; 1.3 KB with the first three packages): per package its
   families, familyDefault, typewriter families; scales; the face of every
   encoding/family/series/shape. `fonts/tex-file-faces.ts` composes the
   packages a preamble loads and picks faces, scaling with TeX's arithmetic.
@@ -151,10 +152,77 @@ Checked with latex + dvitype on whole frames (title pages, lists, blocks,
 math, sizes): every glyph's font matches and positions agree within 0.001pt,
 OT1 accent and letter counting as one composite glyph.
 
-Not implemented: package options other than helvet's `scaled` (newtxtext's
-osf, scaled, helvratio, …), other font packages, the space factor 1000 after
-an `\accent` (999 for an uppercase letter here), `\b`, `\d`, `\L`/`\l` and
-`\k` in OT1, and TikZ pictures' text.
+## More packages (courier, mathptmx, txfonts, inconsolata)
+
+Probed the same way: courier sets `\ttdefault` pcr; mathptmx only
+`\rmdefault` ptm (its math fonts are not implemented); txfonts txr, txss
+(loaded at 0.95, `t1xss at 9.49997pt`) and txtt (\hyphenchar -1);
+inconsolata (and zi4) `\ttdefault` zi4, every shape substituted by n, b and
+bx one face. inconsolata's faces end in a number its options add up:
+`varl` 1, `varqu` 4 (`t1-zi4r-5` with both); `scaled=f` scales as helvet's,
+`scaled` alone is 1. Its .fd sets `\fontdimen` 2, 3, 4 and 7 on loading a
+face (`.5em`, `.25em`, `.167em`, `0em` of the face's quad): the generator
+records the values that differ from the TFM (`TEX_FILE_FONT_DIMENS`:
+stretch .25, shrink .167007, extra space 0) and the font is loaded with
+them, so `x. y` in typewriter has no extra space after the period. The
+`mono` and `narrow` options are not read. In Beamer decks these packages
+work as the first three (txfonts makes Beamer's sans text txss).
+
+## TikZ text
+
+- In TeX a picture's node text is in the font around it. A picture in a
+  frame now sets its node text in the frame's text font profile
+  (`beamerTikzTextFonts`: font packages, T1/T2A, fontspec, Fira), passed
+  to the node text engine as `textFontProfile`; the picture's initial font
+  (`beamerTikzFontCommand`) always names a family, so TikZ's serif is
+  \rmfamily there.
+- A TikZ document (any class but beamer) is set as pdfLaTeX sets it from
+  its preamble: one lexical scan (`scanTexPreamble`, preamble-fonts.ts,
+  up to `\begin{document}`, or the text before the picture without one)
+  gives the package loads that both decks and documents interpret
+  (`texPreambleFontPackages`, `texPreambleLanguageSetup`, the engine, and
+  the symbol-font packages). tikz-document-fonts.ts makes them one
+  document-fonts object: a text font profile (package faces, else T1's EC
+  or T2A's LH faces, else Latin Modern; `\renewcommand{\familydefault}{\sfdefault}`
+  makes text in no family sans; babel's Russian spacing and patterns) and
+  what bbold and dsfont change in math. The evaluator puts it on the
+  semantic context and every node text request (`documentFonts`); the
+  engine keys layouts on its `key` and sets text in its profile, math with
+  its packages; the incremental session keys on it too. Article's
+  \bfdefault is b as Beamer's, and \familydefault is \rmdefault, so TikZ's
+  serif (no family or \rmfamily, which TikZ does not tell apart) is
+  \familydefault's family. Only pdfLaTeX uses the package faces (magic
+  comment, fontspec, Lua packages as for decks). `renderTikzToSvgAsync`
+  loads the main faces first; others load on first use.
+- Diagnostics: `tex-font-unavailable` at each \usepackage without a TeX
+  installation, `tex-font-files-missing` at the package that set a family
+  whose face failed to load (the symbol-font packages use the same codes).
+
+Checked against pdfLaTeX (test/tikz-font-packages.spec.ts): fonts of every
+glyph and x within each line with latex + dvitype (PGF places node boxes
+with PostScript specials in DVI, so lines are compared from their start),
+each line's origin from the picture's first glyph in the PDF (mutool,
+1e-3bp). mathptmx + helvet[scaled=.90] + courier, T1 txfonts +
+inconsolata[varqu], T1 helvet[scaled=0.92] with \familydefault sans, and a
+T1 Beamer frame with times and inconsolata: all fonts match, x within lines
+within 0.0003pt, line origins within 0.0013pt. Also matched (not in the
+spec): times, txfonts, newtxtext, T1 alone and T1 + inconsolata documents
+(115 glyphs each). Seen while comparing, not caused by fonts: a ragged
+`text width` node in EC faces spaces words up to 0.0034pt differently;
+multi-line `text width` nodes in a frame use 1.2 × size as baseline skip
+(13.14pt at 10.95pt) where TeX uses the frame's \baselineskip (13.6pt).
+
+Not implemented: package options other than helvet's and inconsolata's
+`scaled` and inconsolata's `varl`/`varqu` (newtxtext's osf, scaled,
+helvratio, …; inconsolata's `mono`, `narrow`), math fonts of mathptmx,
+txfonts and newtxmath (they need their math font tables: ztmcm*/txmi/txsy/
+txex and newtxmath's, and a math font profile choosing them), `\text` in
+node math (still the default math profile's Latin Modern), inconsolata's
+upquote (straight quotes in typewriter text), `\rmdefault` set by hand,
+TikZ `font=\rmfamily` in a document whose \familydefault is sans, the space
+factor 1000 after an `\accent` (999 for an uppercase letter here), `\b`,
+`\d`, `\L`/`\l` and `\k` in OT1. Canvas edit geometry for a nested Beamer
+picture still measures with the default engine (Latin Modern).
 
 # Math symbol fonts: bbm, dsfont, bbold, pifont
 

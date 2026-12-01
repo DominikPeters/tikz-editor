@@ -31,7 +31,7 @@ import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, type TexFi
 import { luaLatexDefaultTextFontProfile, type TexTextFontProfile } from "./tex/fonts/text-profile.js";
 import type { ResolvedTexFont } from "./tex/fonts/types.js";
 import type { SimpleTexFontState } from "./tex/ir.js";
-import { texMathFontPackagesFromUses, texMathFontPackageWarnings, type TexMathFontPackages, type TexMathFontPackageUse } from "./tex/math/package-fonts.js";
+import { texMathFontPackagesFromUses, texMathFontPackageWarnings, type TexMathFontPackageUse } from "./tex/math/package-fonts.js";
 import type { NodeTextDocumentFonts } from "./types.js";
 
 /**
