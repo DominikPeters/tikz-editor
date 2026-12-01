@@ -19,7 +19,8 @@ describe("Beamer frame geometry contract", () => {
     expect(geometry.themeId).toBe("Madrid");
     expect(geometry.page.width).toBeCloseTo(455.24408, 4);
     expect(geometry.page.height).toBeCloseTo(256.0748, 4);
-    expect(geometry.textArea.x).toBe(10.95);
+    // 1em: the quad of lmsans10 at 10.95pt in scaled points (717619sp).
+    expect(geometry.textArea.x).toBeCloseTo(10.95, 4);
     expect(geometry.textArea.width).toBeCloseTo(433.34408, 4);
   });
 
@@ -57,7 +58,8 @@ describe("Beamer frame geometry contract", () => {
 
     expect(geometry.frameArea.x).toBeCloseTo(113.811024, 5);
     expect(geometry.frameArea.width).toBeCloseTo(341.433071, 5);
-    expect(geometry.textArea.x).toBeCloseTo(121.103724, 5);
-    expect(geometry.textArea.width).toBeCloseTo(326.847671, 5);
+    // 1.5ex in scaled points: 477934sp (7.29269pt), which TeX shows as 7.2927pt.
+    expect(geometry.textArea.x).toBeCloseTo(121.10372, 4);
+    expect(geometry.textArea.width).toBeCloseTo(326.84768, 4);
   });
 });

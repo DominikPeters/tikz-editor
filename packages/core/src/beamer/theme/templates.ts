@@ -469,6 +469,8 @@ function planInfolinesFootline(
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
   const ex = Math.round(resolved.data.fontdimen.xheight * Number(resolved.atPt) * 65536) / 65536;
+  // \, is .16667em: the footline font's quad (7.04pt in ecss0600, not 6pt).
+  const thinSpace = Math.round(resolved.data.fontdimen.quad * Number(resolved.atPt) / 6 * 65536) / 65536;
   const paintHeight = Math.round(2.25 * ex * 65536) / 65536 + ex;
   const inset = paintHeight + BEAMER_FOOTLINE_RESERVE_PT;
   const y = context.page.page.height - paintHeight;
@@ -535,7 +537,7 @@ function planInfolinesFootline(
     alignment: "right",
     verticalAlignment: "center",
     baselineY,
-    interwordSpacePt: context.theme.fonts.footline.sizePt / 6,
+    interwordSpacePt: thinSpace,
   });
   const date = metadata.date?.shortValue ?? metadata.date?.value;
   if (date?.value.trim()) {
@@ -547,7 +549,7 @@ function planInfolinesFootline(
     const left = 2 * third + 2 * ex;
     const available = third - 4 * ex;
     const dateWidth = measure(date.value);
-    const free = Math.max(0, available - dateWidth - measure(numberText) - font.sizePt / 3);
+    const free = Math.max(0, available - dateWidth - measure(numberText) - 2 * thinSpace);
     primitives.push({
       kind: "text", id: `${context.frame.id}:footline:date`, sourceSpan: date.contentSpan,
       bounds: { x: left + free / 2, y, width: Math.max(dateWidth, .01), height: paintHeight },

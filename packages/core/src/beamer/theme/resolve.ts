@@ -16,6 +16,7 @@ import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./te
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
 import { scanBeamerFontPackages, scanBeamerLanguageSetup } from "./fontenc.js";
 import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
+import { isEncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { texPreambleFontWarnings } from "../../text/tex/fonts/preamble-fonts.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
@@ -131,9 +132,13 @@ export function resolveBeamerTheme(
     if (hyphenation) font.hyphenation = hyphenation;
   }
   applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
-  if (emTextMargins.has(state)) {
-    state.dimensions.textMarginLeftPt = themeFontEmPt(preambleFont(state));
-    state.dimensions.textMarginRightPt = themeFontEmPt(preambleFont(state));
+  for (const { offset, apply } of deferredFontLengths.get(state) ?? []) {
+    // A font where the theme loaded: fontenc counts only if it came before.
+    const encoding = scanBeamerLanguageSetup(preamble, offset).textEncoding;
+    apply(role => {
+      const { textEncoding: _textEncoding, ...font } = role;
+      return encoding ? { ...font, textEncoding: { encoding: encoding.encoding, romanOnly: encoding.romanOnly } } : font;
+    });
   }
   const mathFontPackages = scanBeamerMathFontPackages(preamble).packages;
   if (mathFontPackages) for (const font of Object.values(state.fonts)) font.mathFontPackages = mathFontPackages;
@@ -1663,26 +1668,33 @@ const innerThemeAppliers = new Map<string, ComponentApplier>([
   }],
   ["inmargin", (state, use) => {
     markApplied(state, "inner-theme", "inmargin", use);
-    const normalFont = preambleFont(state);
-    const xHeightEm = themeFontXHeightPt(normalFont) / normalFont.sizePt;
     state.colors.sidebar = { parent: "block title" };
     state.colors["sidebar left"] = { parent: "sidebar" };
     state.colors["local structure"] = { parent: "sidebar" };
     state.colors["section in toc"] = { parent: "sidebar" };
     state.colors.title = { parent: "structure" };
-    state.dimensions.textMarginLeftPt =
-      1.5 * themeFontXHeightPt(normalFont);
-    state.dimensions.textMarginRightPt =
-      1.5 * themeFontXHeightPt(normalFont);
     state.dimensions.sidebarWidthLeft = {
       kind: "page-width",
       ratio: 0.25,
     };
-    state.dimensions.listLeftMarginEmByDepth = [
-      0,
-      1.5 * xHeightEm,
-      1.5 * xHeightEm,
-    ];
+    // Text margins and \leftmarginii/iii are 1.5ex of the normal font where
+    // the theme loads: set again for fontenc (EC's x-height) once it is known.
+    const exMargin = (font: BeamerThemeFont) => beamerExMultiple(1.5, themeFontXHeightPt(font));
+    const marginPt = exMargin(preambleFont(state));
+    const listMargins = [0, marginPt / preambleFont(state).sizePt, marginPt / preambleFont(state).sizePt] as const;
+    state.dimensions.textMarginLeftPt = marginPt;
+    state.dimensions.textMarginRightPt = marginPt;
+    state.dimensions.listLeftMarginEmByDepth = listMargins;
+    deferFontLengths(state, use, encode => {
+      const font = encode(preambleFont(state));
+      const encodedPt = exMargin(font);
+      // Each unless a later theme or \setbeamersize set it again.
+      if (state.dimensions.textMarginLeftPt === marginPt && state.dimensions.textMarginRightPt === marginPt) {
+        state.dimensions.textMarginLeftPt = encodedPt;
+        state.dimensions.textMarginRightPt = encodedPt;
+      }
+      if (state.dimensions.listLeftMarginEmByDepth === listMargins) state.dimensions.listLeftMarginEmByDepth = [0, encodedPt / font.sizePt, encodedPt / font.sizePt];
+    });
     state.templates.sidebar = templateRef("beamer/sidebar/canvas", {
       side: "left",
     });
@@ -1925,15 +1937,35 @@ function applySidebarOuterTheme(
   // beamerouterthemesidebar.sty: `\usebeamerfont{frametitle}` then both
   // \beamer@sidebarwidth and \beamer@headheight default to 2.5\baselineskip.
   const defaultExtentPt = beamerExMultiple(2.5, state.fonts["frame-title"].lineHeightPt);
+  // em and ex of \usebeamerfont{frametitle}: its quad and x-height, in the
+  // font where the theme loads (set again once fontenc is known).
+  setSidebarGeometry(state, use, side, defaultExtentPt, state.fonts["frame-title"]);
+  if (![use.options.width, use.options.height].some(value => typeof value === "string" && /e[mx]\s*$/iu.test(value))) return;
+  const set = { ...state.templates, left: state.dimensions.sidebarWidthLeft, right: state.dimensions.sidebarWidthRight };
+  deferFontLengths(state, use, encode => {
+    // Unless a later theme replaced the sidebar.
+    if (state.templates.sidebar !== set.sidebar || state.dimensions.sidebarWidthLeft !== set.left || state.dimensions.sidebarWidthRight !== set.right) return;
+    const { headline, frameTitle } = state.templates;
+    const frameTitleColor = state.colors.frametitle;
+    setSidebarGeometry(state, use, side, defaultExtentPt, encode(state.fonts["frame-title"]));
+    if (headline !== set.headline) state.templates.headline = headline;
+    if (frameTitle !== set.frameTitle) state.templates.frameTitle = frameTitle;
+    if (frameTitleColor) state.colors.frametitle = frameTitleColor;
+  });
+}
+
+function setSidebarGeometry(state: MutableTheme, use: BeamerThemeUse, side: "left" | "right", defaultExtentPt: number, titleFont: BeamerThemeFont): void {
   const widthPt = optionLengthPt(
     use.options.width,
     defaultExtentPt,
-    state.fonts["frame-title"].sizePt
+    themeFontEmPt(titleFont),
+    themeFontXHeightPt(titleFont)
   );
   const headHeightPt = optionLengthPt(
     use.options.height,
     defaultExtentPt,
-    state.fonts["frame-title"].sizePt
+    themeFontEmPt(titleFont),
+    themeFontXHeightPt(titleFont)
   );
   state.dimensions.sidebarWidthLeft = {
     kind: "absolute",
@@ -2056,10 +2088,15 @@ const outerThemeAppliers = new Map<string, ComponentApplier>([
     state.colors["section in head/foot"] = { parent: "palette tertiary" };
     state.colors["subsection in head/foot"] = { parent: "palette primary" };
     // beamerouterthemeinfolines.sty: text margin left/right=1em, the quad of
-    // the normal font, which fontenc and font packages, read later, can change.
-    state.dimensions.textMarginLeftPt = preambleFont(state).sizePt;
-    state.dimensions.textMarginRightPt = preambleFont(state).sizePt;
-    emTextMargins.add(state);
+    // the normal font where the theme loads (after fontenc, an EC font's).
+    const margin = preambleFont(state).sizePt;
+    state.dimensions.textMarginLeftPt = margin;
+    state.dimensions.textMarginRightPt = margin;
+    deferFontLengths(state, use, encode => {
+      if (state.dimensions.textMarginLeftPt !== margin || state.dimensions.textMarginRightPt !== margin) return;
+      state.dimensions.textMarginLeftPt = themeFontEmPt(encode(preambleFont(state)));
+      state.dimensions.textMarginRightPt = themeFontEmPt(encode(preambleFont(state)));
+    });
   }],
   ["metropolis", applyModernOuter("metropolis")],
   ["moloch", applyModernOuter("moloch")],
@@ -2376,7 +2413,8 @@ function optionBoolean(
 function optionLengthPt(
   value: string | boolean | number | undefined,
   fallbackPt: number,
-  emPt: number
+  emPt: number,
+  exPt: number
 ): number {
   if (typeof value === "number") {
     return value;
@@ -2397,9 +2435,9 @@ function optionLengthPt(
     case "mm":
       return cmToTexPt(amount / 10);
     case "em":
-      return amount * emPt;
+      return beamerExMultiple(amount, emPt);
     case "ex":
-      return amount * emPt * 0.444;
+      return beamerExMultiple(amount, exPt);
     default:
       return amount;
   }
@@ -2414,24 +2452,41 @@ function preambleFont(state: MutableTheme): BeamerThemeFont {
   return { ...state.fonts["normal-text"], ...beamerNamedFontSize(String(state.options["class-font-size"] ?? "11"), "normalsize") };
 }
 
-/** Themes whose text margins are 1em of the normal font (infolines). */
-const emTextMargins = new WeakSet<MutableTheme>();
+/**
+ * Theme lengths in em and ex, evaluated where the theme loads, in the normal
+ * font then: they are set again once the preamble's fontenc is known.
+ */
+type FontAtThemeUse = (font: BeamerThemeFont) => BeamerThemeFont;
+const deferredFontLengths = new WeakMap<MutableTheme, { readonly offset: number; readonly apply: (encode: FontAtThemeUse) => void }[]>();
+
+function deferFontLengths(state: MutableTheme, use: BeamerThemeUse, apply: (encode: FontAtThemeUse) => void): void {
+  const list = deferredFontLengths.get(state) ?? [];
+  list.push({ offset: use.source.span.from, apply });
+  deferredFontLengths.set(state, list);
+}
 
 /** An em: the quad of the font (0.99361 of the size in ecss1095). */
 function themeFontEmPt(font: BeamerThemeFont): number {
-  const profile = createBeamerTexTextFontProfile(font);
-  const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  return Math.round(Number(resolved.atPt) * resolved.data.fontdimen.quad * 65_536) / 65_536;
+  return themeFontDimenPt(font, "quad");
 }
 
+/** An ex: the x-height of the font. */
 function themeFontXHeightPt(font: BeamerThemeFont): number {
+  return themeFontDimenPt(font, "xheight");
+}
+
+/**
+ * A fontdimen at the font's size, in scaled points. A TFM face's (EC, LH)
+ * truncates, as TeX scales its fix_words by the size in scaled points
+ * (ecss1095: quad 10.88002pt, x-height 4.86668pt); Lua font parameters
+ * (Latin Modern) round.
+ */
+function themeFontDimenPt(font: BeamerThemeFont, dimen: "quad" | "xheight"): number {
   const profile = createBeamerTexTextFontProfile(font);
-  const resolved = profile.resolveTextFont(
-    profile.defaultFontState,
-    texLength(font.sizePt),
-    profile.metricProvider
-  );
-  return resolved.data.fontdimen.xheight * Number(resolved.atPt);
+  const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
+  const value = resolved.data.fontdimen[dimen];
+  if (!isEncodedTexFontId(resolved.id)) return Math.round(Number(resolved.atPt) * value * 65_536) / 65_536;
+  return Math.floor(Math.round(value * 2 ** 20) * Math.round(Number(resolved.atPt) * 65_536) / 2 ** 20) / 65_536;
 }
 
 function normalizeName(name: string): string {
