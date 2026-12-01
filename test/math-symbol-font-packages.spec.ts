@@ -50,8 +50,8 @@ function placedGlyphs(items: readonly TexMathHListItem[], dx = 0): PlacedGlyph[]
   });
 }
 
-function layout(source: string, sizePt = 10, fontProfile: TexMathFontProfile = luaLatexAmsMathFontProfile) {
-  const parsed = parseTexMath(source);
+function layout(source: string, sizePt = 10, fontProfile: TexMathFontProfile = luaLatexAmsMathFontProfile, piSymbolsAsText = false) {
+  const parsed = parseTexMath(source, { piSymbolsAsText });
   expect(parsed.diagnostics).toEqual([]);
   const result = layoutTexMathList(parsed.list, { fontProfile, baseAtPt: sizePt });
   expect(result.supported).toBe(true);
@@ -154,28 +154,46 @@ describe("LaTeX's math alphabets", () => {
 describe("\\ding and \\Pisymbol", () => {
   it("parse the character number as \\char reads it", () => {
     for (const source of [String.raw`\ding{51}`, String.raw`\ding{'63}`, String.raw`\ding{"33}`, String.raw`\Pisymbol{pzd}{51}`]) {
-      const parsed = parseTexMath(source);
+      const parsed = parseTexMath(source, { piSymbolsAsText: true });
       expect(parsed.diagnostics).toEqual([]);
       expect(parsed.list.items[0]).toMatchObject({ kind: "atom", atomClass: "ord", nucleus: { kind: "alphabet", alphabet: "pzd",
         list: { items: [{ nucleus: { kind: "glyph", text: "3" } }] } } });
     }
-    expect(parseTexMath(String.raw`\Pisymbol{psy}{97}`).list.items[0]).toMatchObject({ nucleus: { alphabet: "psy" } });
+    expect(parseTexMath(String.raw`\Pisymbol{psy}{97}`, { piSymbolsAsText: true }).list.items[0]).toMatchObject({ nucleus: { alphabet: "psy" } });
     expect(parseTexMath(String.raw`\ding{x}`).diagnostics).toHaveLength(1);
     expect(parseTexMath(String.raw`\Pisymbol{pzz}{1}`).diagnostics).toHaveLength(1);
   });
 
-  it("without a TeX installation, draws a check mark, a cross or a bullet in their place", () => {
-    expect(layout(String.raw`\ding{51}`).glyphs).toEqual([{ font: "msam10", code: 0x58, x: 0 }]);
-    expect(layout(String.raw`\ding{55}`).glyphs).toEqual([{ font: "cmsy10", code: 2, x: 0 }]);
-    expect(layout(String.raw`\ding{110}`).glyphs).toEqual([{ font: "cmsy10", code: 15, x: 0 }]);
+  it("set the character through its math code in math mode", () => {
+    // {\Pifont{pzd}\char n}: the font switch leaves \fam alone, and the
+    // braces make a subformula, which an ordinary character replaces.
+    // pdfLaTeX: \wd 32.92947pt; \showbox has cmr 3, cmmi x, + boxed in an
+    // ordinary atom (no binary spaces), cmmi y and a, ( boxed, and
+    // "Missing character" for slot 200. The preview drew the dingbats.
+    expect(parseTexMath(String.raw`\ding{51}`).list.items[0]).toMatchObject({ atomClass: "ord", nucleus: { kind: "glyph", text: "3" } });
+    expect(parseTexMath(String.raw`\ding{43}`).list.items[0]).toMatchObject({ atomClass: "ord", nucleus: { kind: "list", list: { items: [{ atomClass: "bin", nucleus: { text: "+" } }] } } });
+    const result = layout(String.raw`\ding{51}x\ding{43}y\Pisymbol{psy}{97}\ding{40}\ding{200}`);
+    expect(result.width).toBeCloseTo(32.92947, 4);
+    expect(result.glyphs.map(glyph => [glyph.font, glyph.code])).toEqual([["cmr10", 51], ["cmmi10", 120], ["cmr10", 43], ["cmmi10", 121], ["cmmi10", 97], ["cmr10", 40]]);
+    // $a^{\ding{51}}$: \wd 9.77202pt, the 3 in cmr7.
+    expect(layout(String.raw`a^{\ding{51}}`)).toMatchObject({ width: expect.closeTo(9.77202, 4), glyphs: [{ font: "cmmi10" }, { font: "cmr7", code: 51 }] });
+    expect(parseTexMath(String.raw`\ding{39}`).diagnostics).toHaveLength(1);
+    // \text's content is text: the dingbat (its stand-in without a TeX installation).
+    expect(layout(String.raw`x\text{\ding{51}}`).glyphs.map(glyph => [glyph.font, glyph.code])).toEqual([["cmmi10", 120], ["msam10", 0x58]]);
   });
 
-  it.skipIf(!haveFonts)("sets Zapf Dingbats and Symbol as pdfLaTeX, in math and in text", async () => {
+  it("without a TeX installation, draws a check mark, a cross or a bullet in their place", () => {
+    expect(layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "msam10", code: 0x58, x: 0 }]);
+    expect(layout(String.raw`\ding{55}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "cmsy10", code: 2, x: 0 }]);
+    expect(layout(String.raw`\ding{110}`, 10, luaLatexAmsMathFontProfile, true).glyphs).toEqual([{ font: "cmsy10", code: 15, x: 0 }]);
+  });
+
+  it.skipIf(!haveFonts)("sets Zapf Dingbats and Symbol as pdfLaTeX in text", async () => {
     setTexFontFileSource(files);
     await Promise.all(["pzdr", "psyr"].map(name => loadTexFileFont(texFileFontId(name, "U", "cmsy10", false))));
-    expect(layout(String.raw`\ding{51}`)).toMatchObject({ width: expect.closeTo(7.54999, 4), glyphs: [{ font: "tex:pzdr", code: 51 }] });
-    expect(layout(String.raw`\ding{51}`, 12).width).toBeCloseTo(9.06, 4);
-    expect(layout(String.raw`\Pisymbol{psy}{97}`)).toMatchObject({ width: expect.closeTo(6.30998, 4), glyphs: [{ font: "tex:psyr", code: 97 }] });
+    expect(layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true)).toMatchObject({ width: expect.closeTo(7.54999, 4), glyphs: [{ font: "tex:pzdr", code: 51 }] });
+    expect(layout(String.raw`\ding{51}`, 12, luaLatexAmsMathFontProfile, true).width).toBeCloseTo(9.06, 4);
+    expect(layout(String.raw`\Pisymbol{psy}{97}`, 10, luaLatexAmsMathFontProfile, true)).toMatchObject({ width: expect.closeTo(6.30998, 4), glyphs: [{ font: "tex:psyr", code: 97 }] });
     // a\ding{55}b: dvitype puts the cross at 5.00002pt and b at 10.71002pt.
     const paragraph = layoutSimpleTexParagraph(String.raw`a\ding{55}b`, { width: texLength(300), mathBoxProvider: createTexDerivedInlineMathBoxProvider() });
     const segments = paragraph.report?.lines[0]?.segments ?? [];
@@ -312,7 +330,7 @@ ${body}
   it.skipIf(!haveFonts)("reports a font file the TeX installation lacks", async () => {
     setTexFontFileSource({ read: (file: string) => Promise.resolve(file === "pzdr.tfm" ? null : texFile(file)) });
     const document = scanBeamerDocument(deck(String.raw`\usepackage{pifont}`, String.raw`\ding{51}`));
-    layout(String.raw`\ding{51}`);
+    layout(String.raw`\ding{51}`, 10, luaLatexAmsMathFontProfile, true);
     await settleTexGlyphOutlineLoads();
     expect(beamerMathFontPackageDiagnostics(document).map(diagnostic => [diagnostic.code, diagnostic.message])).toEqual([
       ["beamer-font-files-missing", "Package 'pifont': pzdr.tfm not found in the TeX installation. Its symbols are drawn in a substitute font."],

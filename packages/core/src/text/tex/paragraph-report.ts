@@ -266,7 +266,7 @@ function buildTexLineReport(
         caretStops: texMathBoxCaretStops(box, x, width),
         ...texMathBoxLineReportFields(box, x, width, {
           // Only a fragment after the formula's first starts a continuation line.
-          omitLineInitialOperator: continuationLineStart && box?.sourceStart === box?.contentStart &&
+          omitLineInitialOperator: continuationLineStart && box !== null && box.sourceStart === box.contentStart &&
             box.rootBox !== undefined && box.sourceStart > box.rootBox.contentStart,
           includeGraphics: true,
         }),

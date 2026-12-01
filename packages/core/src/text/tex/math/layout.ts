@@ -100,7 +100,7 @@ import {
   texMathSpacingBetween,
   type TexMathResolvedGlue,
 } from "./spacing.js";
-import { parseTexMath } from "./parser.js";
+import { isTexTextModePiSymbolFormula, parseTexMath } from "./parser.js";
 import { texMathCharacterDeclaration, texMathSymbolDeclaration } from "./symbol-definitions.js";
 import { isTexMathPackageAlphabet, resolveTexMathPackageAlphabetFont, texMathPackageAlphabetCode } from "./package-fonts.js";
 
@@ -1812,6 +1812,7 @@ function textNucleusMathBoxProvider(
     getInlineMathBox: (params): TexMathBox | null => {
       const parsed = parseTexMath(params.content, {
         sourceOffset: params.contentStart,
+        ...(isTexTextModePiSymbolFormula(params) ? { piSymbolsAsText: true } : {}),
       });
       if (parsed.diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
         return null;

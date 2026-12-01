@@ -51,6 +51,7 @@ import {
   type TexMathHListItem,
 } from "./layout.js";
 import {
+  isTexTextModePiSymbolFormula,
   parseTexMath,
   parseTexMathAlignedBody,
   parseTexMathDisplayBody,
@@ -235,7 +236,7 @@ function displayFontProfile(profile: TexMathFontProfile, baselineSkip: TexLength
 }
 
 function getMathBoxLayout(
-  params: { readonly baselineSkip?: TexLength; readonly delimiter: string; readonly content: string; readonly contentStart: number },
+  params: { readonly baselineSkip?: TexLength; readonly delimiter: string; readonly source: string; readonly content: string; readonly sourceStart: number; readonly contentStart: number },
   style: "text" | "display",
   configuredFontProfile: TexMathFontProfile | undefined,
   baseAtPt: TexLength,
@@ -1378,8 +1379,10 @@ function mathGlyphSourceCharacterSpans(item: Extract<TexMathHListItem, { readonl
 }
 
 function parseMathBoxContent(params: {
+  readonly source: string;
   readonly content: string;
   readonly delimiter: string;
+  readonly sourceStart: number;
   readonly contentStart: number;
 }, style: "text" | "display") {
   if (texMathDisplayAlignmentDelimiter(params.delimiter)) {
@@ -1400,6 +1403,8 @@ function parseMathBoxContent(params: {
   return parseTexMath(params.content, {
     sourceOffset: params.contentStart,
     suppressTerminalEllipsisGlue: style === "display",
+    // Text-mode \ding and \Pisymbol are a formula without delimiters (ir.ts).
+    ...(isTexTextModePiSymbolFormula(params) ? { piSymbolsAsText: true } : {}),
   });
 }
 
