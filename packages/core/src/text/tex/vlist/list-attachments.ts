@@ -1,4 +1,5 @@
 import type { ResolvedTexFont, TexMetricProvider } from "../fonts/types.js";
+import { texFontSizePt } from "../fonts/units.js";
 import type { TexTextFontProfile } from "../fonts/text-profile.js";
 import type { DocumentGraphicsResolver } from "../../../graphics/types.js";
 import { roundTexPt, tfmToPt } from "../fonts/units.js";
@@ -187,7 +188,7 @@ function texInlineLabelItemsForListContext(
     listContext.label.nodes,
     listContext.label.sourceStart,
     listContext.label.sourceEnd,
-    font.atPt,
+    texFontSizePt(font),
     metricProvider,
     spaceGlueProfile,
     mathBoxProvider,
@@ -230,7 +231,7 @@ function texLayoutLabelForListContext(
         listContext.label.nodes,
         listContext.label.sourceStart,
         listContext.label.sourceEnd,
-        font.atPt,
+        texFontSizePt(font),
         metricProvider,
         spaceGlueProfile,
         undefined,
@@ -252,7 +253,7 @@ function texLayoutLabelForListContext(
         code: labelContent.code,
         font: { ...metricProvider.resolveFont({
           fontId: labelContent.fontId,
-          atPt: font.atPt,
+          atPt: texFontSizePt(font),
         }), ...(font.color ? { color: font.color } : {}) },
       }],
       sourceStart: 0,
@@ -270,12 +271,13 @@ function texLayoutLabelForListContext(
       rightEdge: texVListX(
         roundTexPt(
           rightEdge +
-          (marker.rightEdgeOffsetEm ?? 0) * Number(font.atPt)
+          (marker.rightEdgeOffsetEm ?? 0) * Number(texFontSizePt(font))
         )
       ),
       marker: {
         profile: marker,
-        atPt: font.atPt,
+        // The marker's ems are those of the size asked for (list-markers.ts).
+        atPt: texFontSizePt(font),
       },
     };
   }

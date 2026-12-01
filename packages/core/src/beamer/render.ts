@@ -79,7 +79,7 @@ import {
   type TexMetricProvider,
 } from "../text/tex/index.js";
 import type { ShapedTexTextRun } from "../text/tex/fonts/types.js";
-import { evaluateTexLengthExpression, parseTexDimensionExpression } from "../text/tex/dimensions.js";
+import { evaluateTexLengthExpression, parseTexDimensionExpression, texDecimalTimesDimensionPt } from "../text/tex/dimensions.js";
 import { parseSimpleTexTabularRegisters, parseSimpleTexParagraphIr } from "../text/tex/ir.js";
 import { collectBeamerParagraphSpacing } from "./spacing.js";
 import { resolveBeamerColumnPositions, resolveBeamerColumnWidth } from "./column-dimensions.js";
@@ -2109,7 +2109,9 @@ function prepareTitlePage(params: {
   }
   cursor += plan.paddingPt + roundedAfter;
   boxes.push({ bounds: { x: -plan.outerBleedPt, y: boxTop, width: params.width + 2 * plan.outerBleedPt, height: cursor - boxTop }, colorRole: "title", rounded });
-  cursor += normal.sizePt;
+  // \vskip1em and, after the date, \vskip0.5em, in the normal font: an em
+  // is its quad (less than the size for a scaled family, as helvet's).
+  cursor += fontEmPt(normal);
   for (const field of ["author", "institute", "date"] as const) {
     const paragraph = get(field);
     const fieldRounded = plan.templateId.startsWith("beamer/title-page/rounded") &&
@@ -2124,7 +2126,7 @@ function prepareTitlePage(params: {
     if (fieldRounded) cursor += (plan.templateId.endsWith("-shadow") ? 4 : 2) * TEX_POINTS_PER_BP + .5;
     boxes.push({ bounds: { x: -bleed, y: top, width: params.width + 2 * bleed, height: cursor - top }, colorRole: field, rounded: fieldRounded });
   }
-  cursor += normal.sizePt * .5;
+  cursor += texDecimalTimesDimensionPt("0.5", fontEmPt(normal)) ?? fontEmPt(normal) * .5;
   const graphic = get("titlegraphic");
   if (graphic) {
     cursor += interline(normal.lineHeightPt, 0, firstHeight(graphic));
@@ -4462,6 +4464,13 @@ function paragraphMaterialExtent(paragraph: LaidParagraph): number {
   // bottom. Frame flow advances by the material, not that baseline floor.
   return Number(last.y + (last.item.kind === "glue" && last.item.size < 0
     ? last.item.size : last.metrics.height + last.metrics.depth));
+}
+
+/** The font's em (\fontdimen6, its quad) at the size it is loaded at, rounded to scaled points. */
+function fontEmPt(font: BeamerThemeFont): number {
+  const profile = createBeamerTexTextFontProfile(font);
+  const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
+  return Math.round(Number(resolved.atPt) * resolved.data.fontdimen.quad * 65_536) / 65_536;
 }
 
 function fontXHeightPt(font: BeamerThemeFont): number {

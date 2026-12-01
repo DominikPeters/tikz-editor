@@ -1,4 +1,5 @@
 import type { TexListLayoutProfile } from "./layout-options.js";
+import { isTexFileFontId } from "./fonts/tex-file-fonts.js";
 import { layoutTexTabularBox } from "./tabular/layout.js";
 import { layoutTexTransformBox } from "./text-box-transform.js";
 import { composeGraphicxMatrices, graphicxFactorProduct, graphicxScaled, graphicxScaleRatio, graphicxSvgMatrix, graphicxTransformGeometry, IDENTITY_GRAPHICX_MATRIX, type GraphicxBoxExtent, type GraphicxTransformSpec } from "./graphicx-geometry.js";
@@ -2399,8 +2400,8 @@ function insertTextBoundaryKerns(
     const previous = result.at(-1);
     if (item.kind === "space" && fontHasSpaceKerns(item.font)) {
       const next = items[index + 1];
-      const left = previous?.kind === "text" && previous.font.id === item.font.id ? previous.text.at(-1) : undefined;
-      const right = next?.kind === "text" && next.font.id === item.font.id ? next.text[0] : undefined;
+      const left = previous?.kind === "text" && sameTexFont(previous.font, item.font) ? previous.text.at(-1) : undefined;
+      const right = next?.kind === "text" && sameTexFont(next.font, item.font) ? next.text[0] : undefined;
       const kern = (left ? spaceKernWidth(`${left} `, item.font, metricProvider) : 0) +
         (right ? spaceKernWidth(` ${right}`, item.font, metricProvider) : 0);
       if (Math.abs(kern) > 0.00001) item = { ...item, spaceKern: texLength(roundTexPt(kern)) };
@@ -2420,6 +2421,15 @@ function insertTextBoundaryKerns(
     result.push(item);
   }
   return result;
+}
+
+/**
+ * Whether two runs are in one TeX font, which kerns across them: the same
+ * face at the same size (a scalable face, as times's, has one id at every
+ * size).
+ */
+function sameTexFont(left: ResolvedTexFont, right: ResolvedTexFont): boolean {
+  return left.id === right.id && left.atPt === right.atPt;
 }
 
 const spaceKernFonts = new WeakMap<object, boolean>();
@@ -2445,7 +2455,7 @@ function textBoundaryKernWidth(
   right: TexLayoutTextItem,
   metricProvider: TexMetricProvider
 ): TexLength {
-  if (left.font.id !== right.font.id || left.text.length === 0 || right.text.length === 0) {
+  if (!sameTexFont(left.font, right.font) || left.text.length === 0 || right.text.length === 0) {
     return texLength(0);
   }
   const leftChar = left.text.at(-1) ?? "";
@@ -2769,13 +2779,17 @@ function texItalicCorrectionSuppressedByNextToken(
 /**
  * LaTeX loads Latin Modern Mono without TeX ligatures (tulmtt.fd has no
  * \UnicodeFontTeXLigatures), so `--`, `---` and the ASCII quotes stay as
- * typed there: `` `` `` is two grave accents, `'` the straight quote.
+ * typed there: `` `` `` is two grave accents, `'` the straight quote. A
+ * font read from a TeX installation gets the characters as typed too: its
+ * TFM's ligature program makes the dashes and quotes, and kerns a letter
+ * with the quote before the quotes join (`e''` kerns e with ', as TeX
+ * does), or leaves them as typed if it has no such ligatures.
  */
 function texTokenTextForFont(
   token: { readonly text: string; readonly texLigatureSource?: string },
   font: ResolvedTexFont
 ): string {
-  return token.texLigatureSource !== undefined && (font.id.startsWith("lmmono") || ENCODED_TYPEWRITER_FACE.test(font.id))
+  return token.texLigatureSource !== undefined && (font.id.startsWith("lmmono") || ENCODED_TYPEWRITER_FACE.test(font.id) || isTexFileFontId(font.id))
     ? token.texLigatureSource
     : token.text;
 }

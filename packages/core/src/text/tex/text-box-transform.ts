@@ -1,4 +1,5 @@
 import type { TexListLayoutProfile } from "./layout-options.js";
+import { texFontSizePt } from "./fonts/units.js";
 import { isSimpleTexInlineNode } from "./ir.js";
 import type { DocumentGraphicsResolver } from "../../graphics/types.js";
 import { createIdentityMappedText } from "../source-map.js";
@@ -44,7 +45,7 @@ function paragraphBox(node: SimpleTexBoxNode, params: TransformLayoutParams, fon
   if (node.height !== undefined) throw new Error("Explicit-height transformed minipages are not yet supported.");
   const font = params.textFontProfile.resolveTextFont(fontState, params.atPt, params.metricProvider);
   const mapped = createIdentityMappedText(node.content, node.contentStart);
-  const skip = baselineSkip(font.atPt, { ...params, fontState });
+  const skip = baselineSkip(texFontSizePt(font), { ...params, fontState });
   const layout = layoutSimpleTexParagraph(node.content, {
     width: node.width, font, baselineSkip: skip, parindent: 0, alignment: "justified",
     textFontProfile: { ...params.textFontProfile, defaultFontState: fontState }, metricProvider: params.metricProvider,

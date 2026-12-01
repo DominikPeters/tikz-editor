@@ -1,4 +1,5 @@
 import type { MeasurementService } from "../knuth-plass/paragraph/measure.js";
+import { texFileFontHyphenates } from "./fonts/tex-file-fonts.js";
 import type {
   AnyWrapper,
   BreakRef,
@@ -694,7 +695,8 @@ function texTextFontAllowsAutomaticHyphenation(font: ResolvedTexFont): boolean {
   return !(
     font.id.startsWith("cmtt") ||
     font.id.startsWith("lmmono") ||
-    font.id.startsWith("lmmonolt")
+    font.id.startsWith("lmmonolt") ||
+    !texFileFontHyphenates(font.id)
   );
 }
 

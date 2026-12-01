@@ -858,6 +858,11 @@ export const capabilityMatrix: CapabilityMatrix = {
     fixtures: ["beamer_text_encodings"],
     notes: "In a deck pdfLaTeX compiles, `\\usepackage[…]{fontenc}` (its last option) and babel's Cyrillic main languages select T1 or T2A, and text is set in the EC and LH faces NFSS loads for each family, series, shape and size (cm-super's outlines), with their TFM widths, kerns and ligatures; lmodern keeps Latin Modern for T1 and makes T2A text cmr. Glyph positions are checked against latex and dvitype. Russian sets babel's \\frenchspacing and hyphenates with ruhyphen (pdfTeX) or hyph-ru (LuaTeX, XeTeX), both checked against \\showhyphens. A character a Beamer text font lacks is left out, as TeX does, with a warning at its paragraph. Faces load on demand; each draws one 10pt outline per shape, fitted to the face's own widths, x-height and slant. TS1 symbols, other encodings and languages' patterns, \\accent composites (é under T2A), compound-word hyphen patterns and TikZ documents' encodings are not implemented.",
   },
+  beamer_font_packages: {
+    parser: "partial", semantic: "not-applicable", svg: "partial", edit: "none",
+    fixtures: ["beamer_font_packages"],
+    notes: "In a deck pdfLaTeX compiles in OT1 or T1, literal `\\usepackage{times}`, `{helvet}` (with `scaled`, a factor applied with TeX's arithmetic) and `{newtxtext}` set the families they name, in loading order (lmodern after them undoes them). Text in those families is set in the faces NFSS loads for each series, shape and size, as pdfLaTeX was probed for them (scripts/generate-tex-file-font-data.mjs): Beamer's text is Helvetica with times as with helvet, and newtxtext makes it serif while math letters and digits stay in its sans family. The faces' TFMs, virtual fonts and Type 1 outlines are read from the TeX installation the platform offers (the desktop app's), loaded before a frame is laid out; without one the deck keeps its fonts and each package is reported. OT1's accented letters are TeX's \\accent constructions. Glyph positions are checked against latex and dvitype. Default options only (newtxtext's and helvet's other options are not read), no T2A, and package loads through macros or files are not followed.",
+  },
   text_dirac_notation: {
     parser: "partial", semantic: "not-applicable", svg: "partial", edit: "partial",
     fixtures: ["text_dirac_notation"],

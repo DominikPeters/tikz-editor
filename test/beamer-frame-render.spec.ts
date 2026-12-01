@@ -135,15 +135,16 @@ describe("headless Beamer frame renderer", () => {
     expect(titlePage.bounds).toEqual(
       expect.objectContaining({
         x: expect.closeTo(6.935, 6),
-        y: expect.closeTo(6.344435, 6),
+        // \vskip1em and \vskip0.5em in whole scaled points, as TeX has them.
+        y: expect.closeTo(6.344441, 6),
         width: expect.closeTo(441.374094, 6),
-        height: expect.closeTo(138.49335, 6),
+        height: expect.closeTo(138.493338, 6),
       })
     );
-    expect(baseline(title)).toBeCloseTo(45.453035, 6);
-    expect(baseline(subtitle)).toBeCloseTo(62.653035, 6);
+    expect(baseline(title)).toBeCloseTo(45.453041, 6);
+    expect(baseline(subtitle)).toBeCloseTo(62.653041, 6);
     expect(result.layout.embeddedTikz[0]?.bounds.y).toBeCloseTo(
-      147.060003,
+      147.059999,
       6
     );
     expect(result.svg.svg).toContain(
