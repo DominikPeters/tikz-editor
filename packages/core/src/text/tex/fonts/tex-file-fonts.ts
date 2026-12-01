@@ -28,8 +28,8 @@ interface Declared {
 const declared = new Map<string, Declared>();
 const fonts = new Map<string, TexFileFont>();
 const loads = new Map<string, Promise<TexFileFont | null>>();
-/** Fonts that could not be read from this source (missing files). */
-const failed = new Set<string>();
+/** Fonts that could not be read from this source, and why (a missing file). */
+const failed = new Map<string, string>();
 /** Fonts a render asked for before they had loaded: it used the stand-in. */
 const missed = new Set<string>();
 /** Each source's files, read once (tex-files/resolve.ts parses each once). */
@@ -64,6 +64,11 @@ export function texFileFontsAvailable(): boolean {
 /** The font's metrics, once it has loaded from the current source. */
 export function texFileFont(id: string): GeneratedTexFont | undefined {
   return fonts.get(id)?.font;
+}
+
+/** Why the font could not be read from the current source (as "ptmr8t.tfm not found"), once a load has failed. */
+export function texFileFontFailure(id: string): string | undefined {
+  return failed.get(id);
 }
 
 /** The face that sets a font's text while it loads, or when it cannot be read. */
@@ -116,8 +121,8 @@ export function loadTexFileFont(id: string): Promise<TexFileFont | null> {
         fonts.set(id, loaded);
         return loaded;
       },
-      () => {
-        if (loadEpoch === epoch) failed.add(id);
+      (error: unknown) => {
+        if (loadEpoch === epoch) failed.set(id, error instanceof Error ? error.message : String(error));
         return null;
       }
     ).finally(() => { if (loadEpoch === epoch) loads.delete(id); });

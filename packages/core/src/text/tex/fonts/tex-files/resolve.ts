@@ -74,7 +74,7 @@ export interface TexFileFont {
 /** A raw (non-virtual) font's glyphs: its Type 1 program and the glyph name of each slot. */
 interface RawFont {
   readonly tfm: TexTfmFont;
-  readonly type1: TexType1Font | null;
+  readonly type1: TexType1Font;
   readonly names: readonly (string | undefined)[];
   readonly entry: TexPdfMapEntry | undefined;
 }
@@ -158,11 +158,14 @@ async function loadRawFont(name: string, files: TexFontFileSource, map: Readonly
   ]);
   const tfm = known ?? (tfmBytes ? readTfm(tfmBytes) : null);
   if (!tfm) throw new TexFontFileError(`${name}.tfm not found`);
-  const type1 = fontBytes ? parsedOnce(fontBytes, readType1) : null;
+  // Without its Type 1 font every glyph would be blank (pdfTeX would ask
+  // mktexpk for bitmaps): the font cannot be drawn, and its stand-in sets it.
+  if (!fontBytes) throw new TexFontFileError(`${entry?.fontFile ?? `${name}.pfb`} not found`);
+  const type1 = parsedOnce(fontBytes, readType1);
   let names: (string | undefined)[] = [];
   if (encoding) {
     names = parsedOnce(encoding, bytes => parseEncodingVector(decoder.decode(bytes)));
-  } else if (!entry?.encodingFile && type1 && type1.encoding !== "standard") {
+  } else if (!entry?.encodingFile && type1.encoding !== "standard") {
     const builtin = type1.encoding;
     names = Array.from({ length: 256 }, (_, slot) => builtin.get(slot));
   }
@@ -172,7 +175,7 @@ async function loadRawFont(name: string, files: TexFontFileSource, map: Readonly
 /** A raw font's glyph, scaled by `scale` and placed at (x, y) points (y down) of the 10pt drawing. */
 function rawOutline(font: RawFont, slot: number, scale: number, x: number, y: number): string {
   const name = font.names[slot];
-  if (!font.type1 || !name) return "";
+  if (!name) return "";
   const glyph = type1Glyph(font.type1, name);
   if (!glyph) return "";
   const slant = font.entry?.slant ?? 0;

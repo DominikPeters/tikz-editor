@@ -6,6 +6,7 @@ export {
   createBeamerTexMathFontProfile,
   createBeamerTexTextFontProfile,
   loadBeamerThemeEncodedFonts,
+  beamerPackageFontFileDiagnostics,
 } from "./font.js";
 export {
   resolveBeamerEnumerateMarker,

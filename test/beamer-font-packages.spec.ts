@@ -199,3 +199,21 @@ describe.skipIf(!haveFonts)("fonts read from a TeX installation", () => {
     }
   });
 });
+
+describe.skipIf(!haveFonts)("a deck whose font package the TeX installation lacks", () => {
+  afterAll(() => setTexFontFileSource(null));
+
+  it("sets the text in the stand-in and warns at the package once the faces have failed to load", async () => {
+    // An installation with times but without Helvetica's Type 1 font: its
+    // TFMs and VFs are there, so only drawing a glyph fails.
+    setTexFontFileSource({ read: (file: string) => Promise.resolve(file === "uhvr8a.pfb" ? null : texFile(file)) });
+    const source = deck(String.raw`\usepackage{times}`);
+    const prepared = prepareBeamerDocument(source);
+    const render = await withTexGlyphOutlines(() => prepared.renderFrame({ frameIndex: 0 }));
+    const missing = render.diagnostics.filter(diagnostic => diagnostic.code === "beamer-font-files-missing");
+    expect(missing.map(diagnostic => diagnostic.message)).toEqual(["Package 'times': uhvr8a.pfb not found in the TeX installation. Latin Modern is used instead."]);
+    expect(source.slice(missing[0]!.span.from, missing[0]!.span.to)).toBe(String.raw`\usepackage{times}`);
+    const profile = createBeamerTexTextFontProfile(resolveBeamerTheme(scanBeamerDocument(source)).fonts["normal-text"]);
+    expect(profile.resolveTextFont(profile.defaultFontState, texLength(10.95), profile.metricProvider).id).toBe("lmsans10-regular");
+  });
+});

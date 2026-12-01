@@ -137,7 +137,10 @@ Probed with pdfLaTeX (`scripts/generate-tex-file-font-data.mjs`, TeX Live 2023):
 - Beamer: `scanBeamerFontPackages` (fontenc.ts), `applyBeamerFontPackages`
   (resolve.ts: the roles' `textPackages`; newtxtext turns sans roles serif
   with sans math letters; without a source a `beamer-font-unavailable`
-  warning at each `\usepackage`), `packageFace` in font.ts (first, before
+  warning at each `\usepackage`; a face whose TFM or Type 1 file the
+  installation lacks keeps its stand-in, and after the render's preload
+  `beamer-font-files-missing` names the file at the package that set the
+  family), `packageFace` in font.ts (first, before
   T1/T2A EC faces), preload in `loadBeamerThemeEncodedFonts`.
 - Layout: a resolved font carries `sizePt` when scaled (`texFontSizePt`);
   runs kern across items only in the same font *and* size (one id serves
@@ -151,5 +154,4 @@ OT1 accent and letter counting as one composite glyph.
 Not implemented: package options other than helvet's `scaled` (newtxtext's
 osf, scaled, helvratio, …), other font packages, the space factor 1000 after
 an `\accent` (999 for an uppercase letter here), `\b`, `\d`, `\L`/`\l` and
-`\k` in OT1, a diagnostic when the installation lacks a package's files (the
-stand-in stays), and TikZ pictures' text.
+`\k` in OT1, and TikZ pictures' text.

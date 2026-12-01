@@ -19,7 +19,11 @@ import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/compute
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
 import { texFileFontFace, type TexFileFontRole, type TexFileFontSetup, type TexFileFontShape } from "../../text/tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontId, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
+import { loadTexFileFonts, texFileFontFailure, texFileFontId, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
+import { texFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
+import type { Diagnostic } from "../../diagnostics/types.js";
+import type { BeamerDocumentModel } from "../types.js";
+import { scanBeamerFontPackages } from "./fontenc.js";
 
 const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 * 4096);
 
@@ -49,17 +53,49 @@ export function loadBeamerThemeEncodedFonts(fonts: Readonly<Record<string, Beame
  * role's size; other faces load when first used.
  */
 function beamerThemePackageFonts(fonts: Readonly<Record<string, BeamerThemeFont>>): Set<string> {
-  const ids = new Set<string>();
+  return new Set(beamerThemePackageFaces(fonts).keys());
+}
+
+/** The package faces a theme's roles set text in (above), with the family each is of. */
+function beamerThemePackageFaces(fonts: Readonly<Record<string, BeamerThemeFont>>): Map<TexFileFontId, TexFileFontRole> {
+  const faces = new Map<TexFileFontId, TexFileFontRole>();
   for (const role of Object.values(fonts)) {
     const setup = role.textPackages;
     if (!setup) continue;
     const family: TexFileFontRole = role.family === "serif" ? "rm" : role.family === "monospace" ? "tt" : "sf";
     for (const [series, shape] of [["m", "n"], ["b", "n"], ["m", "it"]] as const) {
       const face = packageFontFace(setup, family, series, shape, role.sizePt);
-      if (face) ids.add(face.id);
+      if (face) faces.set(face.id, family);
     }
   }
-  return ids;
+  return faces;
+}
+
+/**
+ * A warning at a font package's \usepackage for each of its faces the TeX
+ * installation could not supply (a missing TFM or Type 1 file: the package
+ * is not installed, or only partly), once the render's preload has tried
+ * them. The face's Latin Modern stand-in keeps setting its text. A face
+ * belongs to the last package that set its family.
+ */
+export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, fonts: Readonly<Record<string, BeamerThemeFont>>): Diagnostic[] {
+  const failures = [...beamerThemePackageFaces(fonts)].flatMap(([id, family]) => {
+    const failure = texFileFontFailure(id);
+    return failure === undefined ? [] : [{ family, failure }];
+  });
+  if (failures.length === 0) return [];
+  const packages = scanBeamerFontPackages(document);
+  if (!packages) return [];
+  const diagnostics: Diagnostic[] = [];
+  const reported = new Set<string>();
+  for (const { family, failure } of failures) {
+    const use = [...packages.uses].reverse().find(candidate => texFileFontSetup([candidate], packages.setup.encoding)?.families[family] !== undefined);
+    if (!use || reported.has(`${use.span.from}:${failure}`)) continue;
+    reported.add(`${use.span.from}:${failure}`);
+    diagnostics.push({ severity: "warning", code: "beamer-font-files-missing", span: use.span,
+      message: `Package '${use.name}': ${failure} in the TeX installation. Latin Modern is used instead.` });
+  }
+  return diagnostics;
 }
 
 /** The Latin Modern face that sets a package face's text while it loads. */
