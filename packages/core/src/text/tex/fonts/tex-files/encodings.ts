@@ -24,5 +24,8 @@ export async function texEncodingSlotCodes(encoding: TexTextEncoding): Promise<(
   });
   const table = (await tables)[encoding];
   if (!table) throw new Error(`No slot table for ${encoding}.`);
+  // OT1's ¡ and ¿ are the ligatures !` and ?` (slots 60 and 62 of roman
+  // faces), which utf8 input makes of U+00A1 and U+00BF.
+  if (encoding === "OT1") return (slot: number) => slot === 60 ? [...table[60] ?? [], 0xa1] : slot === 62 ? [...table[62] ?? [], 0xbf] : table[slot] ?? [];
   return (slot: number) => table[slot] ?? [];
 }

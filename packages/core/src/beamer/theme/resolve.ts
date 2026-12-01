@@ -14,10 +14,10 @@ import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerN
 import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
-import { scanBeamerFontPackages, scanBeamerLanguageSetup, type BeamerFontPackages } from "./fontenc.js";
+import { scanBeamerFontPackages, scanBeamerLanguageSetup, type BeamerFontPackages, type BeamerTextEncoding } from "./fontenc.js";
 import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
 import { isEncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
-import { texPreambleFontWarnings } from "../../text/tex/fonts/preamble-fonts.js";
+import { texEncodingReadsTexFiles, texPdfLatexFontsUnavailableMessage, texPreambleFontWarnings } from "../../text/tex/fonts/preamble-fonts.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
 import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "../project-files.js";
@@ -129,8 +129,15 @@ export function resolveBeamerTheme(
     for (const font of Object.values(state.fonts)) font.computerModernSizes = "type1cm";
   }
   const { textEncoding, frenchSpacing, hyphenation } = scanBeamerLanguageSetup(preamble);
+  // pdfLaTeX's OT1 and Latin Modern faces are read from the TeX installation:
+  // without one the deck keeps Latin Modern's OpenType faces, and says so.
+  const available = texFileFontsAvailable();
+  if (textEncoding?.program && texEncodingReadsTexFiles(textEncoding) && !available) {
+    state.diagnostics.push({ severity: "warning", code: "beamer-font-unavailable", span: textEncoding.program, message: texPdfLatexFontsUnavailableMessage() });
+  }
+  const roleEncoding = beamerRoleTextEncoding(textEncoding, available);
   for (const font of Object.values(state.fonts)) {
-    if (textEncoding) font.textEncoding = { encoding: textEncoding.encoding, romanOnly: textEncoding.romanOnly };
+    if (roleEncoding) font.textEncoding = roleEncoding;
     if (frenchSpacing) font.frenchSpacing = true;
     if (hyphenation) font.hyphenation = hyphenation;
   }
@@ -146,7 +153,8 @@ export function resolveBeamerTheme(
       const { textEncoding: _textEncoding, textPackages: _textPackages, ...rest }: BeamerThemeFont = base;
       const font: { -readonly [Key in keyof BeamerThemeFont]: BeamerThemeFont[Key] } = { ...rest,
         ...(beamerLoadsType1cm(document) ? { computerModernSizes: "type1cm" as const } : {}) };
-      if (encoding) font.textEncoding = { encoding: encoding.encoding, romanOnly: encoding.romanOnly };
+      const fontEncoding = beamerRoleTextEncoding(encoding, available);
+      if (fontEncoding) font.textEncoding = fontEncoding;
       // Font packages and \sfdefault select no font: the normal font is the one
       // fontenc's \selectfont chose, until \usebeamerfont selects again.
       if (packages && role !== "preamble") fontWithPackages(font, packages, texFileFontsAvailable());
@@ -664,6 +672,20 @@ function fontWithPackages(font: { -readonly [Key in keyof BeamerThemeFont]: Beam
     font.family = "serif";
     font.mathFamily ??= "sans";
   }
+}
+
+/**
+ * A role's text encoding: the preamble's, unless its faces are read from a
+ * TeX installation (pdfLaTeX's OT1 and Latin Modern faces) and there is none.
+ */
+function beamerRoleTextEncoding(encoding: BeamerTextEncoding | null, available: boolean): BeamerThemeFont["textEncoding"] {
+  if (!encoding || (texEncodingReadsTexFiles(encoding) && !available)) return undefined;
+  return {
+    encoding: encoding.encoding,
+    romanOnly: encoding.romanOnly,
+    ...(encoding.latinModern ? { latinModern: true } : {}),
+    ...(encoding.pdfLatex ? { pdfLatex: true } : {}),
+  };
 }
 
 const LOCAL_THEME_DEPTH = 4;

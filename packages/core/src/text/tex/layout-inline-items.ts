@@ -2428,7 +2428,10 @@ function insertTextBoundaryKerns(
       if (next?.kind !== "text" || !sameTexFont(next.font, item.font)) {
         const width = rightBoundaryKernWidth(item, metricProvider);
         if (Math.abs(width) > 0.00001) {
-          result.push({ kind: "kern", sourceStart: item.sourceEnd, sourceEnd: item.sourceEnd, font: item.font, width });
+          // A kern is no break and stays at the end of a line, as at the
+          // end of a node's or a centred line's text (q'' is 0.83pt wider).
+          result.push({ kind: "kern", sourceStart: item.sourceEnd, sourceEnd: item.sourceEnd, font: item.font, width,
+            skip: { breakPenalty: 10_000, glue: false, preserveAtLineEnd: true } });
         }
       }
     }
@@ -2806,7 +2809,8 @@ function texItalicCorrectionSuppressedByNextToken(
  * font read from a TeX installation gets the characters as typed too: its
  * TFM's ligature program makes the dashes and quotes, and kerns a letter
  * with the quote before the quotes join (`e''` kerns e with ', as TeX
- * does), or leaves them as typed if it has no such ligatures.
+ * does), or leaves them as typed if it has no such ligatures (pdfLaTeX's
+ * OT1 text fonts too: cmtt's `'` is its own curly quote, slot 39).
  */
 function texTokenTextForFont(
   token: { readonly text: string; readonly texLigatureSource?: string },

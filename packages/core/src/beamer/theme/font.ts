@@ -16,10 +16,18 @@ import {
 import type { BeamerThemeFont } from "./types.js";
 import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
-import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
+import { encodedTexFontFace } from "../../text/tex/fonts/encoded-fonts.js";
 import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
 import { texFileFontCompanionFont, texFileFontFaceFont, texFileFontFamilyKind, texFileFontMainFaces, texFileFontStandInFace, type TexFileFontRole } from "../../text/tex/fonts/tex-file-faces.js";
-import { texPreambleFontFileWarnings } from "../../text/tex/fonts/preamble-fonts.js";
+import {
+  loadTexEncodedTextFaces,
+  texEncodedTextFace,
+  texEncodedTextMainFaces,
+  texEncodingReadsTexFiles,
+  texEngineMagicCommentAt,
+  texPdfLatexFontsFilesMissingMessage,
+  texPreambleFontFileWarnings,
+} from "../../text/tex/fonts/preamble-fonts.js";
 import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerDocumentModel } from "../types.js";
@@ -29,23 +37,28 @@ import { texMathFontPackageWarnings } from "../../text/tex/math/package-fonts.js
 const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 * 4096);
 
 /**
- * Loads the T1/T2A families a theme's roles set text in, the typewriter
- * family, and the main language's hyphenation patterns, before a render
- * lays the frame out. Other families
- * (\textrm in a sans deck, T2A's small caps, which come from cmr) load when first
- * used, and the render after that sets them.
+ * Loads the T1/T2A families a theme's roles set text in (OT1's and Latin
+ * Modern's faces at the role's size, in a deck that names pdfLaTeX), the
+ * typewriter family, and the main language's hyphenation patterns, before a
+ * render lays the frame out. Other families (\textrm in a sans deck, T2A's
+ * small caps, which come from cmr) and faces load when first used, and the
+ * render after that sets them.
  */
 export function loadBeamerThemeEncodedFonts(fonts: Readonly<Record<string, BeamerThemeFont>>): Promise<void> {
   const loads: Promise<void>[] = [];
   for (const role of Object.values(fonts)) {
     if (role.hyphenation) loads.push(loadTexLanguageHyphenation(role.hyphenation));
     const encoding = role.textEncoding;
-    if (!encoding) continue;
-    loads.push(loadEncodedTexFontFamily(encoding.encoding, encoding.romanOnly || role.family === "serif" ? "cmr" : role.family === "monospace" ? "cmtt" : "cmss"));
-    if (!encoding.romanOnly) loads.push(loadEncodedTexFontFamily(encoding.encoding, "cmtt"));
+    if (encoding) loads.push(loadTexEncodedTextFaces(encoding, beamerRoleEncodedFamilies(role, encoding), role.sizePt, "beamer"));
   }
   loads.push(loadTexFileFonts(beamerThemePackageFonts(fonts)));
   return Promise.all(loads).then(() => {});
+}
+
+/** The families of a role's text under its encoding: its own, and the typewriter family's. */
+function beamerRoleEncodedFamilies(role: BeamerThemeFont, encoding: NonNullable<BeamerThemeFont["textEncoding"]>): ("rm" | "sf" | "tt")[] {
+  const own = encoding.romanOnly || role.family === "serif" ? "rm" : role.family === "monospace" ? "tt" : "sf";
+  return encoding.romanOnly ? [own] : [own, "tt"];
 }
 
 /**
@@ -77,12 +90,30 @@ function beamerThemePackageFaces(fonts: Readonly<Record<string, BeamerThemeFont>
  * belongs to the last package (or \\renewcommand) that set its family.
  */
 export function beamerPackageFontFileDiagnostics(document: BeamerDocumentModel, fonts: Readonly<Record<string, BeamerThemeFont>>): Diagnostic[] {
+  const diagnostics = beamerPdfLatexFontFileDiagnostics(document, fonts);
   const faces = beamerThemePackageFaces(fonts);
-  if (![...faces.keys()].some(id => texFileFontFailure(id) !== undefined)) return [];
+  if (![...faces.keys()].some(id => texFileFontFailure(id) !== undefined)) return diagnostics;
   const packages = scanBeamerFontPackages(document);
-  if (!packages) return [];
-  return texPreambleFontFileWarnings(packages, faces, texFileFontFailure, texFileFontSourceLabel())
-    .map((warning): Diagnostic => ({ severity: "warning", code: "beamer-font-files-missing", span: warning.span, message: warning.message }));
+  if (!packages) return diagnostics;
+  return [...diagnostics, ...texPreambleFontFileWarnings(packages, faces, texFileFontFailure, texFileFontSourceLabel())
+    .map((warning): Diagnostic => ({ severity: "warning", code: "beamer-font-files-missing", span: warning.span, message: warning.message }))];
+}
+
+/**
+ * A warning at the `% !TEX program` line when the TeX installation lacks a
+ * file of pdfLaTeX's OT1 or Latin Modern faces the roles set text in, once
+ * the render's preload has tried them; their Latin Modern stand-ins set it.
+ */
+function beamerPdfLatexFontFileDiagnostics(document: BeamerDocumentModel, fonts: Readonly<Record<string, BeamerThemeFont>>): Diagnostic[] {
+  let missing: string | undefined;
+  for (const role of Object.values(fonts)) {
+    const encoding = role.textEncoding;
+    if (!encoding || !texEncodingReadsTexFiles(encoding)) continue;
+    for (const id of texEncodedTextMainFaces(encoding, beamerRoleEncodedFamilies(role, encoding), role.sizePt, "beamer").keys()) missing ??= texFileFontFailure(id);
+  }
+  if (missing === undefined) return [];
+  const program = texEngineMagicCommentAt(document.source.slice(0, document.preamble.span.to));
+  return program ? [{ severity: "warning", code: "beamer-font-files-missing", span: program.span, message: texPdfLatexFontsFilesMissingMessage(missing, texFileFontSourceLabel()) }] : [];
 }
 
 /**
@@ -156,14 +187,19 @@ export function createBeamerTexTextFontProfile(
     return state.series === "bold" ? italic ? typeface.boldItalic : typeface.bold : italic ? typeface.italic : typeface.upright;
   };
   // Under T1 or T2A (fontenc, or babel for a Cyrillic language), text is set
-  // in the EC or LH face NFSS picks; a fontspec family or Fira stays first.
-  const encodedFace = (state: SimpleTexFontState, atPt: number): EncodedTexFontId | null => {
+  // in the EC or LH face NFSS picks, and in a deck that names pdfLaTeX OT1
+  // text in Computer Modern's (lmodern's: Latin Modern's Type 1 faces), with
+  // the face's size where NFSS loads another (cmss10 at 10.95pt for 11pt); a
+  // fontspec family or Fira stays first. \textquotesingle and \textasciigrave
+  // without their TS1 face keep the Latin Modern stand-in's own glyphs.
+  const encodedFace = (state: SimpleTexFontState, atPt: number): ReturnType<typeof texEncodedTextFace> => {
     const encoding = role.textEncoding;
     if (!encoding || runtimeFace(state)) return null;
     if (role.typeface === "fira" && state.family === "sans") return null;
-    const family = encoding.romanOnly || state.family === "roman" ? "cmr" : state.family === "typewriter" ? "cmtt" : "cmss";
+    if (state.textCompanion !== undefined && state.textCompanion !== "visiblespace") return null;
+    const familyRole: TexFileFontRole = state.family === "roman" ? "rm" : state.family === "typewriter" ? "tt" : "sf";
     const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
-    return encodedTexFontFace(encoding.encoding, family, state.series === "bold" ? "bx" : "m", shape, atPt, "beamer") ?? null;
+    return texEncodedTextFace(encoding, familyRole, state.series === "bold" ? "bx" : "m", shape, atPt, "beamer", role.textPackages?.families[familyRole]);
   };
   // A family a font package (times, helvet, newtxtext) sets is in its faces,
   // read from the TeX installation; Beamer's \bfdefault is b.
@@ -189,7 +225,7 @@ export function createBeamerTexTextFontProfile(
     const encoding = role.textEncoding;
     let family: string | null = null;
     if (named !== undefined && setup && texFileFontFamilyKind(setup, named) === "tex-file") family = named;
-    else if (encoding && !named?.startsWith("lm")) family = encoding.romanOnly || familyRole === "rm" ? "cmr" : familyRole === "tt" ? "cmtt" : "cmss";
+    else if (encoding && encoding.latinModern !== true && !named?.startsWith("lm")) family = encoding.romanOnly || familyRole === "rm" ? "cmr" : familyRole === "tt" ? "cmtt" : "cmss";
     if (family === null) return null;
     const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
     const standInRole: TexFileFontRole = family === "cmr" ? "rm" : family === "cmss" ? "sf" : family === "cmtt" ? "tt" : familyRole;
@@ -206,9 +242,11 @@ export function createBeamerTexTextFontProfile(
       ...(fromPackage.atPt !== Number(atPt) ? { sizePt: atPt } : {}),
       ...(state.color ? { color: state.color } : {}),
     };
-    const encoded = encodedFace(normalized, atPt);
+    const encoded = encodedFace(normalized, Number(atPt));
     if (encoded) return {
-      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: encoded, atPt }),
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: encoded.id, atPt: texLength(encoded.atPt) }),
+      // A face NFSS loads at another size is still the font of the size asked for.
+      ...(encoded.atPt !== Number(atPt) ? { sizePt: atPt } : {}),
       ...(state.color ? { color: state.color } : {}),
     };
     const roman = romanFontId(normalized, atPt);
@@ -242,14 +280,14 @@ export function createBeamerTexTextFontProfile(
     // Beamer loads amsmath, whose amsgen.sty redefines \frenchspacing.
     amsFrenchSpacing: true,
     ...(role.hyphenation ? { hyphenationLanguage: role.hyphenation } : {}),
-    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${JSON.stringify(role.textPackages)}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
+    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}${role.textEncoding.latinModern ? "-lm" : ""}${role.textEncoding.pdfLatex ? "-pdflatex" : ""}` : ""}${role.textPackages ? `-${JSON.stringify(role.textPackages)}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
     label: `LuaLaTeX Beamer ${role.family}`,
     resolveTextFontId(state, atPt) {
       const normalized = normalize(state);
       const fromPackage = companionFace(normalized, Number(state.sizePt ?? atPt ?? role.sizePt)) ?? packageFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (fromPackage) return fromPackage.id;
-      const encoded = encodedFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
-      if (encoded) return encoded;
+      const encoded = encodedFace(normalized, Number(state.sizePt ?? atPt ?? role.sizePt));
+      if (encoded) return encoded.id;
       const roman = romanFontId(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (roman) return roman;
       const runtime = runtimeFace(normalized);
@@ -311,21 +349,26 @@ function beamerMathkernCmssLetters(role: BeamerThemeFont): boolean {
 /**
  * Whether the deck is set by pdfLaTeX with `family` (\sfdefault or
  * \rmdefault) left at Computer Modern's cmss or cmr: T1 or T2A without
- * lmodern, or OT1 with a font package that sets the other families.
+ * lmodern, OT1 with a font package that sets the other families, or OT1 in
+ * a deck that names pdfLaTeX, without lmodern.
  */
 function beamerPdfLatexCmFamily(role: BeamerThemeFont, family: "rm" | "sf"): boolean {
   if (typeof role.typeface === "object" || role.typeface === "fira") return false;
-  const pdfLatex = role.textEncoding ? !role.textEncoding.romanOnly : role.textPackages !== undefined;
+  const pdfLatex = role.textEncoding ? !role.textEncoding.romanOnly && role.textEncoding.latinModern !== true : role.textPackages !== undefined;
   return pdfLatex && role.textPackages?.families[family] === undefined;
 }
 
 /**
  * beamerbasefont.sty's \beamer@font@check: when \mathfamilydefault is cmr
- * (the serif font theme under pdfLaTeX, \rmdefault left at cmr), Beamer
- * makes none of its math font replacements, as the professionalfonts theme.
+ * (the serif font theme under pdfLaTeX, \rmdefault left at cmr), or with
+ * lmodern and serif math, Beamer makes none of its math font replacements,
+ * as the professionalfonts theme. (lmodern's own math fonts, lmmi and the
+ * like, are Computer Modern's in the preview: the same widths.) Only a deck
+ * that names pdfLaTeX has lmodern's families in its roles.
  */
 function beamerSuppressesMathReplacements(role: BeamerThemeFont): boolean {
-  return role.suppressMathReplacements === true || (role.mathFamily === "serif" && beamerPdfLatexCmFamily(role, "rm"));
+  return role.suppressMathReplacements === true || (role.mathFamily === "serif" && beamerPdfLatexCmFamily(role, "rm")) ||
+    (role.mathFamily === "serif" && role.textEncoding?.latinModern === true);
 }
 
 /**
@@ -334,11 +377,12 @@ function beamerSuppressesMathReplacements(role: BeamerThemeFont): boolean {
  * fallback to bx. The EC and LH cmss families have no b series, so under T1
  * and T2A \mathbf is T1/cmss/m/n (ecss: "Font shape T1/cmss/b/n undefined");
  * Latin Modern's TU/lmr/b/n is lmromandemi; elsewhere b is the bold face
- * (TU/lmss/b/n is lmss/bx/n, a font package's b its bold).
+ * (TU/lmss/b/n is lmss/bx/n, beamerbasefont.sty's OT1/cmss/b/n cmss/bx/n, a
+ * font package's b its bold).
  */
 function beamerMathBoldFace(role: BeamerThemeFont): "medium" | "lmromandemi" | "bold" {
   const family = role.mathFamily ?? role.family;
-  if (family === "sans" && role.textEncoding && !role.textEncoding.romanOnly && beamerPdfLatexCmFamily(role, "sf")) return "medium";
+  if (family === "sans" && role.textEncoding && role.textEncoding.encoding !== "OT1" && !role.textEncoding.romanOnly && beamerPdfLatexCmFamily(role, "sf")) return "medium";
   if (family === "serif" && role.typeface === undefined && !role.textEncoding && !role.textPackages) return "lmromandemi";
   return "bold";
 }
@@ -375,7 +419,14 @@ function beamerMathBSeriesFont(
   if (typeof role.typeface === "object" || role.typeface === "fira") return null;
   const nfssFamily = family === "roman" ? "rm" : family === "sans" ? "sf" : "tt";
   const encoding = role.textEncoding;
-  if (encoding && role.textPackages?.families[nfssFamily] === undefined) {
+  if (encoding && (encoding.encoding === "OT1" || encoding.latinModern === true) && role.textPackages?.families[nfssFamily] === undefined) {
+    // OT1's and Latin Modern's b: beamerbasefont.sty's cmr/b/n (cmb10) and
+    // cmss/b (cmss/bx/n), ot1cmtt.fd's m for b; lmr/b (lmb10, lmbo10),
+    // lmss/b (lmssbx10, lmssbo10), lmtt/b (lmtk10, lmtko10).
+    const face = texEncodedTextFace(encoding, nfssFamily, "b", italic ? "it" : "n", Number(atPt), "beamer");
+    if (face) return { ...computerModernTexMetricProvider.resolveFont({ fontId: face.id, atPt: texLength(face.atPt) }), ...(face.atPt !== Number(atPt) ? { sizePt: atPt } : {}), dropMissingCharacters: true };
+  }
+  if (encoding && encoding.encoding !== "OT1" && role.textPackages?.families[nfssFamily] === undefined) {
     const cmFamily = encoding.romanOnly || family === "roman" ? "cmr" : family === "sans" ? "cmss" : "cmtt";
     const face = cmFamily === "cmr"
       ? encodedTexFontFace(encoding.encoding, "cmr", "b", "n", atPt, "beamer")

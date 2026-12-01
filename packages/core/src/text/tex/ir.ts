@@ -6501,17 +6501,24 @@ export function simpleTexInlineNodesToTokens(
     if (node.kind === "font-command") {
       const childFontState = simpleTexFontStateForCommand(activeFontState, node.command);
       const beamerEmphasis = node.command === "emph" && activeFontState.emphasisStyle === "beamer";
-      if (
-        !beamerEmphasis &&
-        simpleTexFontStateHasItalicCorrection(activeFontState) &&
-        !simpleTexFontStateHasItalicCorrection(childFontState)
-      ) {
-        markLastTextTokenItalicCorrection(tokens);
-      }
       const childTokens = simpleTexInlineNodesToTokens(
         node.children,
         childFontState
       );
+      // LaTeX's \check@icl (\maybe@ic after the font switch): when the new
+      // font is upright, \sw@slant puts the italic correction of the
+      // character before (TFM fonts' upright letters have one too: cmr's f,
+      // cmss's y) ahead of the space and penalty between them, unless the
+      // argument is empty or starts with , or . (\nocorrlist).
+      const first = childTokens[0];
+      if (
+        !beamerEmphasis &&
+        !simpleTexFontStateHasItalicCorrection(childFontState) &&
+        first !== undefined &&
+        !(first.kind === "text" && /^[,.]/u.test(first.text))
+      ) {
+        markTextTokenBeforeSkipItalicCorrection(tokens);
+      }
       if (!beamerEmphasis) markLastTextTokenItalicCorrection(childTokens);
       if (skipPostLineBreakSpace && childTokens[0]?.kind === "space") {
         tokens.push(...childTokens.slice(1));
@@ -6767,6 +6774,24 @@ function simpleTexFontStateHasItalicCorrection(
   state: SimpleTexFontState | undefined
 ): boolean {
   return state?.shape === "italic" || state?.shape === "slanted";
+}
+
+/**
+ * \sw@slant's \/: the italic correction of the character that ends the
+ * list, once one skip and then one penalty before the font command are set
+ * aside (nothing when something else ends it).
+ */
+function markTextTokenBeforeSkipItalicCorrection(tokens: SimpleTexToken[]): void {
+  let index = tokens.length - 1;
+  if (tokens[index]?.kind === "space") index -= 1;
+  if (tokens[index]?.kind === "penalty") index -= 1;
+  const token = tokens[index];
+  if (token?.kind !== "text") return;
+  tokens[index] = {
+    ...token,
+    italicCorrectionAfter: true,
+    ...(token.italicCorrectionAfter ? { italicCorrectionUnconditional: true } : {}),
+  };
 }
 
 function markLastTextTokenItalicCorrection(tokens: SimpleTexToken[]): void {

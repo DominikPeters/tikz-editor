@@ -108,12 +108,16 @@ function parsedOnce<T>(bytes: Uint8Array, parse: (bytes: Uint8Array) => T): T {
  * in 123). Those stay the slots' later codes, as in TeX, whose
  * \textendash is slot 123 in any OT1 face. T1's table agrees already.
  */
-function typewriterSlotCodes(codingScheme: string, codes: (slot: number) => readonly number[]): (slot: number) => readonly number[] {
+export function typewriterSlotCodes(codingScheme: string, codes: (slot: number) => readonly number[]): (slot: number) => readonly number[] {
   if (!/TYPEWRITER/iu.test(codingScheme)) return codes;
+  // OT1 sets ¡ and ¿ as the ligatures !` and ?`, which cmtt's layout makes
+  // its slots 14 and 15 (roman's are 60 and 62, its < and >).
+  const ot1 = codes(60).includes(0xa1);
   return (slot: number) => {
+    if (ot1 && (slot === 14 || slot === 15)) return [...codes(slot), slot === 14 ? 0xa1 : 0xbf];
     if (slot < 32 || slot > 126) return codes(slot);
     const own = slot === 32 ? 0x2423 : slot;
-    return [own, ...codes(slot).filter(code => code !== own)];
+    return [own, ...codes(slot).filter(code => code !== own && !(ot1 && (code === 0xa1 || code === 0xbf)))];
   };
 }
 

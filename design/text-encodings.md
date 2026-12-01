@@ -401,7 +401,8 @@ baseline), where pdfLaTeX's cmr10 has its TFM's (A 6.83pt, no depth). A
 node box's height follows its first line's height and its last line's
 depth, so a centred node's lines sit up to (Δdepth − Δheight)/2 from
 pdfLaTeX's (0.165pt for `Ax\\Ax\\Ax` at 10pt in a `text width` node) and
-exactly where LuaLaTeX puts them. Node lengths in em and ex use the quad
+exactly where LuaLaTeX puts them. A document that names pdfLaTeX is set in
+Computer Modern's TFMs instead (below, "pdfLaTeX's OT1 text"). Node lengths in em and ex use the quad
 and x-height of the document's own text fonts (EC's quad is .99361 of its
 size); with the default fonts em is the size and ex cmr10's x-height.
 
@@ -442,6 +443,143 @@ read, answers null for unlisted names without a request (every `.vf` the
 source asks for with a `.tfm`), and fetches the rest in parallel; a deck
 downloads only the faces it lays out. Its label makes the missing-file
 diagnostics say "not found in the font files of this web version".
+
+# pdfLaTeX's OT1 text: Computer Modern and lmodern's Type 1 fonts
+
+Status: implemented 2026-12-01 for TikZ documents and Beamer decks whose
+`% !TEX program` line names pdfLaTeX.
+
+## Which documents
+
+The engine a preamble asks for (`texPreambleEngine`, preamble-fonts.ts;
+`beamerTexEngine` for decks) is its magic comment, else LuaLaTeX for
+`\directlua` and Lua packages, XeLaTeX for fontspec and its kin, and
+pdfLaTeX otherwise. That default pdfLaTeX is what T1/T2A (EC, LH faces) and
+the font packages already followed, and what the Beamer comparison tools
+compile with; but OT1 text in a document with no signal stays LuaLaTeX's
+Latin Modern OpenType faces, as decided. Only the magic comment naming
+pdfLaTeX (`pdflatex`, or any program name without lua or xe) counts as
+naming pdfLaTeX: `\usepackage[utf8]{inputenc}` and the like are not read
+as a signal, and the rendering of a document without one is unchanged
+(test/pdflatex-text-fonts.spec.ts pins it). `texPreambleLanguageSetup`
+then reports OT1 (`{ encoding: "OT1", pdfLatex: true }`), with lmodern
+`latinModern`, and under T1 with lmodern `{ encoding: "T1", latinModern }`
+(no engine named: T1 with lmodern stays the OpenType faces).
+
+## What TeX does
+
+Probed with pdfLaTeX (`\fontname\font`, latex + dvitype, TeX Live 2023):
+
+- ot1cmr.fd, ot1cmss.fd and ot1cmtt.fd declare sizes one by one (5–10,
+  10.95, 12, 14.4, 17.28, 20.74, 24.88): NFSS loads the nearest, the lower
+  on a tie, at that size (11pt is cmr10 at 10.95pt, 30pt cmr17 at 24.88pt).
+  beamerbasefont.sty declares its own OT1 cmr and cmss shapes, 3pt to
+  51.59pt (Beamer's 30pt is cmr17 at 29.86pt, \tiny cmss8 at 6pt), and
+  cmss's b as cmss/bx/n (cmssbx10); OT1/cmtt keeps ot1cmtt.fd. Text
+  \bfseries is bx in both classes; italic sans is cmssi, small caps in
+  every family cmcsc10 (cmtt's cmtcsc10), typewriter italic cmitt10 and
+  slanted cmsltt10, bold slanted roman cmbxsl10, bold typewriter cmtt.
+- lmodern's .fd files are size ranges (`<9.5-11> rm-lmr10`): the range's
+  face at the size asked for (11pt is rm-lmr12 at 11pt). T1's faces are
+  OT1's with ec- for rm-; article and Beamer agree.
+- Their TFMs' heights and depths are not the OpenType outlines' that
+  LuaTeX measures (cmr10's A is 6.83pt high, rm-lmr10's 6.89pt, the
+  OpenType face's 7.16pt), which places a centred node's or frame's lines.
+- `''`, ` `` `, `--`, `!`` are the TFMs' ligatures: a typed `'` in cmtt is
+  its own (curly) slot 39, utf8's ¡ is `!`` (cmr's slot 60, cmtt's 14).
+- LaTeX's upright text commands (\textbf, \textsc, \texttt, \textrm, …)
+  run `\check@icl` after the font switch: `\sw@slant` puts the italic
+  correction of the letter before (an upright one too: cmr's f, cmss's y)
+  ahead of the space, unless the argument starts with `,` or `.`.
+- In Beamer, lmodern with serif math suppresses Beamer's math replacements
+  (`\beamer@font@check`); with sans math the operators are \sfdefault's.
+
+## Implementation
+
+- **Faces** (`scripts/generate-tex-pdflatex-text-font-data.mjs`): the faces
+  NFSS loads for every family/series/shape at every half point from 3pt to
+  52pt and the classes' sizes, in article and beamer, compressed to runs per
+  shape plus each family's declared sizes (checked against every probe), in
+  `data/pdflatex-text/index.generated.ts`, the only generated data. The
+  script checks that kpsewhich finds each of the 148 faces' TFMs (Computer
+  Modern's 46 OT1 text faces, Latin Modern's 51 in OT1 and T1) and the Type 1
+  font pdftex.map names for it.
+- **Fonts** (`fonts/pdflatex-text-fonts.ts`): a face is a font read from the
+  TeX installation the platform offers (`tex-file-fonts.ts`, ids `tex:cmr10`,
+  `tex:rm-lmr10`, `tex:ec-lmr10`), as font packages' faces are: its TFM,
+  keyed by Unicode through the encoding's slot table (typewriter faces by
+  ASCII), OT1's accented letters as `\accent` composites (accents.ts), and
+  its outlines from the Type 1 font and encoding pdftex.map names (amsfonts'
+  cmr10.pfb; lmr10.pfb through lm-rm.enc or lm-ec.enc). The typewriter faces
+  do not hyphenate. While a face loads, or when the installation lacks it,
+  the Latin Modern OpenType face of its design stands in.
+- **Selection** (`texEncodedTextFace`, preamble-fonts.ts): T1/T2A Computer
+  Modern families are the EC/LH faces as before; OT1's and Latin Modern's
+  are `pdfLatexTextFontFace`, with the size NFSS loads (a face loaded at
+  another size is still the font of the size asked for, `sizePt`), when the
+  platform has a TeX installation. TikZ document and Beamer profiles use it
+  after font packages; \textquotesingle and \textasciigrave keep their TS1
+  faces (or the Latin Modern stand-in).
+- **Without the fonts**: with no TeX installation a TikZ document's text
+  stays Latin Modern's OpenType faces and a deck's roles take no OT1 or
+  Latin Modern encoding (its rendering is a deck's that names no engine,
+  math included), with a warning at the `% !TEX program` line
+  (`tex-font-unavailable`, `beamer-font-unavailable`: "pdfLaTeX's text fonts
+  are not available to this preview, which reads them from a TeX
+  installation; Latin Modern is used instead."). A face the installation
+  lacks (and on the web, whose served files do not include these fonts,
+  every face) keeps its stand-in, reported there once loads have failed
+  (`tex-font-files-missing`, `beamer-font-files-missing`: "pdfLaTeX's text
+  fonts: cmr10.pfb not found in … . Latin Modern is used instead.").
+- **Beamer**: OT1 Computer Modern is pdfLaTeX's cmss (sansmathaccent's
+  math letters, \mathbf cmssbx10, the bold version's cmb10 \mathrm and
+  cmssbx10 \mathit); lmodern's families are lmss (no mathkerncmss) and its
+  serif theme keeps LaTeX's math alphabets.
+
+## Checked against pdfLaTeX
+
+latex + dvitype (positions to 1e-4pt) and, for TikZ line origins, the PDF:
+a TikZ document with `Ax\\Ax\\Ax` in a `text width` node (lines 12pt
+apart, as pdfLaTeX: the 0.165pt is gone), mixed families, shapes, accents,
+quotes and `\Huge` and 30pt nodes, in OT1, lmodern OT1 and lmodern T1; a
+Beamer deck's title page, a frame with lists, math, a block, `\textsc` and
+every size, a centred frame, the serif theme, and the same deck with
+lmodern (sans and serif). Every glyph's font and position agree within
+0.0006pt (before: Latin Modern's OpenType faces, 0.02–0.76pt off and
+every font different). Bugs found on the way and fixed, affecting EC (T1)
+documents and decks too: the kern after a word's last character against
+the font's boundary character was dropped at the end of a line (a node
+ending in `''` was 0.83pt narrower); `\check@icl`'s italic correction
+before upright text commands was missing; an EC face asked for at a size
+between the declared ones was loaded at that size, not the declared one
+(30pt: ecrm2986 at 29.86pt); EC typewriter text was hyphenated
+(\hyphenchar is -1); the title page's 0.25em before the subtitle used the
+size, not the title font's quad (cmss12's is .979 of its size, EC's less);
+utf8's ¡ and ¿ had no glyph in OT1 faces (they are the ligatures !` and ?`:
+roman slots 60 and 62, typewriter slots 14 and 15). The fonts are read
+through kpsewhich in test/pdflatex-text-fonts.spec.ts, skipped without TeX.
+
+## Size
+
+The face table is the only bundled data: 5.5 KB, 1.3 KB gzipped (loaded at
+startup). The fonts are not bundled: a first version vendored their TFMs and
+13 outline modules (about 650 KB gzipped, lazily loaded); the faces are now
+read where the font packages' are. The web app's served font files
+(`scripts/web-tex-fonts.json`) do not include them: Computer Modern's 46 OT1
+text faces would add 1.4 MB (TFM and Type 1 files; 1.3 MB gzipped; the nine
+10pt faces of a document's main text alone 290 KB), Latin Modern's Type 1
+faces 6.9 MB.
+
+## Not implemented
+
+lmodern's math fonts (lmmi, lmsy, lmex, and operators and \mathrm in its
+families) stay Computer Modern's, which have the same widths; other
+signals of pdfLaTeX than the magic comment; TS1 faces of lmodern
+(\textquotesingle in lmodern keeps the OpenType face's glyph); `\accent`
+composites under T1 (ā); `\i`, `\j`, `\guillemotleft` and
+`\textquotedblright` in node text (not read by the text parser). On the web
+the faces are missing, so a deck's math keeps pdfLaTeX's Computer Modern
+letters while its text is in the Latin Modern stand-ins.
 
 # Math symbol fonts: bbm, dsfont, bbold, pifont
 

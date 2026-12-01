@@ -2,7 +2,8 @@
   "$comment": "The TeX font files the web app serves (apps/web/texmf), collected by scripts/collect-web-tex-fonts.mjs. `faces` reads every TFM of the generated face table; `fonts` adds TFM names per LaTeX package. `directories` names the TeX Live package of each TDS typeface directory (fonts/<kind>/<supplier>/<directory>/file), `packages` its licence (TeX Live catalogue) and the licence texts in LICENSES/, `licenseTexts` where those texts come from. `exclude` names LaTeX packages whose faces are not served.",
   "faces": "packages/core/src/text/tex/fonts/data/tex-file-faces.generated.ts",
   "exclude": {
-    "newtxtext": "About 2 MB of TeX Gyre Type 1 files for a package in about 2% of documents; left to the desktop app."
+    "newtxtext": "About 2 MB of TeX Gyre Type 1 files for a package in about 2% of documents; left to the desktop app.",
+    "cm, lmodern (pdfLaTeX's OT1 text)": "Documents that name pdfLaTeX set OT1 text in Computer Modern's 46 OT1 text faces (1.4 MB of TFM and Type 1 files, 1.3 MB gzipped) and with lmodern in Latin Modern's Type 1 faces (6.9 MB); not served, the web app keeps Latin Modern's OpenType faces for them and says so."
   },
   "fonts": {
     "courier": [

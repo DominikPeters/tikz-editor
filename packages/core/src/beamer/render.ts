@@ -2151,7 +2151,9 @@ function prepareTitlePage(params: {
   add("title", cursor);
   cursor += extent(title);
   if (subtitle) {
-    cursor += params.theme.fonts.title.sizePt * .25 +
+    // \vskip0.25em in the title's font: an em is its quad (cmss12's is
+    // .979 of its size, EC's less than the size too).
+    cursor += fontQuadPt(params.theme.fonts.title) * .25 +
       interline(params.theme.fonts.subtitle.lineHeightPt, lastDepth(title), firstHeight(subtitle));
     add("subtitle", cursor);
     cursor += extent(subtitle);
@@ -4517,11 +4519,16 @@ function paragraphMaterialExtent(paragraph: LaidParagraph): number {
     ? last.item.size : last.metrics.height + last.metrics.depth));
 }
 
-/** The font's em (\fontdimen6, its quad) at the size it is loaded at, rounded to scaled points. */
-function fontEmPt(font: BeamerThemeFont): number {
+/** The font's em (\fontdimen6, its quad) at the size it is loaded at. */
+function fontQuadPt(font: BeamerThemeFont): number {
   const profile = createBeamerTexTextFontProfile(font);
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
-  return Math.round(Number(resolved.atPt) * resolved.data.fontdimen.quad * 65_536) / 65_536;
+  return Number(resolved.atPt) * resolved.data.fontdimen.quad;
+}
+
+/** The font's em, rounded to scaled points. */
+function fontEmPt(font: BeamerThemeFont): number {
+  return Math.round(fontQuadPt(font) * 65_536) / 65_536;
 }
 
 function fontXHeightPt(font: BeamerThemeFont): number {

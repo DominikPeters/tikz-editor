@@ -125,6 +125,23 @@ export function encodedTexFontFace(
   atPt: number,
   documentClass: "standard" | "beamer" = "standard"
 ): EncodedTexFontId | undefined {
+  return encodedTexFontFaceAt(encoding, family, series, shape, atPt, documentClass)?.id;
+}
+
+/**
+ * The face (above) and the size NFSS loads it at: a size between the
+ * table's sizes, which the .fd files declare one by one, is the nearest
+ * declared one (11pt is ecrm1095 at 10.95pt, 30pt ecrm2986 at 29.86pt);
+ * beyond the table's last size, the size asked for.
+ */
+export function encodedTexFontFaceAt(
+  encoding: EncodedTexFontEncoding,
+  family: "cmr" | "cmss" | "cmtt",
+  series: EncodedTexFontSeries,
+  shape: EncodedTexFontShape,
+  atPt: number,
+  documentClass: "standard" | "beamer" = "standard"
+): { readonly id: EncodedTexFontId; readonly atPt: number } | undefined {
   const key = `${encoding}/${family}/${series}/${shape}`;
   const sizes = documentClass === "beamer" && Object.hasOwn(ENCODED_TEX_FONT_BEAMER_SHAPES, key)
     ? ENCODED_TEX_FONT_BEAMER_SHAPES[key]
@@ -134,7 +151,9 @@ export function encodedTexFontFace(
     if (!best || Math.abs(entry[0] - atPt) < Math.abs(best[0] - atPt)) best = entry;
   }
   const face = best?.[1];
-  return face !== undefined && isEncodedTexFontId(face) ? face : undefined;
+  if (face === undefined || !isEncodedTexFontId(face) || !best) return undefined;
+  const inside = (sizes ?? []).some(([size]) => size <= atPt) && (sizes ?? []).some(([size]) => size >= atPt);
+  return { id: face, atPt: inside ? best[0] : atPt };
 }
 
 function outlineModule(master: string): Promise<TexGlyphOutlines> | undefined {

@@ -10,6 +10,7 @@ import { texFileFontFace, texFileFontFaceFont, texFileFontSetup, texNewtxtextHel
 import { setTexFontFileSource } from "../packages/core/src/text/tex/fonts/tex-files/source.js";
 import { computerModernTexMetricProvider, texLength } from "../packages/core/src/text/tex/index.js";
 import { tikzDocumentFontDiagnostics, tikzDocumentFonts } from "../packages/core/src/text/tikz-document-fonts.js";
+import { expectTexLines, svgGlyphs, svgMarkup, type TexLine } from "./tex-lines-helpers.js";
 
 // Node text in a TikZ document takes its fonts from the preamble (times,
 // helvet, courier, newtxtext, mathptmx's and txfonts' text families,
@@ -206,61 +207,6 @@ describe("a TikZ document with font packages and no TeX installation to read", (
     expect(new Set(svgGlyphs(svgMarkup(result)).map(glyph => glyph.font))).toContain("lmroman10-regular");
   });
 });
-
-/** The glyphs of a rendered picture's node text, in page order, at their positions in the SVG (pt). */
-function svgGlyphs(svg: string): { font: string; code: number; x: number; y: number }[] {
-  const glyphs: { font: string; code: number; x: number; y: number }[] = [];
-  const stack: (readonly [number, number])[] = [];
-  for (const match of svg.matchAll(/<(\/?)(svg|g|use)\b([^>]*?)(\/?)>/gu)) {
-    const [, close, tag, attributes = "", selfClosing] = match;
-    if (close) {
-      stack.pop();
-      continue;
-    }
-    const base = stack.at(-1) ?? [0, 0];
-    const offset = tag === "svg"
-      ? [Number(/\sx="([-\d.]+)"/u.exec(attributes)?.[1] ?? 0), Number(/\sy="([-\d.]+)"/u.exec(attributes)?.[1] ?? 0)]
-      : (/transform="translate\(([-\d.]+)[ ,]+([-\d.]+)\)/u.exec(attributes)?.slice(1).map(Number) ?? [0, 0]);
-    const here = [base[0] + (offset[0] ?? 0), base[1] + (offset[1] ?? 0)] as const;
-    if (tag === "use") {
-      const font = /data-tex-font="([^"]+)"/u.exec(attributes)?.[1];
-      if (font) glyphs.push({ font: font.replace(/^tex:/u, "").replace(/@.*$/u, ""), code: Number(/data-tex-glyph="(\d+)"/u.exec(attributes)?.[1]), x: here[0], y: here[1] });
-    } else if (!selfClosing) stack.push(here);
-  }
-  return glyphs;
-}
-
-function svgMarkup(result: Awaited<ReturnType<typeof renderTikzToSvgAsync>>): string {
-  return result.svg.svg;
-}
-
-type TexLine = readonly [readonly [number, number], string, string, readonly number[]];
-
-/** Compares glyphs with pdfLaTeX's lines: their fonts ("font 4:font" from a glyph on), x within each line, and each line's origin. */
-function expectTexLines(glyphs: readonly { font: string; x: number; y: number }[], lines: readonly TexLine[]): { dx: number; dy: number } {
-  expect(glyphs).toHaveLength(lines.reduce((count, line) => count + line[1].length, 0));
-  const first = glyphs[0] ?? { x: 0, y: 0 };
-  let index = 0;
-  let dx = 0;
-  let dy = 0;
-  for (const [[x0, y0], text, fontRuns, positions] of lines) {
-    const start = glyphs[index] ?? first;
-    dx = Math.max(dx, Math.abs(start.x - first.x - x0));
-    dy = Math.max(dy, Math.abs(start.y - first.y - y0));
-    const runs = fontRuns.split(" ").map(run => /^(?:(\d+):)?(.+)$/u.exec(run)).map(match => [Number(match?.[1] ?? 0), match?.[2] ?? ""] as const);
-    for (let offset = 0; offset < text.length; offset++) {
-      const glyph = glyphs[index + offset];
-      const font = [...runs].reverse().find(([from]) => from <= offset)?.[1];
-      expect(glyph?.font, `${text}[${offset}]`).toBe(font);
-      dx = Math.max(dx, Math.abs((glyph?.x ?? 0) - start.x - (positions[offset] ?? 0)));
-    }
-    index += text.length;
-  }
-  // dvitype's positions to 1e-4pt, the PDF's to 1e-3bp.
-  expect(dx).toBeLessThan(2e-3);
-  expect(dy).toBeLessThan(2e-3);
-  return { dx, dy };
-}
 
 describe.skipIf(!haveFonts)("node text in fonts read from a TeX installation", () => {
   beforeAll(async () => {

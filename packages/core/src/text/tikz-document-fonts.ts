@@ -3,15 +3,20 @@ import type { Diagnostic } from "../diagnostics/types.js";
 import { loadTexLanguageHyphenation } from "./knuth-plass/languages/registry.js";
 import { texLength, type TexLength } from "./tex/coordinates.js";
 import { computerModernTexMetricProvider } from "./tex/fonts/computer-modern.js";
-import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "./tex/fonts/encoded-fonts.js";
 import {
   mayLoadTexFontPackage,
   mayLoadTexMathFontPackage,
   scanTexPreamble,
-  texEngineMagicComment,
+  texEngineMagicCommentAt,
+  texEncodingReadsTexFiles,
+  texEncodedTextMainFaces,
+  texPdfLatexFontsFilesMissingMessage,
+  texPdfLatexFontsUnavailableMessage,
   texPreambleEngine,
   texPreambleFontPackages,
   texPreambleLanguageSetup,
+  texEncodedTextFace,
+  loadTexEncodedTextFaces,
   texPreambleFontFileWarnings,
   texPreambleFontWarnings,
   texPreambleMathFontPackageUses,
@@ -29,7 +34,7 @@ import {
   type TexFileFontRole,
   type TexFileFontShape,
 } from "./tex/fonts/tex-file-faces.js";
-import { loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "./tex/fonts/tex-file-fonts.js";
+import { isTexFileFontId, loadTexFileFonts, texFileFontFailure, texFileFontsAvailable, texFileFontSourceLabel, type TexFileFontId } from "./tex/fonts/tex-file-fonts.js";
 import { luaLatexDefaultTextFontProfile, type TexTextFontProfile } from "./tex/fonts/text-profile.js";
 import type { ResolvedTexFont } from "./tex/fonts/types.js";
 import type { SimpleTexFontState } from "./tex/ir.js";
@@ -47,7 +52,11 @@ import type { NodeTextDocumentFonts } from "./types.js";
  *   and \familydefault set to \sfdefault, as a text font profile. Node text
  *   inherits them; a node's own family (\rmfamily, \sffamily, \ttfamily) is
  *   resolved through them. Under LuaLaTeX and XeLaTeX the font packages
- *   name families TU has no faces of, and the text stays Latin Modern.
+ *   name families TU has no faces of, and the text stays Latin Modern. OT1
+ *   text is set as LuaLaTeX sets it (Latin Modern's OpenType faces) unless
+ *   the document names pdfLaTeX (`% !TEX program = pdflatex`): then in
+ *   Computer Modern, or with lmodern in Latin Modern's Type 1 faces, with
+ *   their TFM metrics.
  * - math: what the symbol-font packages (bbm, dsfont, bbold, pifont) change
  *   in math alphabets, under every engine. Math fonts of mathptmx, txfonts
  *   and newtxmath are not implemented.
@@ -67,13 +76,15 @@ export interface TikzDocumentFonts extends NodeTextDocumentFonts {
   readonly preload: () => Promise<void>;
   /** The package faces text has asked for, with the family each is of, for reporting the ones the installation lacks. */
   readonly requestedFaces: ReadonlyMap<TexFileFontId, TexFileFontRole>;
+  /** pdfLaTeX's OT1 and Latin Modern faces text has asked for, read from the TeX installation, for reporting the ones it lacks. */
+  readonly requestedPdfLatexFaces: ReadonlySet<TexFileFontId>;
 }
 
 const BEGIN_DOCUMENT = "\\begin{document}";
 
 /** The fonts of documents by preamble (recent ones), and the shared parts by what they select, so equal selections share profiles and layout caches. */
 const byPreamble = new Map<string, TikzDocumentFonts | null>();
-const byKey = new Map<string, Pick<TikzDocumentFonts, "key" | "textFontProfile" | "serifFamily" | "mathFontPackages" | "preload" | "requestedFaces">>();
+const byKey = new Map<string, Pick<TikzDocumentFonts, "key" | "textFontProfile" | "serifFamily" | "mathFontPackages" | "preload" | "requestedFaces" | "requestedPdfLatexFaces">>();
 const PREAMBLE_CACHE_LIMIT = 16;
 
 /**
@@ -111,14 +122,15 @@ function loadsAmsgen(scan: TexPreambleScan): boolean {
 
 function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   if (scan.documentClass === "beamer") return null;
-  const mayChangeText = mayLoadTexFontPackage(scan.preamble) || /fontenc|babel/u.test(scan.preamble) || scan.familyDefault !== "rm";
+  const magic = texEngineMagicCommentAt(scan.preamble);
+  const mayChangeText = magic?.engine === "pdflatex" || mayLoadTexFontPackage(scan.preamble) || /fontenc|babel/u.test(scan.preamble) || scan.familyDefault !== "rm";
   const mathFontPackageUses = mayLoadTexMathFontPackage(scan.preamble) ? texPreambleMathFontPackageUses(scan.loads) : [];
   const ams = loadsAmsgen(scan);
   if (!mayChangeText && mathFontPackageUses.length === 0 && !ams) return null;
   let engine: TexEngineName | undefined;
-  const engineOf = () => engine ??= texPreambleEngine(texEngineMagicComment(scan.preamble), scan.directlua, scan.loads.map(load => load.name));
+  const engineOf = () => engine ??= texPreambleEngine(magic?.engine, scan.directlua, scan.loads.map(load => load.name));
   const packages = mayChangeText ? texPreambleFontPackages(scan.loads, engineOf, scan.defaults) : null;
-  const language: TexPreambleLanguageSetup = mayChangeText ? texPreambleLanguageSetup(scan.loads, engineOf) : { textEncoding: null, frenchSpacing: false, hyphenation: null };
+  const language: TexPreambleLanguageSetup = mayChangeText ? texPreambleLanguageSetup(scan.loads, engineOf, magic) : { textEncoding: null, frenchSpacing: false, hyphenation: null };
   // T2A has no Times or Helvetica: the packages' families fall back to T2A's default, cmr.
   const usable = language.textEncoding?.encoding === "T2A" ? null : packages;
   // newtxtext makes \familydefault \rmdefault unless the preamble then names \sfdefault or \ttdefault.
@@ -127,13 +139,15 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
   const mathFontPackages = texMathFontPackagesFromUses(mathFontPackageUses);
   // A package whose fonts the picture may use (bbm, pifont) changes no alphabet, but is reported at.
   if (!changesText && mathFontPackageUses.length === 0 && !ams) return null;
-  const key = JSON.stringify([usable?.setup ?? null, language.textEncoding ? [language.textEncoding.encoding, language.textEncoding.romanOnly] : null,
+  const key = JSON.stringify([usable?.setup ?? null, language.textEncoding
+    ? [language.textEncoding.encoding, language.textEncoding.romanOnly, language.textEncoding.latinModern === true, language.textEncoding.pdfLatex === true] : null,
     language.hyphenation, language.frenchSpacing, familyDefault, mathFontPackages, ams]);
   let shared = byKey.get(key);
   if (!shared) {
     const requestedFaces = new Map<TexFileFontId, TexFileFontRole>();
+    const requestedPdfLatexFaces = new Set<TexFileFontId>();
     // amsmath's amsgen.sty redefines \frenchspacing (codes 1006 to 1001).
-    const profile = changesText ? createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces)
+    const profile = changesText ? createTikzDocumentTextFontProfile(key, usable, language, familyDefault, requestedFaces, requestedPdfLatexFaces)
       : ams ? { ...luaLatexDefaultTextFontProfile, id: `tikz-document-${key}` } : null;
     shared = {
       key,
@@ -145,6 +159,7 @@ function documentFonts(scan: TexPreambleScan): TikzDocumentFonts | null {
       ...(mathFontPackages ? { mathFontPackages } : {}),
       preload: () => preloadDocumentFonts(usable, language),
       requestedFaces,
+      requestedPdfLatexFaces,
     };
     byKey.set(key, shared);
   }
@@ -165,7 +180,8 @@ function createTikzDocumentTextFontProfile(
   packages: TexPreambleFontPackages | null,
   language: TexPreambleLanguageSetup,
   familyDefault: TexFileFontRole,
-  requestedFaces: Map<TexFileFontId, TexFileFontRole>
+  requestedFaces: Map<TexFileFontId, TexFileFontRole>,
+  requestedPdfLatexFaces: Set<TexFileFontId>
 ): TexTextFontProfile {
   const base = luaLatexDefaultTextFontProfile;
   const encoding = language.textEncoding;
@@ -181,19 +197,18 @@ function createTikzDocumentTextFontProfile(
     if (face && !requestedFaces.has(face.id)) requestedFaces.set(face.id, role);
     return face;
   };
-  // A family no package face sets: Computer Modern's (under T1 or T2A the
-  // EC or LH face NFSS picks), or Latin Modern's when the preamble names it
-  // (\renewcommand{\rmdefault}{lmr}); a cm or lm family named for another
-  // role keeps its own style.
-  const fallback = (state: SimpleTexFontState): { readonly state: SimpleTexFontState; readonly latinModern: boolean } => {
+  // A family no package or encoded face sets: Latin Modern's OpenType face
+  // of the family's style; a cm or lm family named for another role
+  // (\renewcommand{\ttdefault}{lmr}) keeps its own style.
+  const fallback = (state: SimpleTexFontState): { readonly state: SimpleTexFontState } => {
     const named = packages?.setup.families[fontRole(state)];
     const known = named !== undefined && Object.hasOwn(COMPUTER_MODERN_FAMILIES, named) ? COMPUTER_MODERN_FAMILIES[named] : undefined;
-    if (!known) return { state, latinModern: false };
-    return { state: { ...state, family: known.family }, latinModern: known.latinModern };
+    return { state: known ? { ...state, family: known.family } : state };
   };
   // \textquotesingle and \textasciigrave are in the family's TS1 face: a
-  // package family's, or under T1 and T2A Computer Modern's tc* faces. In
-  // Latin Modern (OT1, lmodern) the face's own straight quote and grave stand in.
+  // package family's, or under T1 and T2A (and OT1 under pdfLaTeX) Computer
+  // Modern's tc* faces. In Latin Modern (OT1, lmodern) the face's own
+  // straight quote and grave stand in.
   const companionFace = (state: SimpleTexFontState, atPt: number) => {
     const symbol = state.textCompanion;
     if (!symbol || !texFileFontsAvailable()) return null;
@@ -201,7 +216,7 @@ function createTikzDocumentTextFontProfile(
     const named = packages?.setup.families[role];
     let family: string | null = null;
     if (named !== undefined && packages && texFileFontFamilyKind(packages.setup, named) === "tex-file") family = named;
-    else if (encoding && !named?.startsWith("lm")) {
+    else if (encoding && encoding.latinModern !== true && !named?.startsWith("lm")) {
       family = named !== undefined && Object.hasOwn(COMPUTER_MODERN_FAMILIES, named) ? named
         : encoding.romanOnly || role === "rm" ? "cmr" : role === "tt" ? "cmtt" : "cmss";
     }
@@ -212,10 +227,17 @@ function createTikzDocumentTextFontProfile(
     return texFileFontCompanionFont(packages?.setup ?? null, family, state.series === "bold", fontShape(state), atPt, symbol,
       texFileFontStandInFace(standInRole, state.series === "bold", italic, false));
   };
-  const encodedFace = (state: SimpleTexFontState, atPt: number): EncodedTexFontId | null => {
-    if (!encoding) return null;
-    const family = encoding.romanOnly || fontRole(state) === "rm" ? "cmr" : fontRole(state) === "tt" ? "cmtt" : "cmss";
-    return encodedTexFontFace(encoding.encoding, family, state.series === "bold" ? "bx" : "m", fontShape(state), atPt) ?? null;
+  // Under T1 and T2A the EC or LH face NFSS picks; in a document that names
+  // pdfLaTeX, OT1's Computer Modern face and Latin Modern's Type 1 faces (a
+  // family named by hand as well), with the size NFSS loads them at.
+  // \textquotesingle and \textasciigrave without their TS1 face keep the Latin
+  // Modern stand-in's own glyphs.
+  const encodedFace = (state: SimpleTexFontState, atPt: number) => {
+    if (!encoding || (state.textCompanion !== undefined && state.textCompanion !== "visiblespace")) return null;
+    const role = fontRole(state);
+    const face = texEncodedTextFace(encoding, role, state.series === "bold" ? "bx" : "m", fontShape(state), atPt, "standard", packages?.setup.families[role]);
+    if (face && isTexFileFontId(face.id)) requestedPdfLatexFaces.add(face.id);
+    return face;
   };
   return {
     ...base,
@@ -230,8 +252,7 @@ function createTikzDocumentTextFontProfile(
       if (companion) return companion;
       const packaged = packageFace(state, size)?.id;
       if (packaged) return packaged;
-      const other = fallback(state);
-      return (other.latinModern ? null : encodedFace(other.state, size)) ?? base.resolveTextFontId(other.state, atPt);
+      return encodedFace(state, size)?.id ?? base.resolveTextFontId(fallback(state).state, atPt);
     },
     resolveTextFont(requested, atPt, metricProvider = computerModernTexMetricProvider): ResolvedTexFont {
       const state = normalized(requested);
@@ -246,31 +267,35 @@ function createTikzDocumentTextFontProfile(
           ...color,
         };
       }
-      const other = fallback(state);
-      const encoded = other.latinModern ? null : encodedFace(other.state, Number(size));
-      if (encoded) return { ...metricProvider.resolveFont({ fontId: encoded, atPt: size }), ...color };
-      return base.resolveTextFont(other.state, size, metricProvider);
+      const encoded = encodedFace(state, Number(size));
+      if (encoded) {
+        return {
+          ...metricProvider.resolveFont({ fontId: encoded.id, atPt: texLength(encoded.atPt) }),
+          // A face NFSS loads at another size is still the font of the size asked for.
+          ...(encoded.atPt !== Number(size) ? { sizePt: size } : {}),
+          ...color,
+        };
+      }
+      return base.resolveTextFont(fallback(state).state, size, metricProvider);
     },
   };
 }
 
 /** The Computer Modern and Latin Modern families a preamble may name by hand, by the style they are in. */
-const COMPUTER_MODERN_FAMILIES: Readonly<Record<string, { readonly family: "roman" | "sans" | "typewriter"; readonly latinModern: boolean }>> = {
-  cmr: { family: "roman", latinModern: false },
-  cmss: { family: "sans", latinModern: false },
-  cmtt: { family: "typewriter", latinModern: false },
-  lmr: { family: "roman", latinModern: true },
-  lmss: { family: "sans", latinModern: true },
-  lmtt: { family: "typewriter", latinModern: true },
+const COMPUTER_MODERN_FAMILIES: Readonly<Record<string, { readonly family: "roman" | "sans" | "typewriter" }>> = {
+  cmr: { family: "roman" },
+  cmss: { family: "sans" },
+  cmtt: { family: "typewriter" },
+  lmr: { family: "roman" },
+  lmss: { family: "sans" },
+  lmtt: { family: "typewriter" },
 };
 
 function preloadDocumentFonts(packages: TexPreambleFontPackages | null, language: TexPreambleLanguageSetup): Promise<void> {
   const loads: Promise<void>[] = [];
   if (packages && texFileFontsAvailable()) loads.push(loadTexFileFonts(texFileFontMainFaces(packages.setup, 10).keys()));
   const encoding = language.textEncoding;
-  if (encoding) {
-    for (const family of encoding.romanOnly ? ["cmr"] as const : ["cmr", "cmss", "cmtt"] as const) loads.push(loadEncodedTexFontFamily(encoding.encoding, family));
-  }
+  if (encoding) loads.push(loadTexEncodedTextFaces(encoding, encoding.romanOnly ? ["rm"] : ["rm", "sf", "tt"], 10));
   if (language.hyphenation) loads.push(loadTexLanguageHyphenation(language.hyphenation));
   return Promise.all(loads).then(() => {});
 }
@@ -302,6 +327,20 @@ export function tikzDocumentFontDiagnostics(source: string, figureSpan: Span): D
       ...(available ? texPreambleFontFileWarnings(packages, new Map([...texFileFontMainFaces(packages.setup, 10), ...fonts.requestedFaces]), texFileFontFailure, texFileFontSourceLabel()) : []),
     ];
     for (const warning of warnings) diagnostics.push({ severity: "warning", code: TEX_FONT_WARNING_CODES[warning.kind], span: warning.span, message: warning.message });
+  }
+  const encoding = fonts.language.textEncoding;
+  if (encoding?.program && texEncodingReadsTexFiles(encoding)) {
+    // pdfLaTeX's OT1 or Latin Modern faces: Latin Modern's OpenType faces set
+    // the text without a TeX installation, its stand-ins for a face it lacks.
+    if (!available) {
+      diagnostics.push({ severity: "warning", code: "tex-font-unavailable", span: encoding.program, message: texPdfLatexFontsUnavailableMessage() });
+    } else {
+      const faces = [...texEncodedTextMainFaces(encoding, encoding.romanOnly ? ["rm"] : ["rm", "sf", "tt"], 10).keys(), ...fonts.requestedPdfLatexFaces];
+      const missing = faces.map(texFileFontFailure).find(failure => failure !== undefined);
+      if (missing !== undefined) {
+        diagnostics.push({ severity: "warning", code: "tex-font-files-missing", span: encoding.program, message: texPdfLatexFontsFilesMissingMessage(missing, texFileFontSourceLabel()) });
+      }
+    }
   }
   if (fonts.mathFontPackageUses.length > 0) {
     for (const warning of texMathFontPackageWarnings(fonts.mathFontPackageUses, source.slice(figureSpan.from, figureSpan.to), texFileFontFailure, available)) {

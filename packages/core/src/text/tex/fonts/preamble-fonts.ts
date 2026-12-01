@@ -2,6 +2,9 @@ import type { Span } from "../../../ast/types.js";
 import { readTexBalancedDelimited, readTexControlSequence, skipTexComment, skipTexWhitespaceAndComments } from "../../../parser/tex-lexical.js";
 import type { TexHyphenationLanguage } from "../../knuth-plass/languages/registry.js";
 import type { TexMathFontPackageUse } from "../math/package-fonts.js";
+import { encodedTexFontFaceAt, loadEncodedTexFontFamily, type EncodedTexFontId } from "./encoded-fonts.js";
+import { pdfLatexTextFontFace, pdfLatexTextFontId } from "./pdflatex-text-fonts.js";
+import { loadTexFileFonts, texFileFontsAvailable, type TexFileFontId } from "./tex-file-fonts.js";
 import {
   isTexFileFontPackage,
   texFileFontPackageUse,
@@ -151,9 +154,17 @@ const LUA_PACKAGES = new Set(["luacode", "luatexja", "luatexja-fontspec", "lua-u
 
 /** The engine a `% !TEX program = …` line names, as TeXShop, TeXstudio and LaTeX Workshop read it. */
 export function texEngineMagicComment(text: string): TexEngineName | undefined {
-  const magic = /^[ \t]*%[ \t]*!\s*TeX\s+(?:TS-)?program\s*=\s*([\w-]+)/imu.exec(text)?.[1]?.toLowerCase();
-  if (!magic) return undefined;
-  return magic.includes("lua") ? "lualatex" : magic.includes("xe") ? "xelatex" : "pdflatex";
+  return texEngineMagicCommentAt(text)?.engine;
+}
+
+/** The magic comment's engine (above) and its line's span, where a problem with the engine's fonts is reported. */
+export function texEngineMagicCommentAt(text: string): { readonly engine: TexEngineName; readonly span: Span } | undefined {
+  const match = /^[ \t]*%[ \t]*!\s*TeX\s+(?:TS-)?program\s*=\s*([\w-]+)/imu.exec(text);
+  const magic = match?.[1]?.toLowerCase();
+  if (!match || !magic) return undefined;
+  const engine = magic.includes("lua") ? "lualatex" : magic.includes("xe") ? "xelatex" : "pdflatex";
+  const from = match.index + (match[0].length - match[0].trimStart().length);
+  return { engine, span: { from, to: match.index + match[0].length } };
 }
 
 /**
@@ -173,19 +184,31 @@ export function texPreambleEngine(magic: TexEngineName | undefined, directlua: b
 }
 
 /**
- * The text encoding a preamble selects, when it is one whose fonts the
- * preview has (the EC and LH fonts of T1 and T2A), and whether its families
- * are all Computer Modern Roman.
+ * The text encoding a preamble selects, when the preview sets its text in
+ * the fonts pdfLaTeX loads for it rather than in LuaLaTeX's Latin Modern:
+ * T1's EC and T2A's LH faces, and, in a document that names pdfLaTeX (its
+ * `% !TEX program` line), OT1's Computer Modern faces and lmodern's Latin
+ * Modern Type 1 faces in OT1 and T1, with their TFM metrics.
  */
 export interface TexPreambleTextEncoding {
-  readonly encoding: "T1" | "T2A";
+  readonly encoding: "OT1" | "T1" | "T2A";
   /**
    * lmodern makes the families Latin Modern's, which T2A does not have:
    * NFSS substitutes T2A's default family, cmr, for sans and typewriter
    * text alike.
    */
   readonly romanOnly: boolean;
-  readonly span: Span;
+  /** lmodern makes the families Latin Modern's (OT1 and T1, in a document that names pdfLaTeX). */
+  readonly latinModern?: boolean;
+  /**
+   * The document names pdfLaTeX: Latin Modern families (lmodern's, or named
+   * by hand) are its Type 1 faces with their TFM metrics.
+   */
+  readonly pdfLatex?: boolean;
+  /** The `% !TEX program` line that names pdfLaTeX, where it is reported that its fonts cannot be read. */
+  readonly program?: Span;
+  /** The \usepackage that selects it (fontenc, babel, lmodern), when one does. */
+  readonly span?: Span;
 }
 
 export interface TexPreambleLanguageSetup {
@@ -204,7 +227,7 @@ const CYRILLIC_LANGUAGES = new Set(["russian", "ukrainian", "belarusian", "bulga
  * a babel language written in Cyrillic, when it is the main (last) language,
  * selects T2A (babel loads T2A for it if fontenc did not). With lmodern,
  * T1 text is Latin Modern's own T1 fonts, which the preview's Latin Modern
- * faces already are, so no encoding is reported; T2A text is all cmr
+ * faces stand for unless the document names pdfLaTeX; T2A text is all cmr
  * (`romanOnly`).
  *
  * Only pdfLaTeX reads input through these encodings. LuaLaTeX and XeLaTeX
@@ -212,13 +235,23 @@ const CYRILLIC_LANGUAGES = new Set(["russian", "ukrainian", "belarusian", "bulga
  * missing from T2A text there and Latin is set in Latin Modern anyway (the
  * kernel's default families): the preview's Latin Modern faces, which have
  * no Cyrillic, already show that.
+ *
+ * A document that names no engine is set as LuaLaTeX sets its OT1 text, in
+ * the OpenType Latin Modern faces. One whose `% !TEX program` line names
+ * pdfLaTeX (`explicit`) is set as pdfLaTeX sets it: OT1 text in Computer
+ * Modern, and lmodern's in Latin Modern's Type 1 faces, each with its TFM's
+ * metrics, read from the TeX installation (texEncodedTextFace).
  */
-export function texPreambleLanguageSetup(loads: readonly TexPackageLoad[], engine: () => TexEngineName): TexPreambleLanguageSetup {
+export function texPreambleLanguageSetup(
+  loads: readonly TexPackageLoad[],
+  engine: () => TexEngineName,
+  explicit?: { readonly engine: TexEngineName; readonly span: Span }
+): TexPreambleLanguageSetup {
   let encoding: { name: string; span: Span } | null = null;
   let mainLanguage: { name: string; span: Span } | null = null;
-  let lmodern = false;
+  let lmodern: Span | null = null;
   for (const load of loads) {
-    if (load.name === "lmodern") lmodern = true;
+    if (load.name === "lmodern") lmodern = load.span;
     if (load.name === "fontenc") {
       const last = load.options.at(-1);
       if (last) encoding = { name: last, span: load.span };
@@ -234,12 +267,99 @@ export function texPreambleLanguageSetup(loads: readonly TexPackageLoad[], engin
   // with hyph-ru; the other Cyrillic languages' patterns are not vendored.
   const hyphenation = mainLanguage?.name !== "russian" ? null : engine() === "pdflatex" ? "ru-t2a" : "ru";
   const t2a = cyrillic ? mainLanguage : encoding?.name === "T2A" ? encoding : null;
+  const pdfLatex = explicit?.engine === "pdflatex";
+  const named = pdfLatex ? { pdfLatex: true, program: explicit.span } : {};
   let textEncoding: TexPreambleTextEncoding | null = null;
-  if ((t2a || (encoding?.name === "T1" && !lmodern)) && engine() === "pdflatex") {
-    if (t2a) textEncoding = { encoding: "T2A", romanOnly: lmodern, span: t2a.span };
-    else if (encoding) textEncoding = { encoding: "T1", romanOnly: false, span: encoding.span };
+  if (t2a && engine() === "pdflatex") {
+    textEncoding = { encoding: "T2A", romanOnly: lmodern !== null, ...named, span: t2a.span };
+  } else if (encoding?.name === "T1" && (lmodern === null || pdfLatex) && engine() === "pdflatex") {
+    textEncoding = { encoding: "T1", romanOnly: false, ...(lmodern ? { latinModern: true } : {}), ...named, span: encoding.span };
+  } else if (pdfLatex && (encoding === null || encoding.name === "OT1")) {
+    const span = encoding?.span ?? lmodern;
+    textEncoding = { encoding: "OT1", romanOnly: false, ...(lmodern ? { latinModern: true } : {}), ...named, ...(span ? { span } : {}) };
   }
   return { textEncoding, frenchSpacing: cyrillic, hyphenation };
+}
+
+/** The NFSS families whose faces the preview has under a text encoding: Computer Modern's and Latin Modern's. */
+export type TexEncodedFontFamily = "cmr" | "cmss" | "cmtt" | "lmr" | "lmss" | "lmtt";
+
+/** Whether a family named by hand (\renewcommand{\sfdefault}{lmss}) is one of them. */
+export function isTexEncodedFontFamily(family: string | undefined): family is TexEncodedFontFamily {
+  return family === "cmr" || family === "cmss" || family === "cmtt" || family === "lmr" || family === "lmss" || family === "lmtt";
+}
+
+/** Whether pdfLaTeX's faces under `encoding` are read from the TeX installation: OT1's Computer Modern and Latin Modern's Type 1 faces. */
+export function texEncodingReadsTexFiles(encoding: TexPreambleTextEncoding): boolean {
+  return encoding.pdfLatex === true && (encoding.encoding === "OT1" || encoding.latinModern === true);
+}
+
+/**
+ * The face pdfLaTeX sets a role's text in under `encoding`, and the size it
+ * is loaded at: the EC or LH face of T1 and T2A, or, in a document that
+ * names pdfLaTeX, OT1's Computer Modern face or Latin Modern's Type 1 face,
+ * read from the TeX installation (pdflatex-text-fonts.ts); the family is the
+ * role's (`named`, a family named by hand or a package's), else the
+ * encoding's default (lmodern's, or cmr for every role in T2A with it).
+ * Null where the preview's OpenType Latin Modern faces set the text: Latin
+ * Modern without pdfLaTeX named, and the faces read from a TeX installation
+ * when the platform offers none.
+ */
+export function texEncodedTextFace(
+  encoding: TexPreambleTextEncoding,
+  role: "rm" | "sf" | "tt",
+  series: "m" | "b" | "bx",
+  shape: "n" | "it" | "sl" | "sc",
+  atPt: number,
+  documentClass: "standard" | "beamer" = "standard",
+  named?: string
+): { readonly id: EncodedTexFontId | TexFileFontId; readonly atPt: number } | null {
+  const own = role === "rm" ? "r" : role === "sf" ? "ss" : "tt";
+  const family: TexEncodedFontFamily = isTexEncodedFontFamily(named) ? named
+    : encoding.romanOnly ? "cmr" : encoding.latinModern ? `lm${own}` : `cm${own}`;
+  const latinModern = family.startsWith("lm");
+  if (latinModern || encoding.encoding === "OT1") {
+    // T2A has no Latin Modern; without pdfLaTeX named, LuaLaTeX's OpenType faces.
+    if (encoding.encoding === "T2A" || encoding.pdfLatex !== true || !texFileFontsAvailable()) return null;
+    const face = pdfLatexTextFontFace(encoding.encoding, family, series, shape, atPt, documentClass);
+    return face ? { id: pdfLatexTextFontId(face.tfm), atPt: face.atPt } : null;
+  }
+  return encodedTexFontFaceAt(encoding.encoding, family === "cmss" ? "cmss" : family === "cmtt" ? "cmtt" : "cmr", series, shape, atPt, documentClass) ?? null;
+}
+
+/** The faces text is mostly set in under `encoding`, at `atPt`: each role's upright, bold and italic. */
+export function texEncodedTextMainFaces(encoding: TexPreambleTextEncoding, roles: Iterable<"rm" | "sf" | "tt">, atPt: number, documentClass: "standard" | "beamer" = "standard"): Map<string, "rm" | "sf" | "tt"> {
+  const faces = new Map<string, "rm" | "sf" | "tt">();
+  for (const role of roles) {
+    for (const [series, shape] of [["m", "n"], ["bx", "n"], ["m", "it"]] as const) {
+      const face = texEncodedTextFace(encoding, role, series, shape, atPt, documentClass);
+      if (face && !faces.has(face.id)) faces.set(face.id, role);
+    }
+  }
+  return faces;
+}
+
+/** Loads the faces text is mostly set in under `encoding` (above: those read from the TeX installation, or the EC/LH family modules). */
+export function loadTexEncodedTextFaces(encoding: TexPreambleTextEncoding, roles: Iterable<"rm" | "sf" | "tt">, atPt: number, documentClass: "standard" | "beamer" = "standard"): Promise<void> {
+  const faces = texEncodedTextMainFaces(encoding, roles, atPt, documentClass);
+  const files = [...faces.keys()].filter(id => id.startsWith("tex:"));
+  const loads: Promise<void>[] = [loadTexFileFonts(files)];
+  if (encoding.encoding !== "OT1") {
+    const families = new Set([...faces].filter(([id]) => !id.startsWith("tex:"))
+      .map(([, role]) => encoding.romanOnly || role === "rm" ? "cmr" as const : role === "tt" ? "cmtt" as const : "cmss" as const));
+    for (const family of families) loads.push(loadEncodedTexFontFamily(encoding.encoding, family));
+  }
+  return Promise.all(loads).then(() => {});
+}
+
+/** How a preview reports that it cannot read pdfLaTeX's text fonts: there is no TeX installation. */
+export function texPdfLatexFontsUnavailableMessage(): string {
+  return "pdfLaTeX's text fonts are not available to this preview, which reads them from a TeX installation; Latin Modern is used instead.";
+}
+
+/** How a preview reports a pdfLaTeX text font the TeX installation lacks (`failure` as "cmr10.pfb not found"). */
+export function texPdfLatexFontsFilesMissingMessage(failure: string, source = "the TeX installation"): string {
+  return `pdfLaTeX's text fonts: ${failure} in ${source}. Latin Modern is used instead.`;
 }
 
 /** A font package a preamble loads (times, helvet, …), at its \usepackage. */

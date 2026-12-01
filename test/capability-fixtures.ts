@@ -420,6 +420,9 @@ Alpha.\newpage Beta.\par\framebreak Gamma.
 \begin{document}\begin{frame}{Заголовок}Привет, мир! \textbf{Жирный} и \emph{курсив}.\end{frame}\end{document}`,
   text_font_packages: String.raw`\documentclass{standalone}\usepackage[T1]{fontenc}\usepackage{mathptmx}\usepackage[scaled=.9]{helvet}\usepackage{inconsolata}\usepackage{tikz}
 \begin{document}\begin{tikzpicture}\node {Times, \textsf{Helvetica} and \texttt{Inconsolata}};\end{tikzpicture}\end{document}`,
+  pdflatex_text_fonts: String.raw`% !TEX program = pdflatex
+\documentclass{standalone}\usepackage{tikz}
+\begin{document}\begin{tikzpicture}\node[text width=3cm] {Ax\\Ax \textbf{bold} \texttt{it's}};\end{tikzpicture}\end{document}`,
   beamer_font_packages: String.raw`\documentclass{beamer}\usepackage{times}\usepackage[scaled=0.92]{helvet}
 \begin{document}\begin{frame}{Title}Helvetica text, \textrm{Times}, \texttt{Courier} and Caf\'e.\end{frame}\end{document}`,
   beamer_float_captions: String.raw`\documentclass{beamer}

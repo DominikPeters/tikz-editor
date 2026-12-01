@@ -46,6 +46,7 @@ const outlines = all.filter((path) => path.startsWith(join(fontData, "outlines")
 const encoded = all.filter((path) => path.startsWith(join(fontData, "encoded") + "/"));
 const bbm = all.filter((path) => path.startsWith(join(fontData, "bbm") + "/"));
 const lazyMetrics = all.filter((path) => path.startsWith(join(fontData, "lazy-metrics") + "/"));
+const pdflatexTextIndex = join(fontData, "pdflatex-text", "index.generated.ts");
 const dist = files(distDir);
 const report = {
   source: {
@@ -55,6 +56,7 @@ const report = {
     bbmFonts: measure(bbm),
     lazyMetrics: measure(lazyMetrics),
     texFileFaces: measure(all.filter((path) => path === texFileFaces)),
+    pdflatexTextIndex: measure(all.filter((path) => path === pdflatexTextIndex)),
   },
   dist: existsSync(distDir) ? {
     dir: relative(root, distDir),
@@ -76,6 +78,7 @@ const rows = [
   ["source: encoded fonts (T1/T2A/TS1)", report.source.encodedFonts, baseline?.source?.encodedFonts],
   ["source: font package faces (times…)", report.source.texFileFaces, baseline?.source?.texFileFaces],
   ["source: bbm fonts (\\mathbbm)", report.source.bbmFonts, baseline?.source?.bbmFonts],
+  ["source: pdfLaTeX OT1/lmodern face table", report.source.pdflatexTextIndex, baseline?.source?.pdflatexTextIndex],
   ...(report.dist ? [
     [`dist: ${report.dist.dir} total`, report.dist.total, baseline?.dist?.total],
     [`dist: ${report.dist.dir} js`, report.dist.javascript, baseline?.dist?.javascript],

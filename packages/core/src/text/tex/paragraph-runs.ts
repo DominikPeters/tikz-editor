@@ -696,6 +696,8 @@ function texTextFontAllowsAutomaticHyphenation(font: ResolvedTexFont): boolean {
     font.id.startsWith("cmtt") ||
     font.id.startsWith("lmmono") ||
     font.id.startsWith("lmmonolt") ||
+    // The EC and LH typewriter faces: T1's and T2A's cmtt set \hyphenchar -1 too.
+    /^(?:ec|la)(?:tt|st|it|tc)\d{4}$/u.test(font.id) ||
     !texFileFontHyphenates(font.id)
   );
 }

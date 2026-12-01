@@ -7,6 +7,7 @@ import {
   mayLoadTexMathFontPackage,
   texPreambleMathFontPackageUses,
   texPreambleFontPackages,
+  texEngineMagicCommentAt,
   texPreambleLanguageSetup,
   type TexFamilyDefaultLoad,
   type TexFontPackageLoad,
@@ -17,9 +18,11 @@ import {
 } from "../../text/tex/fonts/preamble-fonts.js";
 
 /**
- * The text encoding a deck's preamble selects, when it is one whose fonts
- * the preview has (the EC and LH fonts of T1 and T2A), and whether its
- * families are all Computer Modern Roman (text/tex/fonts/preamble-fonts.ts).
+ * The text encoding a deck's preamble selects, when the preview sets its
+ * text in the fonts pdfLaTeX loads for it (the EC and LH fonts of T1 and
+ * T2A; in a deck that names pdfLaTeX, OT1's Computer Modern fonts and
+ * lmodern's Type 1 fonts), and whether its families are all Computer Modern
+ * Roman (text/tex/fonts/preamble-fonts.ts).
  */
 export type BeamerTextEncoding = TexPreambleTextEncoding;
 
@@ -48,7 +51,8 @@ function beamerPreamblePackageLoads(document: BeamerDocumentModel): TexPackageLo
 
 /**
  * The preamble's text encoding: fontenc's last option, or T2A for a babel
- * main language written in Cyrillic, under pdfLaTeX (texPreambleLanguageSetup).
+ * main language written in Cyrillic, under pdfLaTeX, and OT1 in a deck whose
+ * `% !TEX program` line names pdfLaTeX (texPreambleLanguageSetup).
  */
 export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTextEncoding | null {
   return scanBeamerLanguageSetup(document).textEncoding;
@@ -58,9 +62,10 @@ export function scanBeamerTextEncoding(document: BeamerDocumentModel): BeamerTex
 export function scanBeamerLanguageSetup(document: BeamerDocumentModel, before?: number): BeamerLanguageSetup {
   const preamble = document.preamble.span;
   const text = document.source.slice(preamble.from, preamble.to);
+  const magic = texEngineMagicCommentAt(document.source.slice(0, preamble.to));
   // `before`: what the packages loaded up to there select (a theme's lengths in em and ex).
-  const setup = /fontenc|babel/u.test(text)
-    ? texPreambleLanguageSetup(before === undefined ? beamerPreamblePackageLoads(document) : beamerPreamblePackageLoads(document).filter(load => load.span.from < before), () => beamerTexEngine(document.source))
+  const setup = /fontenc|babel/u.test(text) || magic?.engine === "pdflatex"
+    ? texPreambleLanguageSetup(before === undefined ? beamerPreamblePackageLoads(document) : beamerPreamblePackageLoads(document).filter(load => load.span.from < before), () => beamerTexEngine(document.source), magic)
     : { textEncoding: null, frenchSpacing: false, hyphenation: null };
   if (!/frenchspacing/u.test(text)) return setup;
   // \frenchspacing or \nonfrenchspacing in the preamble, outside a group or
