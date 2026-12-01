@@ -71,8 +71,12 @@ export function parseEncodedTexFontFamily(serialized: string): EncodedTexFontFam
   return value as unknown as EncodedTexFontFamily;
 }
 
-/** One face of a family as the shaper reads fonts: metrics in design-size units, keyed by code point. */
-export function unpackEncodedTexFont(family: EncodedTexFontFamily, face: string): GeneratedTexFont | undefined {
+/**
+ * One face of a family as the shaper reads fonts: metrics in design-size
+ * units, keyed by code point. `boundaryChar` is the code of the TFMs'
+ * boundary character (slot 23 in every EC and LH font).
+ */
+export function unpackEncodedTexFont(family: EncodedTexFontFamily, face: string, boundaryChar?: number): GeneratedTexFont | undefined {
   const data = family.faces[face];
   if (!data) return undefined;
   const [widths, heights, depths, italics, kerns, ligatureMask] = data.index.map(entry => family.indices[entry] ?? []);
@@ -125,5 +129,6 @@ export function unpackEncodedTexFont(family: EncodedTexFontFamily, face: string)
     chars,
     ligKerns,
     ligKernEncoding: "unicode",
+    ...(boundaryChar !== undefined ? { boundaryChar } : {}),
   };
 }

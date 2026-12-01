@@ -210,5 +210,6 @@ export function tfmToGeneratedTexFont(
     chars,
     ligKerns,
     ...(options.unicode === true ? { ligKernEncoding: "unicode" as const } : {}),
+    ...(tfm.boundaryChar !== undefined && codes(tfm.boundaryChar)[0] !== undefined ? { boundaryChar: codes(tfm.boundaryChar)[0] } : {}),
   };
 }
