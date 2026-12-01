@@ -53,6 +53,7 @@ import {
   type TexSpaceGlueProfile,
 } from "./ir.js";
 import { roundTexPt } from "./fonts/units.js";
+import { texRightBoundaryKern } from "./shaping/shape.js";
 /** Plain TeX and LaTeX set `\\scriptspace` to 0.5pt. */
 const TEX_SCRIPT_SPACE_PT = 0.5;
 import {
@@ -2419,8 +2420,28 @@ function insertTextBoundaryKerns(
       }
     }
     result.push(item);
+    if (item.kind === "text" && item.font.data.boundaryChar !== undefined) {
+      // The word ends here unless a run of the same font continues it.
+      const next = items[index + 1];
+      if (next?.kind !== "text" || !sameTexFont(next.font, item.font)) {
+        const width = rightBoundaryKernWidth(item, metricProvider);
+        if (Math.abs(width) > 0.00001) {
+          result.push({ kind: "kern", sourceStart: item.sourceEnd, sourceEnd: item.sourceEnd, font: item.font, width });
+        }
+      }
+    }
   }
   return result;
+}
+
+/** The kern after a run's last glyph and the font's boundary character (texRightBoundaryKern). */
+function rightBoundaryKernWidth(item: TexLayoutTextItem, metricProvider: TexMetricProvider): TexLength {
+  const shaped = metricProvider.shapeText(item.text, item.font).items;
+  for (let index = shaped.length - 1; index >= 0; index--) {
+    const glyph = shaped[index];
+    if (glyph?.kind === "glyph") return texLength(texRightBoundaryKern(item.font, glyph.code));
+  }
+  return texLength(0);
 }
 
 /**

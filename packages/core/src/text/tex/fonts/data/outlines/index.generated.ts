@@ -117,4 +117,9 @@ export const TEX_GLYPH_OUTLINE_LOADERS: Readonly<Record<string, () => Promise<{ 
   "lmromanslant9-regular": () => import("./lmromanslant9-regular.generated.js"),
   "lmromanslant12-regular": () => import("./lmromanslant12-regular.generated.js"),
   "lmromanslant17-regular": () => import("./lmromanslant17-regular.generated.js"),
+  "mathkerncmssi8": () => import("./mathkerncmssi8.generated.js"),
+  "mathkerncmssi9": () => import("./mathkerncmssi9.generated.js"),
+  "mathkerncmssi10": () => import("./mathkerncmssi10.generated.js"),
+  "mathkerncmssi12": () => import("./mathkerncmssi12.generated.js"),
+  "mathkerncmssi17": () => import("./mathkerncmssi17.generated.js"),
 };

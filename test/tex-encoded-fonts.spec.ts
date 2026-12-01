@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   encodedTexFont,
@@ -9,6 +11,8 @@ import {
   type EncodedTexFontShape,
 } from "../packages/core/src/text/tex/fonts/encoded-fonts.js";
 import { loadTexGlyphOutlines, texGlyphOutline } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
+import { texEncodingSlotCodes } from "../packages/core/src/text/tex/fonts/tex-files/encodings.js";
+import { readTfm } from "../packages/core/src/text/tex/fonts/tex-files/tfm.js";
 import { computerModernTexMetricProvider, texLength } from "../packages/core/src/text/tex/index.js";
 
 // pdfLaTeX with \usepackage[T1,T2A]{fontenc}\usepackage[utf8]{inputenc}:
@@ -71,6 +75,25 @@ describe("T1 and T2A text fonts", () => {
     expect(glyphs("AV")).toEqual([0x41, "kern", 0x56]);
     // T1's << ligature is the guillemet, as in TeX.
     expect(glyphs("<<")).toEqual([0xab]);
+  });
+
+  it("has the boundary character of the EC and LH TFMs, slot 23", async () => {
+    const t1 = await texEncodingSlotCodes("T1");
+    const t2a = await texEncodingSlotCodes("T2A");
+    for (const face of ["ecss1095", "ecrm1000", "ectt1000", "ecsi0800"]) expect(encodedTexFont(face)?.boundaryChar, face).toBe(t1(23)[0]);
+    for (const face of ["lass1095", "larm1000", "latt1000"]) expect(encodedTexFont(face)?.boundaryChar, face).toBe(t2a(23)[0]);
+    const tfm = (file: string) => {
+      try {
+        const path = execFileSync("kpsewhich", [file], { encoding: "utf8" }).trim();
+        return path ? readTfm(readFileSync(path)) : null;
+      } catch {
+        return null;
+      }
+    };
+    for (const file of ["ecss1095.tfm", "ecrm1000.tfm", "larm1000.tfm"]) {
+      const read = tfm(file);
+      if (read) expect(read.boundaryChar, file).toBe(23);
+    }
   });
 
   it("picks the nearest size NFSS has for sizes between its steps", () => {

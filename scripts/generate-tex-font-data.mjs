@@ -72,8 +72,15 @@ const DEFAULT_FONTS = [
   "cmss9",
   "cmss12",
   "cmss17",
+  // sansmathaccent's math letters for Beamer under pdfLaTeX (OT1/mathkerncmss/m/sl):
+  // cmssi's metrics with kerns for accents against the skewchar, drawn from cmssi*.pfb.
+  "mathkerncmssi8",
+  "mathkerncmssi9",
+  "mathkerncmssi10",
+  "mathkerncmssi12",
+  "mathkerncmssi17",
 ];
-const DEFERRED_FONT_NAMES = new Set(DEFAULT_FONTS.slice(-15));
+const DEFERRED_FONT_NAMES = new Set(DEFAULT_FONTS.slice(DEFAULT_FONTS.indexOf("cmr12")));
 const DEFERRED_OTF_FONT_NAMES = new Set(["lmromandemi10-regular", "firasans-light", "firasans-lightitalic", "firasans-regular", "firasans-italic"]);
 // Keep the generated Latin Modern tables compact while covering the characters
 // people routinely type in prose.  U+0080..U+009F are controls, so deliberately
