@@ -102,6 +102,22 @@ function parsedOnce<T>(bytes: Uint8Array, parse: (bytes: Uint8Array) => T): T {
 }
 
 /**
+ * A typewriter face's slot codes: cmtt's layout (OT1 typewriter faces such
+ * as ot1-zi4r and pcrr7t) has ASCII in slots 33–126 and the visible space
+ * ␣ in slot 32, where the OT1 table names roman's characters (“ in 92, –
+ * in 123). Those stay the slots' later codes, as in TeX, whose
+ * \textendash is slot 123 in any OT1 face. T1's table agrees already.
+ */
+function typewriterSlotCodes(codingScheme: string, codes: (slot: number) => readonly number[]): (slot: number) => readonly number[] {
+  if (!/TYPEWRITER/iu.test(codingScheme)) return codes;
+  return (slot: number) => {
+    if (slot < 32 || slot > 126) return codes(slot);
+    const own = slot === 32 ? 0x2423 : slot;
+    return [own, ...codes(slot).filter(code => code !== own)];
+  };
+}
+
+/**
  * Reads the font `name` (a TFM name such as `ptmr8t`). `codes` gives the
  * code points of each slot when the font's encoding has a Unicode table
  * (encodings.ts); without it the font is keyed by slot.
@@ -141,7 +157,7 @@ export async function loadTexFontFromFiles(
     for (const slot of tfm.chars.keys()) outlines.set(slot, rawOutline(font, slot, 1, 0, 0));
   }
 
-  const slotCodes = codes ?? ((slot: number) => [slot]);
+  const slotCodes = codes ? typewriterSlotCodes(tfm.codingScheme, codes) : (slot: number) => [slot];
   const slotOf = new Map<number, number>();
   for (const slot of tfm.chars.keys()) for (const code of slotCodes(slot)) if (!slotOf.has(code)) slotOf.set(code, slot);
   return {

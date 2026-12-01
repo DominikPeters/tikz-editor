@@ -104,7 +104,7 @@ After.
 Before.
 ${UNSUPPORTED_ENVIRONMENT}
 Between.
-\begin{verbatim}second opaque region\end{verbatim}
+\begin{Verbatim}second opaque region\end{Verbatim}
 After.
 \end{${environment}}`);
     const result = await renderBeamerFrame(source);

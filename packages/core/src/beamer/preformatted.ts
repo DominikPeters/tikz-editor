@@ -56,18 +56,55 @@ function preambleUpquote(source: string): { readonly verbatim: boolean; readonly
  * Whether the frame around `at` is fragile (`[fragile]`, `[containsverbatim]`):
  * Beamer then reads its body afresh, so verbatim material's catcodes (and
  * \@noligs) take effect; otherwise the body was read as an argument first.
+ * Material outside any frame is read where it stands. The keys are
+ * beamerbaseframe.sty's: `fragile` (true, singleslide or false) and
+ * `containsverbatim` (true or false), the last one deciding.
  */
 function fragileFrameAt(source: string, frames: readonly { readonly span: { readonly from: number; readonly to: number }; readonly beginEnd: number }[], at: number): boolean {
   const frame = frames.filter(each => each.span.from <= at && at < each.span.to).at(-1);
-  if (!frame) return false;
+  if (!frame) return true;
   const options = /^\s*(?:<[^>]*>\s*)?\[([^\]]*)\]/u.exec(source.slice(frame.beginEnd, frame.beginEnd + 400))?.[1] ?? "";
-  return options.split(",").some(option => /^\s*(?:fragile(?:\s*=.*)?|containsverbatim)\s*$/u.test(option));
+  let fragile = false;
+  for (const option of options.split(",")) {
+    const key = /^\s*(fragile|containsverbatim)\s*(?:=\s*\{?\s*([A-Za-z]*)\s*\}?\s*)?$/u.exec(option);
+    if (key) fragile = (key[2] ?? "true") !== "false";
+  }
+  return fragile;
 }
 
-/** Lower exact source characters into unbreakable TT lines. alltt retains
- * TeX control sequences and groups; listings treats them as literal code. */
+const PREFORMATTED_ENVIRONMENTS: readonly string[] = ["lstlisting", "alltt", "verbatim", "verbatim*", "semiverbatim"];
+const PREFORMATTED_SOURCE = /\\begin\s*\{(?:lstlisting|alltt|verbatim\*?|semiverbatim)\}|\\verb(?![A-Za-z@])/u;
+/** LaTeX's \verbatim@font, which verbatim, alltt, semiverbatim and \verb select. */
+const VERBATIM_FONT = "\\normalfont\\ttfamily";
+
+/**
+ * `\verb` from the end of its control word: `\verb*` sets spaces visibly,
+ * spaces before the delimiter are skipped (\@sverb), and the material ends
+ * at the delimiter's next occurrence on the line; `closed` is false when
+ * the line ends first ("\verb ended by end of line").
+ */
+function readVerb(text: string, from: number): { readonly star: boolean; readonly bodyFrom: number; readonly bodyTo: number; readonly to: number; readonly closed: boolean } {
+  let at = from;
+  const star = text[at] === "*";
+  if (star) at++;
+  while (text[at] === " " || text[at] === "\t") at++;
+  const delimiter = text[at];
+  if (delimiter === undefined || delimiter === "\n" || delimiter === "\r") return { star, bodyFrom: at, bodyTo: at, to: at, closed: false };
+  const bodyFrom = at + 1;
+  let close = bodyFrom;
+  while (close < text.length && text[close] !== delimiter && text[close] !== "\n" && text[close] !== "\r") close++;
+  return text[close] === delimiter
+    ? { star, bodyFrom, bodyTo: close, to: close + 1, closed: true }
+    : { star, bodyFrom, bodyTo: close, to: close, closed: false };
+}
+
+/**
+ * Lower exact source characters into unbreakable TT lines. alltt and
+ * semiverbatim retain TeX control sequences and groups; verbatim, `\verb`
+ * and listings treat them as literal code.
+ */
 export function projectBeamerPreformatted(mapped: MappedText, source: string, diagnostics: Diagnostic[], theme?: ResolvedBeamerTheme, surroundingFont?: { sizePt: number; lineHeightPt: number }): MappedText {
-  if (!/\\begin\s*\{(?:lstlisting|alltt)\}/u.test(mapped.text)) return mapped;
+  if (!PREFORMATTED_SOURCE.test(mapped.text)) return mapped;
   const { syntax } = createBeamerSyntaxContext(mapped.text);
   const document = createBeamerSyntaxContext(source).syntax;
   const documentEnvironments = [...matchTexSyntaxEnvironments(document).values()];
@@ -75,15 +112,71 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
   const frames = documentEnvironments.filter(env => env.name === "frame").map(env => ({ span: env.span, beginEnd: env.begin.span.to }));
   let upquote: ReturnType<typeof preambleUpquote> | undefined;
   const pieces: MappedText[] = []; let cursor = 0;
-  for (const env of matchTexSyntaxEnvironments(syntax).values()) {
-    if (!["lstlisting", "alltt"].includes(env.name) || env.span.from < cursor) continue;
-    const hit = projectInputRange(mapped.sourceMap, env.span.from, env.span.to);
-    const owner = hit.kind === "source-range" ? { from: hit.from, to: hit.to } : { from: 0, to: 0 };
-    const generated = (text: string, from?: number, to?: number) => {
-      const hit = from !== undefined && to !== undefined ? projectInputRange(mapped.sourceMap, from, to) : null;
-      return createGeneratedMappedText(text, "Beamer preformatted text", hit?.kind === "source-range" ? { from: hit.from, to: hit.to } : owner);
-    };
-    const configuredPackage = env.name === "lstlisting" && document.controls.some(command => {
+  const environments = [...matchTexSyntaxEnvironments(syntax).values()].filter(env => PREFORMATTED_ENVIRONMENTS.includes(env.name));
+  const verbs = syntax.controls.filter(control => control.name === "verb" && !environments.some(env => env.span.from <= control.span.from && control.span.from < env.span.to));
+  const items = [
+    ...environments.map(env => ({ kind: "environment" as const, from: env.span.from, env })),
+    ...verbs.map(control => ({ kind: "verb" as const, from: control.span.from, control })),
+  ].sort((left, right) => left.from - right.from);
+  const sourceSpan = (from: number, to: number) => {
+    const hit = projectInputRange(mapped.sourceMap, from, to);
+    return hit.kind === "source-range" ? { from: hit.from, to: hit.to } : { from: 0, to: 0 };
+  };
+  for (const item of items) {
+    if (item.from < cursor) continue;
+    if (item.kind === "verb") {
+      // \verb: unbreakable typewriter material, its spaces kept (\@vobeyspaces).
+      const verb = readVerb(mapped.text, item.control.commandSpan.to);
+      const owner = sourceSpan(item.control.span.from, verb.to);
+      const fragile = fragileFrameAt(source, frames, owner.from);
+      if (!fragile) {
+        diagnostics.push({ severity: "error", code: "beamer-verbatim-needs-fragile", message: "\\verb needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX reports an error here.", span: owner });
+      } else if (!verb.closed) {
+        diagnostics.push({ severity: "error", code: "beamer-verb-unterminated", message: "\\verb has no closing delimiter on its line. LaTeX ends it at the line end and reports an error.", span: owner });
+      }
+      upquote ??= preambleUpquote(source);
+      const generated = (text: string, from?: number, to?: number) =>
+        createGeneratedMappedText(text, "Beamer preformatted text", from !== undefined && to !== undefined ? sourceSpan(from, to) : owner);
+      const characters = verbatimCharacters(mapped, verb.bodyFrom, verb.bodyTo, generated, { visibleSpaces: verb.star, straightQuotes: upquote.verbatim });
+      pieces.push(sliceMappedText(mapped, cursor, item.from), generated(`\\mbox{${VERBATIM_FONT} `), ...characters, generated("}"));
+      cursor = verb.to;
+      continue;
+    }
+    const env = item.env;
+    const name = env.name;
+    const owner = sourceSpan(env.span.from, env.span.to);
+    const generated = (text: string, from?: number, to?: number) =>
+      createGeneratedMappedText(text, "Beamer preformatted text", from !== undefined && to !== undefined ? sourceSpan(from, to) : owner);
+    const fragile = fragileFrameAt(source, frames, owner.from);
+    if (!fragile && (name === "alltt" || name === "semiverbatim")) {
+      // Outside a fragile frame Beamer has read the frame's body as an
+      // argument: its spaces and line ends are tokens already, so the
+      // material is one typewriter paragraph (semiverbatim's \\ is still \char`\\).
+      const body: MappedText[] = [];
+      let from = env.begin.span.to;
+      // The syntax index masks the body: find its \\, \{ and \} (not in a
+      // comment) here. Each is \char`\x, whose number takes one optional
+      // space after it: the space token a run of blanks or a line end is.
+      for (let at = from; name === "semiverbatim" && at < env.end.span.from; at++) {
+        const char = mapped.text[at];
+        if (char === "%") {
+          while (at < env.end.span.from && mapped.text[at] !== "\n") at++;
+        } else if (char === "\\" && "\\{}".includes(mapped.text[at + 1] ?? "")) {
+          const space = /^[ \t]*(?:\r?\n(?![ \t]*\r?\n)[ \t]*)?/u.exec(mapped.text.slice(at + 2, env.end.span.from))?.[0] ?? "";
+          body.push(sliceMappedText(mapped, from, at), generated(mapped.text[at + 1] === "\\" ? "\\textbackslash{}" : `\\${mapped.text[at + 1]}{}`, at, at + 2 + space.length));
+          from = at + 2 + space.length;
+          at = from - 1;
+        } else if (char === "\\") at++;
+      }
+      body.push(sliceMappedText(mapped, from, env.end.span.from));
+      pieces.push(sliceMappedText(mapped, cursor, env.span.from), generated(`\\begin{flushleft}${VERBATIM_FONT} `), ...body, generated("\\end{flushleft}"));
+      cursor = env.span.to;
+      continue;
+    }
+    if (!fragile && (name === "verbatim" || name === "verbatim*")) {
+      diagnostics.push({ severity: "error", code: "beamer-verbatim-needs-fragile", message: `The ${name} environment needs a fragile frame: add [fragile] to the frame's options. Without it, LaTeX stops with an error.`, span: owner });
+    }
+    const configuredPackage = name === "lstlisting" && document.controls.some(command => {
       if (command.name !== "usepackage" && command.name !== "RequirePackage") return false;
       const option = document.argumentAfter(command.span.to, "optional", source.length);
       const names = option && document.argumentAfter(option.span.to, "required", source.length);
@@ -93,9 +186,9 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
     let localUpquote: string | undefined;
     // The shared syntax index deliberately masks a listing's body, including
     // its optional header. Read that balanced header before consuming code.
-    const local = env.name === "lstlisting"
+    const local = name === "lstlisting"
       ? readListingsOptions(mapped.text, env.begin.span.to, env.end.span.from) : null;
-    if (env.name === "lstlisting") {
+    if (name === "lstlisting") {
       for (const command of document.controlsIn({ from: 0, to: owner.from })) {
         if (command.name !== "lstset" || scopes.some(scope => scope.contentSpan.from <= command.span.from && command.span.to <= scope.contentSpan.to && !(scope.contentSpan.from <= owner.from && owner.from < scope.contentSpan.to))) continue;
         const arg = document.argumentAfter(command.span.to, "required", source.length);
@@ -115,75 +208,137 @@ export function projectBeamerPreformatted(mapped: MappedText, source: string, di
     }
     let start = local?.to ?? env.begin.span.to, end = env.end.span.from;
     const opening = /^[ \t]*(?:\r\n|\n|\r)/u.exec(mapped.text.slice(start, end)); if (opening) start += opening[0].length;
-    const closing = /(?:\r\n|\n|\r)[ \t]*$/u.exec(mapped.text.slice(start, end)); if (closing) end = start + closing.index;
-    let basic = env.name === "alltt" ? "\\ttfamily" : options.get("basicstyle") ?? "";
-    // listings and alltt in a fragile frame set \@noligs' characters apart, and
-    // with upquote ' and ` as \textquotesingle and \textasciigrave (TS1).
+    // TeX ends the last line at the line end before \end{...}; spaces
+    // before it (an indented \end) are a line of their own, but listings
+    // drops that last blank line.
+    const closing = (name === "lstlisting" ? /(?:\r\n|\n|\r)[ \t]*$/u : /(?:\r\n|\n|\r)$/u).exec(mapped.text.slice(start, end)); if (closing) end = start + closing.index;
+    let basic = name === "lstlisting" ? options.get("basicstyle") ?? "" : VERBATIM_FONT;
+    // listings, and verbatim material in a fragile frame, set \@noligs'
+    // characters apart, and with upquote ' and ` as \textquotesingle and
+    // \textasciigrave (TS1). semiverbatim does neither.
     upquote ??= preambleUpquote(source);
     const isTrue = (value: string | undefined) => value === "true" || value === "t";
-    const noLigatures = env.name === "lstlisting" || fragileFrameAt(source, frames, owner.from);
-    const straightQuotes = env.name === "lstlisting"
+    const literal = name === "verbatim" || name === "verbatim*";
+    const noLigatures = name === "lstlisting" || literal || (name === "alltt" && fragile);
+    const straightQuotes = name === "lstlisting"
       // The package's \lstset{upquote} at \begin{document} follows the preamble's \lstset.
       ? localUpquote !== undefined ? isTrue(localUpquote) : upquote.listings || isTrue(options.get("upquote"))
       : noLigatures && upquote.verbatim;
     const tabsize = Number(options.get("tabsize") ?? 8);
-    if ((env.name === "lstlisting" && (!/\\ttfamily\b/u.test(basic) || /[^\x20-\x7e\t\r\n]/u.test(mapped.text.slice(start, end)) || (options.get("language") === "Python" && (/"{3}|'{3}/u.test(mapped.text.slice(start, end)) || (options.get("showstringspaces") !== "false" && /"[^"\n]* [^"\n]*"|'[^'\n]* [^'\n]*'/u.test(mapped.text.slice(start, end))))))) || !Number.isInteger(tabsize) || tabsize < 1 || tabsize > 32 || !/^(?:\s|\\(?:ttfamily|small|footnotesize|scriptsize|tiny|normalsize|bfseries|mdseries|itshape|upshape))*$/u.test(basic)) {
+    if ((name === "lstlisting" && (!/\\ttfamily\b/u.test(basic) || /[^\x20-\x7e\t\r\n]/u.test(mapped.text.slice(start, end)) || (options.get("language") === "Python" && (/"{3}|'{3}/u.test(mapped.text.slice(start, end)) || (options.get("showstringspaces") !== "false" && /"[^"\n]* [^"\n]*"|'[^'\n]* [^'\n]*'/u.test(mapped.text.slice(start, end))))))) || !Number.isInteger(tabsize) || tabsize < 1 || tabsize > 32 || !/^(?:\s|\\(?:normalfont|ttfamily|small|footnotesize|scriptsize|tiny|normalsize|bfseries|mdseries|itshape|upshape))*$/u.test(basic)) {
       diagnostics.push({ severity: "warning", code: "beamer-listings-unsupported-options", message: "Unsupported listing font style or tab size.", span: owner }); continue;
     }
-    for (const [name, size, skip] of beamerNamedFontSizes(theme)) {
-      basic = basic.replace(new RegExp(`\\\\${name}(?![A-Za-z])`, "gu"), `\\fontsize{${size}pt}{${skip}pt}\\selectfont`);
+    for (const [size, sizePt, skip] of beamerNamedFontSizes(theme)) {
+      basic = basic.replace(new RegExp(`\\\\${size}(?![A-Za-z])`, "gu"), `\\fontsize{${sizePt}pt}{${skip}pt}\\selectfont`);
     }
     // A following named-size declaration selects its own baseline register.
     // The paragraph frontend otherwise retains the surrounding class register.
     const following = /^\s*\\([A-Za-z]+)/u.exec(mapped.text.slice(env.span.to));
-    const followingSkip = beamerNamedFontSizes(theme).find(([name]) => name === following?.[1])?.[2]
+    const followingSkip = beamerNamedFontSizes(theme).find(([size]) => size === following?.[1])?.[2]
       ?? theme?.fonts["normal-text"].lineHeightPt ?? 13.6;
     const lines: MappedText[] = [];
     for (let offset = start; offset <= end;) {
       const next = mapped.text.indexOf("\n", offset), lineEnd = next < 0 || next > end ? end : next;
-      const raw = mapped.text.slice(offset, lineEnd).replace(/\r$/u, "");
-      const rendered: MappedText[] = []; let column = 0;
-      const tokens = env.name === "lstlisting" && options.get("language") === "Python"
-        ? [...raw.matchAll(/#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_]\w*\b|./gu)]
-        : [...raw.matchAll(/./gu)];
-      for (const token of tokens) {
-        const text = token[0], at = offset + token.index;
-        const style = env.name !== "lstlisting" || options.get("language") !== "Python" ? undefined : text.startsWith("#") ? options.get("commentstyle") ?? "\\itshape" : /^["']/u.test(text) ? options.get("stringstyle") : pythonKeywords.has(text) ? options.get("keywordstyle") ?? "\\bfseries" : undefined;
-        if (style) rendered.push(generated(`{${style} `));
-        for (let i = 0; i < text.length; i++) {
-          const char = text.charAt(i);
-          if (char === " " || char === "\t") {
-            const count = char === "\t" ? tabsize - column % tabsize : 1;
-            // A typewriter space has the same width as its zero glyph.
-            rendered.push(generated("\\hphantom{0}".repeat(count), at + i, at + i + 1)); column += count;
-          } else {
-            if (straightQuotes && char === "'") rendered.push(generated("\\textquotesingle{}", at + i, at + i + 1));
-            else if (straightQuotes && char === "`") rendered.push(generated("\\textasciigrave{}", at + i, at + i + 1));
-            else if (noLigatures && NO_LIGATURES.includes(char) && !(env.name === "lstlisting" && char === "-")) {
-              rendered.push(generated("\\kern0pt "), sliceMappedText(mapped, at + i, at + i + 1));
-            } else if (env.name === "alltt" && !"#$%&_~^".includes(char)) rendered.push(sliceMappedText(mapped, at + i, at + i + 1));
-            else if ("#$%&_{}".includes(char)) rendered.push(generated(`\\${char}`, at + i, at + i + 1));
-            else if (env.name === "lstlisting" && char === "-") rendered.push(generated("\\mbox{-}", at + i, at + i + 1));
-            else if (char === "\\") rendered.push(generated("\\textbackslash{}", at + i, at + i + 1));
-            else if (char === "^" || char === "~") rendered.push(generated(char === "^" ? "\\textasciicircum{}" : "\\textasciitilde{}", at + i, at + i + 1));
-            else rendered.push(sliceMappedText(mapped, at + i, at + i + 1));
-            column++;
+      let raw = mapped.text.slice(offset, lineEnd).replace(/\r$/u, "");
+      // TeX drops the spaces that end an input line.
+      if (name !== "lstlisting" && lineEnd !== env.end.span.from) raw = raw.replace(/ +$/u, "");
+      let rendered: MappedText[] = [];
+      if (name === "lstlisting") {
+        let column = 0;
+        const tokens = options.get("language") === "Python"
+          ? [...raw.matchAll(/#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_]\w*\b|./gu)]
+          : [...raw.matchAll(/./gu)];
+        for (const token of tokens) {
+          const text = token[0], at = offset + token.index;
+          const style = options.get("language") !== "Python" ? undefined : text.startsWith("#") ? options.get("commentstyle") ?? "\\itshape" : /^["']/u.test(text) ? options.get("stringstyle") : pythonKeywords.has(text) ? options.get("keywordstyle") ?? "\\bfseries" : undefined;
+          if (style) rendered.push(generated(`{${style} `));
+          for (let i = 0; i < text.length; i++) {
+            const char = text.charAt(i);
+            if (char === " " || char === "\t") {
+              const count = char === "\t" ? tabsize - column % tabsize : 1;
+              // A typewriter space has the same width as its zero glyph.
+              rendered.push(generated("\\hphantom{0}".repeat(count), at + i, at + i + 1)); column += count;
+            } else {
+              if (straightQuotes && char === "'") rendered.push(generated("\\textquotesingle{}", at + i, at + i + 1));
+              else if (straightQuotes && char === "`") rendered.push(generated("\\textasciigrave{}", at + i, at + i + 1));
+              else if (char === "-") rendered.push(generated("\\mbox{-}", at + i, at + i + 1));
+              else if (NO_LIGATURES.includes(char)) rendered.push(generated("\\kern0pt "), sliceMappedText(mapped, at + i, at + i + 1));
+              else rendered.push(...literalCharacter(mapped, at + i, char, generated));
+              column++;
+            }
           }
+          if (style) rendered.push(generated("}"));
         }
-        if (style) rendered.push(generated("}"));
+      } else if (literal) {
+        rendered = verbatimCharacters(mapped, offset, offset + raw.length, generated, { visibleSpaces: name === "verbatim*", straightQuotes });
+      } else {
+        // alltt and semiverbatim: \, { and } keep their meaning; semiverbatim's
+        // \\, \{ and \} are \char`\\, \char`\{ and \char`\}.
+        for (let i = 0; i < raw.length; i++) {
+          const char = raw.charAt(i), at = offset + i;
+          if (char === " " || char === "\t") rendered.push(generated("\\hphantom{0}", at, at + 1));
+          else if (name === "semiverbatim" && char === "\\" && raw.charAt(i + 1) === "\\") {
+            rendered.push(generated("\\textbackslash{}", at, at + 2)); i++;
+          } else if (char === "\\" && i + 1 < raw.length) {
+            // A control symbol (\{, \%) stays whole; \verb works here too.
+            const word = /^\\(?:[A-Za-z@]+|.)/u.exec(raw.slice(i))?.[0] ?? char;
+            if (word === "\\verb") {
+              const verb = readVerb(mapped.text.slice(0, offset + raw.length), at + word.length);
+              rendered.push(generated(`\\mbox{${VERBATIM_FONT} `), ...verbatimCharacters(mapped, verb.bodyFrom, verb.bodyTo, generated, { visibleSpaces: verb.star, straightQuotes: upquote.verbatim }), generated("}"));
+              i = verb.to - offset - 1;
+              continue;
+            }
+            rendered.push(sliceMappedText(mapped, at, at + word.length)); i += word.length - 1;
+          } else if (straightQuotes && char === "'") rendered.push(generated("\\textquotesingle{}", at, at + 1));
+          else if (straightQuotes && char === "`") rendered.push(generated("\\textasciigrave{}", at, at + 1));
+          else if (noLigatures && NO_LIGATURES.includes(char)) rendered.push(generated("\\kern0pt "), sliceMappedText(mapped, at, at + 1));
+          else if ("#$%&_~^".includes(char)) rendered.push(...literalCharacter(mapped, at, char, generated));
+          else rendered.push(sliceMappedText(mapped, at, at + 1));
+        }
       }
-      lines.push(generated(`\\mbox{${basic} ${env.name === "lstlisting" ? "\\strut{}" : ""}`), ...(rendered.length ? rendered : [generated("\\hphantom{X}")]), generated("}"));
+      lines.push(generated(`\\mbox{${basic} ${name === "lstlisting" ? "\\strut{}" : ""}`), ...(rendered.length ? rendered : [generated("\\hphantom{X}")]), generated("}"));
       if (lineEnd === end) break;
       lines.push(generated("\\\\\n")); offset = lineEnd + 1;
     }
     pieces.push(sliceMappedText(mapped, cursor, env.span.from),
-      generated(env.name === "lstlisting"
+      generated(name === "lstlisting"
         ? `\\par\\vspace{6pt}{\\raggedright\\noindent${basic} `
         : `\\begin{flushleft}${basic} `),
-      ...lines, generated(env.name === "lstlisting"
+      ...lines, generated(name === "lstlisting"
         ? `\\par}\\vspace{${6 + (theme?.fonts["normal-text"].lineHeightPt ?? 13.6) - followingSkip}pt}\\normalfont\\fontsize{${surroundingFont?.sizePt ?? theme?.fonts["normal-text"].sizePt ?? 10.95}pt}{${surroundingFont?.lineHeightPt ?? theme?.fonts["normal-text"].lineHeightPt ?? 13.6}pt}\\selectfont `
         : "\\end{flushleft}"));
     cursor = env.span.to;
   }
   return cursor ? concatMappedText([...pieces, sliceMappedText(mapped, cursor, mapped.text.length)]) : mapped;
+}
+
+type Generate = (text: string, from?: number, to?: number) => MappedText;
+
+/** A character TeX prints as itself that the paragraph frontend reads as markup. */
+function literalCharacter(mapped: MappedText, at: number, char: string, generated: Generate): MappedText[] {
+  if ("#$%&_{}".includes(char)) return [generated(`\\${char}`, at, at + 1)];
+  if (char === "\\") return [generated("\\textbackslash{}", at, at + 1)];
+  if (char === "^") return [generated("\\textasciicircum{}", at, at + 1)];
+  if (char === "~") return [generated("\\textasciitilde{}", at, at + 1)];
+  return [sliceMappedText(mapped, at, at + 1)];
+}
+
+/**
+ * verbatim's and \verb's characters (\@verbatim, \verb): every character is
+ * printed, a space or tab as \nobreakspace (a tab is one space), or with
+ * the star as \asciispace (␣, the font's slot 32); \@noligs sets `<>,'-
+ * and ` apart from the character before them, and upquote's \@noligs sets
+ * ' and ` as \textquotesingle and \textasciigrave.
+ */
+function verbatimCharacters(mapped: MappedText, from: number, to: number, generated: Generate, options: { readonly visibleSpaces: boolean; readonly straightQuotes: boolean }): MappedText[] {
+  const rendered: MappedText[] = [];
+  for (let at = from; at < to; at++) {
+    const char = mapped.text.charAt(at);
+    if (char === " " || char === "\t") rendered.push(generated(options.visibleSpaces ? "\\asciispace{}" : "\\hphantom{0}", at, at + 1));
+    else if (options.straightQuotes && char === "'") rendered.push(generated("\\textquotesingle{}", at, at + 1));
+    else if (options.straightQuotes && char === "`") rendered.push(generated("\\textasciigrave{}", at, at + 1));
+    else if (NO_LIGATURES.includes(char)) rendered.push(generated("\\kern0pt "), sliceMappedText(mapped, at, at + 1));
+    else rendered.push(...literalCharacter(mapped, at, char, generated));
+  }
+  return rendered;
 }

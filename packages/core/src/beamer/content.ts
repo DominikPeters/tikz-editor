@@ -79,7 +79,10 @@ export function parseBeamerFrameBody(
   // Validate at the package boundary even when unsupported listings become
   // source cards before paragraph layout runs.
   if (/\\begin\s*\{lstlisting\}/u.test(source.slice(frame.bodySpan.from, frame.bodySpan.to))) {
-    projectBeamerPreformatted(createIdentityMappedText(source.slice(frame.bodySpan.from, frame.bodySpan.to), frame.bodySpan.from), source, diagnostics);
+    // Only the listings' own diagnostics: paragraph layout reports the rest.
+    const projected: Diagnostic[] = [];
+    projectBeamerPreformatted(createIdentityMappedText(source.slice(frame.bodySpan.from, frame.bodySpan.to), frame.bodySpan.from), source, projected);
+    diagnostics.push(...projected.filter(diagnostic => diagnostic.code?.startsWith("beamer-listings-")));
   }
   const tokens = beamerEnvironmentBoundariesIn(context, frame.bodySpan);
   const theoremOccurrences =
@@ -1512,6 +1515,9 @@ function findUnsupportedEnvironmentEndIndex(
       "tabular",
       "lstlisting",
       "alltt",
+      "verbatim",
+      "verbatim*",
+      "semiverbatim",
       "subfigure",
       "figure",
       "table",

@@ -407,19 +407,15 @@ describe("Beamer canvas editing contract", () => {
       );
     });
 
-    it("shows a source card for verbatim while preserving surrounding prose", async () => {
+    it("sets verbatim in a fragile frame as typewriter lines while preserving surrounding prose", async () => {
       expect(corpus.document.frames[4].options?.fragile).toBe(true);
       const page = await corpus.renderFrame({ frameIndex: 4, step: 1 });
-      // The listing is an atomic source card. Supported prose stays editable.
+      // The listing is set, not a source card. Its literal source is edited
+      // through the edit tree; the prose stays editable on the canvas.
       expect(page.layout.paragraphs.map((p) => p.role)).toEqual(["frame-title", "body"]);
-      const card = page.layout.items.find((item) => item.kind === "unsupported")!;
-      expect(corpusSource.slice(card.sourceSpan.from, card.sourceSpan.to)).toContain("loss.backward()");
-      expect(page.svg.svg).toContain("data-beamer-placeholder=");
-      expect(
-        page.diagnostics.some(
-          (diagnostic) => diagnostic.code === "beamer-render-unsupported-flow-node"
-        )
-      ).toBe(true);
+      expect(page.layout.items.some((item) => item.kind === "unsupported")).toBe(false);
+      expect(page.svg.svg).not.toContain("data-beamer-placeholder=");
+      expect(page.diagnostics).toEqual([]);
       expect(editableSlices(page.layout, corpusSource)).toEqual([
         "Verbatim listing",
         "Prose before the listing",

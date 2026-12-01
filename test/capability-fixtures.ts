@@ -6,6 +6,13 @@ export const capabilityFixtures: Record<string, string> = {
 \begin{lstlisting}
   code(x)
 \end{lstlisting}
+Inline \verb|x_1 = {}|.
+\begin{verbatim*}
+a b
+\end{verbatim*}
+\begin{semiverbatim}
+\alert<2>{y} \\ z
+\end{semiverbatim}
 \end{frame}\end{document}`,
   basic_draw: String.raw`\begin{tikzpicture}
   \draw[thick, ->] (0,0) -- (1,1) -| (2,0) |- (3,1);

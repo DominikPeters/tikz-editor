@@ -316,6 +316,22 @@ and U+0060 stay. The face's Latin Modern stand-in sets it while it loads, or
 when it cannot be read (the web app serves the packages' TS1 faces but not
 cm-super's, 170 KB a design size): silently, since the symbol is the same.
 
+## Typewriter slots and the visible space
+
+An OT1 typewriter face (cmtt's layout: `ot1-zi4r`, `pcrr7t`, coding scheme
+`TEX TYPEWRITER TEXT` or the like) has ASCII in slots 33-126, where OT1's
+roman table, which keys the faces read from the TeX installation, names
+other characters (“ in 92, – in 123, ¡ in 60). Such a face is keyed by
+ASCII there (tex-files/resolve.ts), the roman characters staying as later
+codes of their slots, as in TeX (OT1's \textendash is slot 123, `{` in a
+typewriter face). Slot 32 is the visible space ␣, which `\verb*` and
+`verbatim*` set with \asciispace (`\char32` of the current font, under
+pdfLaTeX): T1's table names it, the IR marks it (`textCompanion:
+"visiblespace"`), and a Latin Modern typewriter face, whose OpenType font
+has none, takes it from cmtt at the size (ot1cmtt.fd's cmtt8/9/10/12), as
+LaTeX's \verbvisiblespace does under LuaLaTeX and pdfLaTeX's default OT1
+cmtt does; the shaper finds ␣ in slot 32 of those slot-keyed faces.
+
 ## TikZ text
 
 - In TeX a picture's node text is in the font around it. A picture in a

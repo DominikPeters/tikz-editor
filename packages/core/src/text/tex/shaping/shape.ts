@@ -35,7 +35,7 @@ export function shapeOt1Text(
   options: ShapeTexTextOptions = {}
 ): ShapedTexTextRun {
   const sourceStart = options.sourceStart ?? 0;
-  const encoded = encodeOt1Text(text, sourceStart, options.sourceEnd);
+  const encoded = typewriterVisibleSpace(encodeOt1Text(text, sourceStart, options.sourceEnd), font);
   const missingCharacters: TexMissingCharacter[] = [];
   const items = applyLigKernProgram(encoded, font, missingCharacters);
   const width = roundTexPt(texLength(items.reduce((sum, item) => sum + item.width, 0)));
@@ -55,6 +55,17 @@ export function shapeOt1Text(
     sourceCaretStops: caretStops,
     ...(missingCharacters.length > 0 ? { missingCharacters } : {}),
   };
+}
+
+/**
+ * The OT1 typewriter layout (cmtt) has the visible space ␣ in slot 32,
+ * where LaTeX's \asciispace finds it for \verb* and verbatim*: the vendored
+ * cmtt faces are keyed by slot (fonts read from the TeX installation by
+ * Unicode, ␣ included: tex-files/resolve.ts).
+ */
+function typewriterVisibleSpace(encoded: Ot1EncodedChar[], font: ResolvedTexFont): Ot1EncodedChar[] {
+  if (!/TYPEWRITER/iu.test(font.data.codingScheme) || Object.hasOwn(font.data.chars, "9251") || !Object.hasOwn(font.data.chars, "32")) return encoded;
+  return encoded.map(char => char.code === 0x2423 ? { ...char, code: 32 } : char);
 }
 
 function applyLigKernProgram(
