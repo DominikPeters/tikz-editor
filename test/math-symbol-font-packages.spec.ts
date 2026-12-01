@@ -15,6 +15,7 @@ import {
   layoutSimpleTexParagraph,
   layoutTexMathList,
   luaLatexAmsMathFontProfile,
+  luaLatexAmsType1cmMathFontProfile,
   parseTexMath,
   texLength,
   type TexMathFontProfile,
@@ -148,6 +149,16 @@ describe("LaTeX's math alphabets", () => {
     expect(Math.abs(result.width - width)).toBeLessThan(1e-4);
     expect(result.glyphs.map(glyph => glyph.font)).toEqual(glyphs.map(([font]) => font));
     result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (glyphs[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
+  });
+
+  it("takes type1cm's ranges, each design scaled to the size", () => {
+    // pdfLaTeX with type1cm at \fontsize{11.5}: \wd 41.42828pt; cmti8, cmbx8
+    // and cmtt8 at 8.04996pt, cmti7 and cmbx5 at 5.75pt (latex + dvitype).
+    const result = layout(String.raw`\mathit{a}_{\mathit{b}_{\mathit{c}}}\mathbf{d}_{\mathbf{e}_{\mathbf{f}}}\mathtt{g}_{\mathtt{h}}`, 11.5, luaLatexAmsType1cmMathFontProfile);
+    expect(Math.abs(result.width - 41.42828)).toBeLessThan(2e-4);
+    const tex = [["cmti10", 0], ["cmti8", 5.87775], ["cmti7", 9.85242], ["cmbx10", 14.26422], ["cmbx8", 21.6114], ["cmbx5", 26.12836], ["cmtt10", 30.61424], ["cmtt8", 36.65169]] as const;
+    expect(result.glyphs.map(glyph => glyph.font)).toEqual(tex.map(([font]) => font));
+    result.glyphs.forEach((glyph, index) => expect(Math.abs(glyph.x - (tex[index]?.[1] ?? Number.NaN))).toBeLessThan(1e-4));
   });
 });
 

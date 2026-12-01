@@ -369,7 +369,7 @@ function beamerMathBSeriesFont(
       : encodedTexFontFace(encoding.encoding, cmFamily, "m", "n", atPt, "beamer");
     return face ? { ...computerModernTexMetricProvider.resolveFont({ fontId: face, atPt }), dropMissingCharacters: true } : null;
   }
-  if (family === "roman" && role.typeface === undefined && !encoding && !role.textPackages) {
+  if (family === "roman" && !encoding && !role.textPackages) {
     return italic ? null : computerModernTexMetricProvider.resolveFont({ fontId: "lmromandemi10-regular", atPt });
   }
   return textFontProfile.resolveTextFont(

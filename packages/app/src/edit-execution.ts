@@ -36,7 +36,10 @@ export type EditExecutionContext = {
  * and, for a picture edited on its own, the font of the text around it.
  * Nothing for other documents, whose fonts travel on each node text request.
  */
-export function pictureFontEvaluateOptions(snapshot: Pick<SessionSnapshot, "pictureTextEngine" | "pictureInitialFont">): Pick<EvaluateOptions, "textEngine" | "initialFont"> {
+export function pictureFontEvaluateOptions(snapshot: {
+  readonly pictureTextEngine?: SessionSnapshot["pictureTextEngine"] | undefined;
+  readonly pictureInitialFont?: string | undefined;
+}): Pick<EvaluateOptions, "textEngine" | "initialFont"> {
   return {
     ...(snapshot.pictureTextEngine ? { textEngine: snapshot.pictureTextEngine } : {}),
     ...(snapshot.pictureInitialFont !== undefined ? { initialFont: snapshot.pictureInitialFont } : {}),

@@ -527,6 +527,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
     return ids;
   }, [scopeSelectionSourceIds, selectionFrameSourceIds]);
 
+  const { pictureTextEngine, pictureInitialFont } = snapshot;
   const resizeFramesBySource = useMemo(() => {
     const frames = new Map<string, ReturnType<typeof resolveResizeFrameForSource>>();
     if (!snapshot.scene || !svgResult) {
@@ -534,7 +535,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
     }
     const statements = snapshot.parseResult?.figure.body;
     const geometry = snapshot.parseResult && snapshot.semanticResult && scopeResizeSourceIds.size > 0
-      ? createEditGeometrySession({ source: snapshot.parseResult.source, parsed: snapshot.parseResult, semantic: snapshot.semanticResult }, { ...(args.textEngine !== undefined ? { textEngine: args.textEngine } : {}), ...pictureFontEvaluateOptions(snapshot), ...snapshot.overlayLayer?.evaluate })
+      ? createEditGeometrySession({ source: snapshot.parseResult.source, parsed: snapshot.parseResult, semantic: snapshot.semanticResult }, { ...(args.textEngine !== undefined ? { textEngine: args.textEngine } : {}), ...pictureFontEvaluateOptions({ pictureTextEngine, pictureInitialFont }), ...snapshot.overlayLayer?.evaluate })
       : null;
     for (const sourceId of resizeFrameSourceIds) {
       if (scopeResizeSourceIds.has(sourceId)) {
@@ -569,7 +570,7 @@ export function useCanvasSelectionDerivedState(args: UseCanvasSelectionDerivedSt
       frames.set(sourceId, frame);
     }
     return frames;
-  }, [args.textEngine, resizeFrameSourceIds, scopeOverlay.ancestorScopeIdsBySourceId, scopeResizeSourceIds, snapshot.editHandles, snapshot.parseResult, snapshot.semanticResult, snapshot.scene, snapshot.overlayLayer?.evaluate, snapshot.pictureTextEngine, snapshot.pictureInitialFont, svgResult]);
+  }, [args.textEngine, resizeFrameSourceIds, scopeOverlay.ancestorScopeIdsBySourceId, scopeResizeSourceIds, snapshot.editHandles, snapshot.parseResult, snapshot.semanticResult, snapshot.scene, snapshot.overlayLayer?.evaluate, pictureTextEngine, pictureInitialFont, svgResult]);
 
   const selectionBoxes = useMemo<SelectionBoxDisplay[]>(() => {
     const textOnlyNodeSelectionSourceIds = new Set<string>();
