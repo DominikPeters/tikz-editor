@@ -1,5 +1,5 @@
 import {
-  applyFragments, canvasLength, EMPTY_FRAGMENT, joinFragments, layout, option, optionList, plainNumber, tikz, unchangedSource, userText,
+  applyFragments, canvasLength, EMPTY_FRAGMENT, joinFragments, layout, localPointOffset, option, optionList, plainNumber, tikz, unchangedSource, userText,
   type CoordinateText, type EditedSource, type TikzFragment
 } from "./fragment.js";
 import type { NewStatementPoints, StatementPointWriter } from "./new-statement.js";
@@ -9,6 +9,7 @@ import { pt } from "../coords/scalars.js";
 import type { WorldPoint } from "../coords/points.js";
 import type { Span } from "../ast/types.js";
 import { PT_PER_CM } from "./format.js";
+import { scientificMatrixCell, type ScientificMatrixPreset } from "./scientific-matrix.js";
 
 export type AnchorReference = {
   nodeName: string;
@@ -16,10 +17,19 @@ export type AnchorReference = {
   anchor: string;
 };
 
+/** Position relative to a named parent anchor; offsets are picture-local TeX points. */
+export type RelativePlacement = {
+  nodeName: string;
+  anchor?: string;
+  dxPt: number;
+  dyPt: number;
+};
+
 export type ElementTemplate =
-  | { kind: "node"; name?: string; text?: string; shape?: string; minimumWidthPt?: number; minimumHeightPt?: number; strokeColor?: string; fillColor?: string }
-  | { kind: "matrix"; rows?: number; columns?: number; matrixKind?: "plain" | "nodes" | "math-nodes"; cells?: string[][] }
-  | { kind: "line"; hasArrow?: boolean; to?: WorldPoint; fromAnchor?: AnchorReference; toAnchor?: AnchorReference; strokeColor?: string }
+  | { kind: "node"; relativeTo?: RelativePlacement; name?: string; text?: string; shape?: string; minimumWidthPt?: number; minimumHeightPt?: number; strokeColor?: string; fillColor?: string }
+  | { kind: "matrix"; relativeTo?: RelativePlacement; rows?: number; columns?: number; matrixKind?: "plain" | "nodes" | "math-nodes"; cells?: string[][]; name?: string; preset?: ScientificMatrixPreset }
+  | { kind: "line"; hasArrow?: boolean; to?: WorldPoint; via?: readonly WorldPoint[]; fromAnchor?: AnchorReference; toAnchor?: AnchorReference; strokeColor?: string }
+  | { kind: "coordinate"; relativeTo?: RelativePlacement; name?: string }
   | { kind: "bezier"; to?: WorldPoint; control1?: WorldPoint; control2?: WorldPoint; strokeColor?: string }
   | { kind: "grid"; corner?: WorldPoint; strokeColor?: string }
   | { kind: "rectangle"; corner?: WorldPoint; strokeColor?: string; fillColor?: string }
@@ -27,7 +37,7 @@ export type ElementTemplate =
   | { kind: "circle"; edge?: WorldPoint; strokeColor?: string; fillColor?: string }
   | { kind: "filledCircle"; edge?: WorldPoint }
   /** `\includegraphics` of `path` (as TeX reads it) in a node with no padding; `widthCm` omitted keeps the natural size. */
-  | { kind: "image"; path: string; widthCm?: number };
+  | { kind: "image"; relativeTo?: RelativePlacement; path: string; widthCm?: number };
 
 export type ComplexPathSegment =
   | { kind: "line"; to: WorldPoint; toAnchor?: AnchorReference }
@@ -72,25 +82,27 @@ export function generateElementSource(template: ElementTemplate, at: WorldPoint,
           optionParts.push(option("minimum width", canvasLength(pt(minimumWidth * PT_PER_CM), "cm")));
           optionParts.push(option("minimum height", canvasLength(pt(minimumHeight * PT_PER_CM), "cm")));
         }
-        return tikz`\node[${joinFragments(optionParts, tikz`, `)}]${namePart} at ${point(at)} {${text}};`;
+        return tikz`\node[${joinFragments(optionParts, tikz`, `)}]${namePart} at ${placement(template.relativeTo, at, point)} {${text}};`;
       }
       const nodeOptions = buildNodeOptions(template.strokeColor, template.fillColor, false);
-      return tikz`\node${optionList(nodeOptions)}${namePart} at ${point(at)} {${text}};`;
+      return tikz`\node${optionList(nodeOptions)}${namePart} at ${placement(template.relativeTo, at, point)} {${text}};`;
     }
 
     case "image": {
       const point = points({ command: "node", options: "inner sep=0pt" });
       // graphicx lengths are TeX dimensions: no TikZ frame transforms them.
       const size = template.widthCm == null ? EMPTY_FRAGMENT : tikz`[width=${plainNumber(Number(template.widthCm.toFixed(2)), "graphics-length")}cm]`;
-      return tikz`\node[inner sep=0pt] at ${point(at)} {\includegraphics${size}{${userText(template.path, "inspector-value")}}};`;
+      return tikz`\node[inner sep=0pt] at ${placement(template.relativeTo, at, point)} {\includegraphics${size}{${userText(template.path, "inspector-value")}}};`;
     }
 
     case "matrix": {
       const point = points({ command: "node", options: "" });
-      const rows = Math.max(1, Math.floor(template.rows ?? 2));
+      const rows = template.preset === "row-vector" ? 1 : Math.max(1, Math.floor(template.rows ?? 2));
       const columns = Math.max(1, Math.floor(template.columns ?? 2));
       const matrixKind = template.matrixKind ?? "nodes";
-      const matrixOption = matrixKind === "math-nodes"
+      const matrixOption = template.preset
+        ? tikz`matrix of math nodes, nodes in empty cells, inner sep=0pt, row sep=-0.28pt, column sep=-0.28pt, nodes={draw=black!48, line width=0.28pt, minimum size=13pt, text height=8pt, text depth=2pt, inner sep=1pt, font=\scriptsize}`
+        : matrixKind === "math-nodes"
         ? tikz`matrix of math nodes`
         : matrixKind === "plain"
           ? tikz`matrix`
@@ -101,18 +113,31 @@ export function generateElementSource(template: ElementTemplate, at: WorldPoint,
         for (let column = 0; column < columns; column += 1) {
           const flatIndex = row * columns + column;
           const explicit = template.cells?.[row]?.[column];
-          cells.push(userText(sanitizeMatrixCellText(explicit ?? spreadsheetLabel(flatIndex)), "node-text"));
+          if (template.preset) {
+            const cell = scientificMatrixCell(template.preset, row, column, rows, columns);
+            cells.push(tikz`|[${option("fill", userText(cell.fill, "inspector-value"))}]| ${userText(sanitizeMatrixCellText(explicit ?? cell.text), "node-text")}`);
+          } else {
+            cells.push(userText(sanitizeMatrixCellText(explicit ?? spreadsheetLabel(flatIndex)), "node-text"));
+          }
         }
         bodyRows.push(tikz`${joinFragments(cells, tikz` & `)} \\`);
       }
-      return tikz`\matrix [${matrixOption}] at ${point(at)} {${layout("\n  ")}${joinFragments(bodyRows, layout("\n  "))}${layout("\n")}};`;
+      return tikz`\matrix [${matrixOption}]${formatNodeName(template.name)} at ${placement(template.relativeTo, at, point)} {${layout("\n  ")}${joinFragments(bodyRows, layout("\n  "))}${layout("\n")}};`;
     }
 
     case "line": {
       const lineOptions = buildDrawOptions(template.strokeColor, undefined, template.hasArrow ?? false);
       const point = points({ command: "draw", options: lineOptions.slice(1, -1) });
       const to = template.to ?? wp(at.x + DEFAULT_LINE_LENGTH_PT, at.y);
-      return tikz`\draw${lineOptions} ${endpoint(template.fromAnchor, at, point)} -- ${endpoint(template.toAnchor, to, point)};`;
+      const routed = template.via !== undefined;
+      const vertices = [endpoint(template.fromAnchor, at, point, routed), ...(template.via ?? []).map(point), endpoint(template.toAnchor, to, point, routed)];
+      return tikz`\draw${lineOptions} ${joinFragments(vertices, tikz` -- `)};`;
+    }
+
+    case "coordinate": {
+      const point = points({ command: "coordinate", options: "" });
+      const name = formatNodeName(template.name);
+      return name.length === 0 ? EMPTY_FRAGMENT : tikz`\coordinate${name} at ${placement(template.relativeTo, at, point)};`;
     }
 
     case "bezier": {
@@ -327,14 +352,32 @@ function formatNodeName(name: string | undefined): TikzFragment {
   return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(trimmed) ? tikz` (${userText(trimmed, "node-reference")})` : EMPTY_FRAGMENT;
 }
 
+export function validRelativePlacement(placement: RelativePlacement): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/u.test(placement.nodeName)
+    && (placement.anchor === undefined || /^[A-Za-z0-9_ -]+$/u.test(placement.anchor))
+    && Number.isFinite(placement.dxPt) && Number.isFinite(placement.dyPt);
+}
+
+function placement(relativeTo: RelativePlacement | undefined, at: WorldPoint, point: (point: WorldPoint) => CoordinateText): TikzFragment {
+  if (!relativeTo) return point(at);
+  if (!validRelativePlacement(relativeTo)) throw new TypeError("Invalid relative placement.");
+  return relativePlacementCoordinate(relativeTo);
+}
+
+export function relativePlacementCoordinate(relativeTo: RelativePlacement): TikzFragment {
+  const offset = localPointOffset(pt(relativeTo.dxPt), pt(relativeTo.dyPt));
+  const target = userText(`${relativeTo.nodeName}.${relativeTo.anchor ?? "center"}`, "node-reference");
+  return tikz`($(${target})+${offset}$)`;
+}
+
 /** A path endpoint: a node anchor when there is one, else the point. */
-function endpoint(anchor: AnchorReference | undefined, fallback: WorldPoint, point: (point: WorldPoint) => CoordinateText): TikzFragment {
+function endpoint(anchor: AnchorReference | undefined, fallback: WorldPoint, point: (point: WorldPoint) => CoordinateText, explicitCenter = false): TikzFragment {
   const nodeName = anchor?.nodeName.trim() ?? "";
   if (!anchor || nodeName.length === 0) {
     return point(fallback);
   }
   const normalizedAnchor = anchor.anchor.trim().toLowerCase();
-  return normalizedAnchor === "center" || normalizedAnchor.length === 0
+  return (normalizedAnchor === "center" && !explicitCenter) || normalizedAnchor.length === 0
     ? tikz`(${userText(nodeName, "node-reference")})`
     : tikz`(${userText(nodeName, "node-reference")}.${userText(normalizedAnchor, "node-reference")})`;
 }

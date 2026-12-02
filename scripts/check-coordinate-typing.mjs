@@ -82,7 +82,7 @@ function walk(path) {
   }
 
   const content = readFileSync(path, "utf8");
-  const relativePath = relative(root, path);
+  const relativePath = relative(root, path).replaceAll("\\", "/");
   for (const { name, regex } of bannedPatterns) {
     if (regex.test(content)) {
       violations.push({

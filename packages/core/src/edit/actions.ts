@@ -158,6 +158,7 @@ export type EditAction =
   | { kind: "updateNodeText"; elementId: string; text: string }
   | SetFigureBoundsAction
   | { kind: "addElement"; template: ElementTemplate; at: WorldPoint }
+  | { kind: "addRelativeNode"; parent: AnchorReference; at: WorldPoint; dxPt: number; dyPt: number; text: string }
   /** A pgfplots axis from a template, placed right of the picture's content. */
   /** `preamble: false`: the caller adds what the document's preamble needs (a picture opened from a deck). */
   | { kind: "insertPgfplotsTemplate"; template: PgfplotsTemplateKind; preamble?: false }
@@ -417,8 +418,20 @@ export function applyEditAction(
         return applyMovePathAttachedNodeAction(source, action, parseOptions);
       case "addNodeAdornment":
         return applyAddNodeAdornmentAction(source, action, parseOptions);
-      case "positionNodeRelativeTo":
-        return applyPositionNodeRelativeToAction(source, action, evaluateOptions, parseOptions, geometry);
+      case "addRelativeNode": {
+        const parent = resolveAnchorNodeName(source, action.parent, parseOptions);
+        if (!parent) return { kind: "unsupported", reason: "Could not name the parent node." };
+        const relativeTo = { nodeName: parent.anchor.nodeName, anchor: parent.anchor.anchor, dxPt: action.dxPt, dyPt: action.dyPt };
+        const points = appendedStatementPoints(source, parseOptions, evaluateOptions, geometry);
+        return appendStatement(source, parent.source, () => generateElementSource({ kind: "node", text: action.text, relativeTo }, action.at, points), parseOptions);
+      }
+      case "positionNodeRelativeTo": {
+        if (!action.offset || action.targetNodeName) return applyPositionNodeRelativeToAction(source, action, evaluateOptions, parseOptions, geometry);
+        const parent = ensureNodeSourceHasName(source, action.targetNodeSourceId, parseOptions);
+        if (!parent) return { kind: "unsupported", reason: "Could not name the parent node." };
+        const result = applyPositionNodeRelativeToAction(parent.source, { ...action, targetNodeName: parent.name }, evaluateOptions, parseOptions);
+        return result.kind === "success" ? { ...result, patches: [computeMinimalReplacementPatch(source, result.newSource)] } : result;
+      }
       case "convertNodePositionToAbsolute":
         return applyConvertNodePositionToAbsoluteAction(source, action, evaluateOptions, parseOptions, geometry);
       case "reorderElements":
@@ -724,6 +737,12 @@ function resolveElementTemplateAnchorNames(
   template: ElementTemplate,
   parseOptions: EditParseOptions
 ): { source: string; template: ElementTemplate } {
+  if (template.kind === "coordinate" && template.name === undefined) {
+    const used = new Set(source.match(/\banchor\d+\b/gu));
+    let index = 1;
+    while (used.has(`anchor${index}`)) index++;
+    return { source, template: { ...template, name: `anchor${index}` } };
+  }
   if (template.kind !== "line") {
     return { source, template };
   }
