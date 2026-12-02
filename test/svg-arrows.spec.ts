@@ -167,6 +167,16 @@ describe("svg arrow geometry", () => {
     }
   });
 
+  it("points left along the last visible leg when an orthogonal path ends with a zero-length leg", () => {
+    const prefix = String.raw`\node[draw] (node1) at (0.4,3.2) {node};
+      \coordinate (anchor1) at (-0.1,3.678);`;
+    const [actual] = renderPaths(prefix + String.raw`\draw[->] (anchor1) -| (1.4,3.2) -| (node1.east);`).filter(path => path.tipPaths.length);
+    const [expected] = renderPaths(prefix + String.raw`\draw[->] (anchor1) -| (1.4,3.2) -- (node1.east);`).filter(path => path.tipPaths.length);
+    expect(expected?.tipPaths).toHaveLength(1);
+    expect(actual?.tipPaths).toEqual(expected?.tipPaths);
+    expect(actual?.shaftCommands).toEqual(expected?.shaftCommands);
+  });
+
   it("preserves PGF endpoint shortening and tip placement on short lines and curves", () => {
     for (const segment of [String.raw`--(1pt,0)`, String.raw`..controls(.3pt,0)and(.7pt,0)..(1pt,0)`]) {
       const [rendered] = renderPaths(String.raw`\draw[-{Latex[length=6pt]}] (0,0)${segment};`);

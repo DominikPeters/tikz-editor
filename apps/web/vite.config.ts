@@ -2,12 +2,18 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { harfbuzzWasm } from "../harfbuzz-wasm-plugin";
 import path from "path";
+import { localBridgePlugin } from "./local-bridge-plugin";
 
 const profilingBuild = process.env.TIKZ_PROFILE_BUILD === "1";
 
-export default defineConfig(({ command }) => ({
+function bridgePlugins(command: string, isPreview?: boolean) {
+  const token = command === "serve" && !isPreview ? process.env.TIKZ_BRIDGE_TOKEN : undefined;
+  return token ? [localBridgePlugin(token)] : [];
+}
+
+export default defineConfig(({ command, isPreview }) => ({
   base: command === "build" ? "/editor/web/" : "/",
-  plugins: [react(), harfbuzzWasm()],
+  plugins: [react(), harfbuzzWasm(), ...bridgePlugins(command, isPreview)],
   publicDir: path.resolve(__dirname, "../../packages/app/public"),
   define: {
     "import.meta.env.TIKZ_EDITOR_VERSION": JSON.stringify(process.env.npm_package_version ?? "0.1.0")

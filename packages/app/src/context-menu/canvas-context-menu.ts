@@ -461,6 +461,7 @@ function buildSelectionSingleNodeItems(
 
   return [
     ...topItems,
+    { kind: "command", commandId: APP_MENU_COMMAND_IDS.NODE_ADD_RELATIVE_CHILD, label: "Add / Bind Child Node…" },
     { kind: "separator" },
     ...(positioningItems.length > 0 ? [...positioningItems, { kind: "separator" } as const] : []),
     ...buildSelectionCommandItems(includeFlattenForeach),

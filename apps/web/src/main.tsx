@@ -14,6 +14,10 @@ createRoot(root).render(
       <App />
     </StrictMode>
   );
+  if (import.meta.env.DEV && import.meta.env.TIKZ_BRIDGE_ENABLED && location.hash === "#tikz-bridge") {
+    const { pairLocalBridge } = await import("./local-bridge");
+    void pairLocalBridge();
+  }
 }
 
 void bootstrap();

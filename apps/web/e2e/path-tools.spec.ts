@@ -806,6 +806,20 @@ test("matrix toolbar popup supports size picker, remembers selection, and insert
   await expect(page.getByTestId("toolbar-matrix-picker-cell-3-3")).toHaveAttribute("aria-selected", "false");
 });
 
+test("scientific matrix style inserts individual colored cells on the canvas", async ({ page }) => {
+  await gotoApp(page);
+  await setSource(page, String.raw`\begin{tikzpicture}
+\end{tikzpicture}`);
+  await toolbarButton(page, "Matrix").click();
+  await page.getByRole("combobox", { name: "Matrix style" }).selectOption("upper-triangular");
+  await page.getByTestId("toolbar-matrix-picker-cell-6-6").click();
+  const layer = interactionLayer(page);
+  await dragBetweenPoints(page, layer, { x: 240, y: 225 }, { x: 240, y: 225 });
+  await expect.poll(async () => readSource(page)).toContain(String.raw`|[fill=orange!85!yellow]| {}`);
+  await expect.poll(async () => readSource(page)).toContain(String.raw`\ddots`);
+  await expect(toolbarButton(page, "Select")).toHaveClass(/btnActive/);
+});
+
 test("diamond shapes show drag-size preview and can be resized with handles", async ({ page }) => {
   await gotoApp(page);
   await setSource(page, String.raw`\begin{tikzpicture}
