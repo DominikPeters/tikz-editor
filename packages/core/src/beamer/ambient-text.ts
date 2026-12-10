@@ -14,7 +14,14 @@ export function createBeamerAmbientText(source: string, syntaxContext?: BeamerSy
     const options = beamerOptionalArgumentAfter(context, env.begin.span.to, source.length);
     return options ? [options.span.from] : [];
   }));
-  const controls = beamerControlSequencesIn(context, { from: 0, to: source.length });
+  const controls = beamerControlSequencesIn(context, { from: 0, to: source.length }).filter(({ name, from }) => {
+    if (!declarations.has(name) && !["begingroup", "endgroup", "color", "fontsize", "selectfont"].includes(name)) return false;
+    // Definition bodies and default arguments are stored for expansion.
+    for (let node = context.syntax.tree.resolveInner(from + 1, 1).parent; node; node = node.parent) {
+      if (node.name === "Definition") return false;
+    }
+    return true;
+  });
   // \begingroup ... \endgroup scope declarations like braces do.
   const groupPairs: { from: number; to: number }[] = [];
   const openGroups: number[] = [];

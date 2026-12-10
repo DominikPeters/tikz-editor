@@ -636,7 +636,8 @@ export function simpleTexSegmentToLayoutItems(
   tabularProfile?: TexTabularLayoutProfile,
   listProfile?: TexListLayoutProfile
 ): TexLayoutInlineItem[] {
-  const tokens = simpleTexInlineNodesToTokens(segment.nodes, initialFontState);
+  const nodes = segment.inheritedDeclarations ? [...segment.inheritedDeclarations, ...segment.nodes] : segment.nodes;
+  const tokens = simpleTexInlineNodesToTokens(nodes, initialFontState);
   const items: TexLayoutInlineItem[] = [];
   let spaceFactor = 1000;
   let hasSeenText = false;

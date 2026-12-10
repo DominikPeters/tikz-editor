@@ -1977,9 +1977,18 @@ function prepareTitlePage(params: {
       ? { ...baseFont, lineHeightPt: baseFont.lineHeightPt * 1.15 } : baseFont;
     // colorbox's sep is part of the left/right skips, not extra box width.
     // Its center skips have infinite stretch while retaining normal word glue.
-    const mapped = value.contentSpan.from === value.contentSpan.to
+    const content = value.contentSpan.from === value.contentSpan.to
       ? createGeneratedMappedText(value.value, "Beamer default date", params.node.span)
       : createIdentityMappedText(value.value, value.contentSpan.from);
+    // Moloch's regular title format groups the inserted text before the
+    // template ends its paragraph, restoring the template's baseline skip.
+    const mapped = plan.style === "moloch" && (field === "title" || field === "subtitle")
+      ? concatMappedText([
+          createGeneratedMappedText("{", "Moloch title format", value.span),
+          content,
+          createGeneratedMappedText("}", "Moloch title format", value.span),
+        ])
+      : content;
     return layoutParagraph({
       mapped,
       sourceSpan: value.contentSpan, paragraphId: `${params.node.id}:${field}`, role: field,

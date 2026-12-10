@@ -1,3 +1,5 @@
+import type { BeamerParagraphLayout } from "../../packages/core/src/beamer/types.js";
+
 export interface BeamerTraceRect {
   readonly x: number;
   readonly y: number;
@@ -23,15 +25,7 @@ export interface BeamerTraceGlyph {
 export interface NativeBeamerTraceLine {
   readonly id: string;
   readonly paragraphId: string;
-  readonly role:
-    | "frame-title"
-    | "frame-subtitle"
-    | "body"
-    | "block-title"
-    | "block-body"
-    | "footnote"
-    | "footline"
-    | "embedded-tikz";
+  readonly role: BeamerParagraphLayout["role"] | "embedded-tikz";
   readonly lineIndex: number;
   readonly sourceSpan: { readonly from: number; readonly to: number };
   readonly text: string;

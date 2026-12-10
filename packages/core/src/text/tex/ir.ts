@@ -878,6 +878,7 @@ export interface SimpleTexParagraphSegment {
   readonly sourceStart: number;
   readonly sourceEnd: number;
   readonly nodes: readonly SimpleTexInlineNode[];
+  readonly inheritedDeclarations?: readonly (SimpleTexFontDeclarationNode | SimpleTexStyleDeclarationNode)[];
   readonly noIndent: boolean;
   readonly firstLineIndentEm?: number;
   readonly leadingInterwordSpace?: boolean;
@@ -6151,6 +6152,7 @@ export function splitSimpleTexParagraphSegments(
   }
 
   const segments: SimpleTexParagraphSegment[] = [];
+  let inheritedDeclarations: NonNullable<SimpleTexParagraphSegment["inheritedDeclarations"]> = [];
   let segmentStart = block.sourceSpan.start;
   let nodeStart = 0;
   let noIndent = initialNoIndent;
@@ -6183,6 +6185,7 @@ export function splitSimpleTexParagraphSegments(
           node.sourceStart >= start &&
           node.sourceEnd <= end
         ),
+        ...(inheritedDeclarations.length > 0 ? { inheritedDeclarations } : {}),
         noIndent: segmentNoIndent,
         ...(firstLineIndentEm !== undefined ? { firstLineIndentEm: firstLineIndentEm } : {}),
         ...(block.leadingInterwordSpace === true && segments.length === 0
@@ -6193,6 +6196,12 @@ export function splitSimpleTexParagraphSegments(
           : {}),
         ...(forcedBreakAfter !== undefined ? { forcedBreakAfter: forcedBreakAfter } : {}),
       });
+    }
+    if (forcedBreakAfter) {
+      // Breaking a paragraph into layout segments does not open a TeX group.
+      // Replay declarations from the outer list, leaving scoped children alone.
+      const declarations = rawNodes.filter(node => node.kind === "font-declaration" || node.kind === "style-declaration");
+      if (declarations.length > 0) inheritedDeclarations = [...inheritedDeclarations, ...declarations];
     }
   };
 

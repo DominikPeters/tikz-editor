@@ -8,6 +8,29 @@ const fixtures = new URL("./fixtures/beamer/titlepages-fidelity/", import.meta.u
 const cases = readdirSync(fixtures).filter(file => file.endsWith(".tex")).map(file => file.slice(0, -4));
 
 describe("Beamer titlepage fidelity", () => {
+  it("keeps authored font sizes across title and institute line breaks", async () => {
+    const source = String.raw`\documentclass{beamer}
+\usetheme{moloch}
+\title{\LARGE First line\\Second line}
+\institute{\small First institute\\[2pt] Second institute}
+\date{}
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+\end{document}`;
+    const page = await prepareBeamerDocument(source).renderFrame();
+    const lines = buildNativeBeamerPageTrace(page, computerModernTexMetricProvider).lines;
+    expect(lines.filter(line => line.role === "title" || line.role === "institute").map(line => [
+      line.text, [...new Set(line.glyphs.map(glyph => glyph.fontSize))],
+    ])).toEqual([
+      ["Firstline", [17.28]],
+      ["Secondline", [17.28]],
+      ["Firstinstitute", [10]],
+      ["Secondinstitute", [10]],
+    ]);
+    const titleLines = lines.filter(line => line.role === "title");
+    expect(titleLines[1].baselineY - titleLines[0].baselineY).toBeCloseTo(18, 4);
+  });
+
   for (const name of cases) {
     it(`matches LuaLaTeX glyphs, line breaks and rules: ${name}`, async () => {
       const source = readFileSync(new URL(`${name}.tex`, fixtures), "utf8");

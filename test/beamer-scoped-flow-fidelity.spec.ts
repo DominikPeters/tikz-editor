@@ -11,6 +11,27 @@ const oracle = JSON.parse(readFileSync(new URL("./fixtures/beamer/scoped-flow/sc
 };
 
 describe("Beamer declarations and scoped size/list flow against LuaLaTeX", () => {
+  it("applies formatting in a macro at its invocation instead of its definition", async () => {
+    const source = String.raw`\documentclass{beamer}
+\newcommand{\citationtext}[1]{\scriptsize #1}
+\begin{document}
+\begin{frame}{Text sizes}
+Body text.\par
+{\citationtext{Compact text.}}\par
+More body text.
+\end{frame}
+\end{document}`;
+    const result = await prepareBeamerDocument(source).renderFrame();
+    const lines = buildNativeBeamerPageTrace(result, computerModernTexMetricProvider).lines;
+    expect(lines.filter(line => line.role === "body").map(line => [
+      line.text, [...new Set(line.glyphs.map(glyph => glyph.fontSize))],
+    ])).toEqual([
+      ["Bodytext.", [10.95]],
+      ["Compacttext.", [8]],
+      ["Morebodytext.", [10.95]],
+    ]);
+  });
+
   for (const { frameIndex, step, trace } of oracle.pages) {
     it(`matches exact glyphs, markers, rules and packing: frame ${frameIndex + 1}, step ${step}`, async () => {
       const result = await prepareBeamerDocument(source).renderFrame({ frameIndex, step });

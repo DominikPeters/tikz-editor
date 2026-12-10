@@ -1880,6 +1880,22 @@ describe("simple TeX paragraph layout", () => {
     });
   });
 
+  it("carries active font declarations through ragged line breaks while keeping local overrides scoped", () => {
+    const source = String.raw`\Large\bfseries A\\ {\small B} C\\\mdseries D`;
+    const result = layoutSimpleTexParagraph(source, { width: 150, alignment: "ragged-right" });
+    expect(result.supported).toBe(true);
+    const textSegments = result.report!.lines.flatMap(line =>
+      line.segments.filter(segment => segment.kind === "text")
+    );
+    expect(textSegments.map(segment => [segment.text, segment.fontAtPt, segment.fontId])).toEqual([
+      ["A", 14.4, "lmroman12-bold"],
+      ["B", 9, "lmroman9-bold"],
+      ["C", 14.4, "lmroman12-bold"],
+      ["D", 14.4, "lmroman12-regular"],
+    ]);
+    for (const segment of textSegments) expect(source.slice(segment.sourceStartRaw, segment.sourceEndRaw)).toBe(segment.text);
+  });
+
   it("consumes the star and optional leading on starred TeX line breaks", () => {
     const result = layoutSimpleTexParagraph(String.raw`Alpha \\*[7pt] Beta`, {
       paragraphId: "tex:starred-forced-break-leading",
