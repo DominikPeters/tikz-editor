@@ -78,7 +78,8 @@ import {
   type TexListLayoutProfile,
   type TexMetricProvider,
 } from "../text/tex/index.js";
-import { evaluateTexLengthExpression, parseTexDimensionExpression } from "../text/tex/dimensions.js";
+import type { ShapedTexTextRun } from "../text/tex/fonts/types.js";
+import { evaluateTexLengthExpression, parseTexDimensionExpression, texDecimalTimesDimensionPt } from "../text/tex/dimensions.js";
 import { parseSimpleTexTabularRegisters, parseSimpleTexParagraphIr } from "../text/tex/ir.js";
 import { collectBeamerParagraphSpacing } from "./spacing.js";
 import { resolveBeamerColumnPositions, resolveBeamerColumnWidth } from "./column-dimensions.js";
@@ -143,6 +144,7 @@ import {
 import {
   createBeamerTexMathFontProfile,
   createBeamerTexTextFontProfile,
+  loadBeamerThemeEncodedFonts,
   createBeamerFrameNavigationSnapshot,
   createBeamerNavigationModel,
   planBeamerBlockTemplate,
@@ -576,6 +578,7 @@ export function prepareBeamerDocument(
       const step = options.step ?? 1;
       requireStep(bodyIr, step);
       const work = options.cooperative ? new BeamerRenderWork(options.cooperative) : undefined;
+      await loadBeamerThemeEncodedFonts(context.theme.fonts);
       const counters = await frameCounterContext(options.graphicsResolver, work);
       return rehomeBeamerVirtualSpans(await renderBeamerFrameStep({
         context,
@@ -598,6 +601,7 @@ export function prepareBeamerDocument(
       const stepCount = bodyIr.overlays.stepCount;
       const pages: RenderBeamerFrameResult[] = [];
       const work = options.cooperative ? new BeamerRenderWork(options.cooperative) : undefined;
+      await loadBeamerThemeEncodedFonts(context.theme.fonts);
       const counters = await frameCounterContext(options.graphicsResolver, work);
       const frameCounter = { beforeFrame: requireArrayValue(counters.beforeFrames, frameIndex), totalFrames: counters.totalFrames };
       for (let step = 1; step <= stepCount; step += 1) {
@@ -2114,7 +2118,9 @@ function prepareTitlePage(params: {
   }
   cursor += plan.paddingPt + roundedAfter;
   boxes.push({ bounds: { x: -plan.outerBleedPt, y: boxTop, width: params.width + 2 * plan.outerBleedPt, height: cursor - boxTop }, colorRole: "title", rounded });
-  cursor += normal.sizePt;
+  // \vskip1em and, after the date, \vskip0.5em, in the normal font: an em
+  // is its quad (less than the size for a scaled family, as helvet's).
+  cursor += fontEmPt(normal);
   for (const field of ["author", "institute", "date"] as const) {
     const paragraph = get(field);
     const fieldRounded = plan.templateId.startsWith("beamer/title-page/rounded") &&
@@ -2129,7 +2135,7 @@ function prepareTitlePage(params: {
     if (fieldRounded) cursor += (plan.templateId.endsWith("-shadow") ? 4 : 2) * TEX_POINTS_PER_BP + .5;
     boxes.push({ bounds: { x: -bleed, y: top, width: params.width + 2 * bleed, height: cursor - top }, colorRole: field, rounded: fieldRounded });
   }
-  cursor += normal.sizePt * .5;
+  cursor += texDecimalTimesDimensionPt("0.5", fontEmPt(normal)) ?? fontEmPt(normal) * .5;
   const graphic = get("titlegraphic");
   if (graphic) {
     cursor += interline(normal.lineHeightPt, 0, firstHeight(graphic));
@@ -4469,6 +4475,13 @@ function paragraphMaterialExtent(paragraph: LaidParagraph): number {
     ? last.item.size : last.metrics.height + last.metrics.depth));
 }
 
+/** The font's em (\fontdimen6, its quad) at the size it is loaded at, rounded to scaled points. */
+function fontEmPt(font: BeamerThemeFont): number {
+  const profile = createBeamerTexTextFontProfile(font);
+  const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
+  return Math.round(Number(resolved.atPt) * resolved.data.fontdimen.quad * 65_536) / 65_536;
+}
+
 function fontXHeightPt(font: BeamerThemeFont): number {
   const fontSize = texLength(font.sizePt);
   const profile = createBeamerTexTextFontProfile(font);
@@ -4912,6 +4925,7 @@ function layoutParagraph(params: {
     params.references.layoutFailures?.set(params.sourceSpan.from, result.fallbackReason ?? result.errors.join("; "));
     return null;
   }
+  reportBeamerMissingCharacters(result.shapedRuns, params.sourceSpan, params.references.renderDiagnostics);
   const links = layoutBeamerLinks(referenceProjection, result.report, result.vlistLayout, params.hiddenSourceSpans ?? []);
   const documentResult = {
     ...result,
@@ -5080,6 +5094,36 @@ function layoutParagraph(params: {
 }
 
 const CHROME_METADATA_FIELDS = ["title", "subtitle", "author", "institute", "date"] as const;
+
+/**
+ * Characters the paragraph's font has no glyph for are left out, as TeX
+ * leaves out a character its font lacks ("Missing character" in the log);
+ * the warning names them at the paragraph that lost them. (The preview's
+ * Latin Modern faces are a subset of the real fonts, so TeX may still have
+ * a glyph for some of them, such as Greek capitals.)
+ */
+function reportBeamerMissingCharacters(
+  shapedRuns: ReadonlyMap<number, ShapedTexTextRun>,
+  span: Span,
+  diagnostics: Diagnostic[] | undefined
+): void {
+  if (!diagnostics) return;
+  const missing = new Map<string, Set<string>>();
+  for (const run of shapedRuns.values()) {
+    for (const char of run.missingCharacters ?? []) {
+      let chars = missing.get(run.font.id);
+      if (!chars) missing.set(run.font.id, chars = new Set());
+      chars.add(String.fromCodePoint(char.code));
+    }
+  }
+  for (const [font, chars] of missing) {
+    const list = [...chars];
+    const one = list.length === 1;
+    const cyrillic = list.some(char => /\p{Script=Cyrillic}/u.test(char));
+    diagnostics.push({ severity: "warning", code: "tex-missing-character", span,
+      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and leaves ${one ? "it" : "them"} out.${cyrillic ? " For Cyrillic text, load \\usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec." : ""}` });
+  }
+}
 
 /**
  * The preamble metadata field a chrome paragraph shows, if it shows exactly

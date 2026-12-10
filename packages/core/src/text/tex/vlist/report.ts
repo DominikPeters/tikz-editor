@@ -1,4 +1,5 @@
 import type { KnuthPlassLayoutMode } from "../../knuth-plass/index.js";
+import { texFontSizePt } from "../fonts/units.js";
 import type { ParagraphLayoutReport } from "../../knuth-plass/paragraph/report.js";
 import type {
   GreedyLine,
@@ -248,7 +249,7 @@ function texVListParagraphLineAssignmentsFromSpans(
 }
 
 function texLatexNormalParagraphLineHeight(font: ResolvedTexFont): TexLength {
-  return texLength(font.atPt * LATEX_NORMAL_BASELINESKIP_EM);
+  return texLength(texFontSizePt(font) * LATEX_NORMAL_BASELINESKIP_EM);
 }
 
 function texLatexNormalFirstLineAscent(
@@ -256,7 +257,7 @@ function texLatexNormalFirstLineAscent(
   font: ResolvedTexFont
 ): TexLength {
   return texLength(Math.max(
-    font.atPt * LATEX_NORMAL_STRUT_HEIGHT_EM,
+    texFontSizePt(font) * LATEX_NORMAL_STRUT_HEIGHT_EM,
     ...report.lines.map((line) => Number(line.ascent) || 0)
   ));
 }

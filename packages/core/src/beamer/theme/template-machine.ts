@@ -283,7 +283,10 @@ export function templateFontUnits(font: BeamerThemeFont): { em: number; ex: numb
   const resolved = profile.resolveTextFont(profile.defaultFontState, texLength(font.sizePt), profile.metricProvider);
   const ex = Math.round(Number(resolved.atPt) * resolved.data.fontdimen.xheight * 65_536) / 65_536;
   const space = Math.round(Number(resolved.atPt) * resolved.data.fontdimen.space * 65_536) / 65_536;
-  const units = { em: font.sizePt, ex, space };
+  // An em is the font's quad: the size for Latin Modern, Fira and runtime
+  // OpenType faces, a little less for the EC and LH fonts of T1 and T2A.
+  const em = Number(resolved.atPt) * resolved.data.fontdimen.quad;
+  const units = { em, ex, space };
   fontUnitCache.set(font, units);
   return units;
 }

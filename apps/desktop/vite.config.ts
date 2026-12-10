@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { harfbuzzWasm } from "../harfbuzz-wasm-plugin";
+import { texFontChunks } from "../tex-font-chunks";
 import path from "path";
 
 const host = process.env.TAURI_DEV_HOST;
@@ -30,8 +31,8 @@ export default defineConfig({
     format: "es",
     // Workers draw runtime-font outlines with harfbuzzjs, which needs the same rewrite as the app.
     plugins: () => [harfbuzzWasm()],
-    // As Vite sets for the app, so chunks shared with workers (font outlines) are emitted once.
-    rollupOptions: { output: { generatedCode: "es2015" } }
+    // As Vite sets for the app, so chunks shared with workers (font data) are emitted once.
+    rollupOptions: { output: { generatedCode: "es2015", manualChunks: texFontChunks } }
   },
   optimizeDeps: {
     exclude: ["mathlive"]
@@ -39,6 +40,8 @@ export default defineConfig({
   build: {
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",
     minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
-    sourcemap: !!process.env.TAURI_ENV_DEBUG
+    sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // Font metrics in a chunk the worker's build shares (apps/tex-font-chunks.ts).
+    rollupOptions: { output: { manualChunks: texFontChunks } }
   }
 });

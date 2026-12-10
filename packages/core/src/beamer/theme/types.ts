@@ -1,6 +1,8 @@
 import type { Diagnostic } from "../../diagnostics/types.js";
 import type { BeamerTitleInsert } from "./chrome-metadata.js";
 import type { Span } from "../../ast/types.js";
+import type { TexHyphenationLanguage } from "../../text/knuth-plass/languages/registry.js";
+import type { TexFileFontSetup } from "../../text/tex/fonts/tex-file-faces.js";
 import type { MappedText } from "../../text/source-map.js";
 import type { TemplateParagraphMeasure, TemplateParagraphRequest } from "./template-machine.js";
 import type {
@@ -50,6 +52,22 @@ export type BeamerRuntimeTypeface = {
 export type BeamerThemeFont = {
   family: "serif" | "sans" | "monospace";
   typeface?: "fira" | BeamerRuntimeTypeface;
+  /**
+   * The text encoding fontenc or babel selects (T1, T2A), whose EC/LH fonts
+   * then set the role's text; `romanOnly` when every family is cmr (lmodern
+   * with T2A).
+   */
+  textEncoding?: { readonly encoding: "T1" | "T2A"; readonly romanOnly: boolean };
+  /**
+   * The families pdfLaTeX font packages (times, helvet, newtxtext) set,
+   * whose faces, read from the TeX installation, set the role's text in
+   * those families; the rest keep the role's other fonts.
+   */
+  textPackages?: TexFileFontSetup;
+  /** babel's \frenchspacing, which its Cyrillic languages select. */
+  frenchSpacing?: boolean;
+  /** Hyphenation patterns of babel's main language, when not English's. */
+  hyphenation?: TexHyphenationLanguage;
   /** professionalfonts suppresses Beamer's replacements of math alphabets. */
   suppressMathReplacements?: boolean;
   mathFamily?: "serif" | "sans";

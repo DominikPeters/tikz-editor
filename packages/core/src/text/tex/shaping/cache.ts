@@ -1,5 +1,5 @@
 import { TexWeightedLruCache, freezeTexCacheValue } from "../cache.js";
-import { COMPUTER_MODERN_OT1_FONTS } from "../fonts/data/computer-modern-ot1.generated.js";
+import { COMPUTER_MODERN_OT1_FONTS } from "../fonts/computer-modern-table.js";
 import type {
   GeneratedTexFont,
   ResolvedTexFont,
@@ -7,11 +7,17 @@ import type {
   ShapedTexTextRun,
 } from "../fonts/types.js";
 import { shapeOt1Text } from "./shape.js";
+import { encodedTexFont } from "../fonts/encoded-fonts.js";
 
 // Only our generated table is cacheable. Custom font metrics remain live inputs.
 Object.freeze(COMPUTER_MODERN_OT1_FONTS);
 const generatedFonts = new WeakSet<GeneratedTexFont>(Object.values(COMPUTER_MODERN_OT1_FONTS));
 const immutableFonts = new WeakSet<GeneratedTexFont>();
+/** A font of the generated table, or a loaded T1/T2A face: data that never changes under its id. */
+function isVendoredFont(font: ResolvedTexFont): boolean {
+  if (generatedFonts.has(font.data)) return font.data === COMPUTER_MODERN_OT1_FONTS[font.id];
+  return encodedTexFont(font.id) === font.data;
+}
 const MAX_TEXT_LENGTH = 256;
 const MAX_SOURCE_SPAN = 512;
 type CachedShapedRun = Omit<ShapedTexTextRun, "font">;
@@ -30,7 +36,7 @@ export class TexShapedTextCache {
     const spanLength = sourceEnd - sourceStart;
     if (
       text.length > MAX_TEXT_LENGTH ||
-      !generatedFonts.has(font.data) || font.data !== COMPUTER_MODERN_OT1_FONTS[font.id] ||
+      !isVendoredFont(font) ||
       !Number.isFinite(font.atPt) || Object.is(font.atPt, -0) ||
       !Number.isSafeInteger(sourceStart) || Object.is(sourceStart, -0) ||
       !Number.isSafeInteger(sourceEnd) || Object.is(sourceEnd, -0) ||
@@ -41,7 +47,7 @@ export class TexShapedTextCache {
     }
     // Generated font IDs and finite numeric fields contain no colon, so this
     // fixed prefix is unambiguous even when the text itself contains colons.
-    const key = `${font.id}:${font.atPt}:${spanLength}:${options.includeCaretStops === false ? 0 : 1}:${text}`;
+    const key = `${font.id}:${font.atPt}:${spanLength}:${options.includeCaretStops === false ? 0 : 1}${font.dropMissingCharacters === true ? "d" : ""}:${text}`;
     const cached = this.runs.get(key);
     if (cached) return rebaseShapedRun(cached, font, sourceStart, sourceEnd);
     const reused = this.seen.get(key) === true;
@@ -64,6 +70,10 @@ export class TexShapedTextCache {
       Object.freeze(item);
     }
     for (const stop of run.sourceCaretStops) Object.freeze(stop);
+    if (run.missingCharacters) {
+      for (const char of run.missingCharacters) Object.freeze(char);
+      Object.freeze(run.missingCharacters);
+    }
     Object.freeze(run.items);
     Object.freeze(run.sourceCaretStops);
     Object.freeze(run.caretStops);
@@ -77,6 +87,7 @@ export class TexShapedTextCache {
       items: run.items,
       caretStops: run.caretStops,
       sourceCaretStops: run.sourceCaretStops,
+      ...(run.missingCharacters ? { missingCharacters: run.missingCharacters } : {}),
     }, key.length * 2 + run.items.length * 160 + run.caretStops.length * 64 + 160);
     return run;
   }
@@ -105,5 +116,12 @@ function rebaseShapedRun(
       ...stop,
       sourceOffset: sourceStart + (stop.sourceOffset - run.sourceStart),
     })),
+    ...(run.missingCharacters ? {
+      missingCharacters: !shifted ? run.missingCharacters : run.missingCharacters.map((char) => ({
+        ...char,
+        sourceStart: sourceStart + (char.sourceStart - run.sourceStart),
+        sourceEnd: sourceStart + (char.sourceEnd - run.sourceStart),
+      })),
+    } : {}),
   };
 }

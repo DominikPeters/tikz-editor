@@ -50,3 +50,25 @@ test("fits a Beamer page with a small margin and keeps it centered after resizin
     });
   }
 });
+
+test("sets Cyrillic in the T2A fonts pdfLaTeX loads for fontenc and babel (issue #47)", async ({ page }) => {
+  const source = String.raw`\documentclass{beamer}
+\usepackage[T2A]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[russian]{babel}
+\begin{document}
+\begin{frame}{Заголовок}
+  Привет
+\end{frame}
+\end{document}`;
+  await gotoApp(page); await setSource(page, source);
+  await page.getByTestId("figure-navigator").getByRole("button", { name: "1. Заголовок", exact: true }).click();
+  const start = source.indexOf("Привет");
+  const glyph = page.getByTestId("canvas-svg-layer").locator(`:is(path, use)[data-source-start="${start}"]`);
+  // The T2A faces load on demand: the frame renders again once they have.
+  await expect(glyph).toHaveAttribute("data-tex-font", "lass1095");
+  await expect(glyph).toHaveAttribute("data-tex-glyph", String(0x41f));
+  const href = await glyph.getAttribute("href");
+  const outline = href ? page.locator(`path[id="${href.slice(1)}"]`).first() : glyph;
+  await expect(outline).toHaveAttribute("d", /\S/u);
+});

@@ -404,6 +404,21 @@ export type EditorPlatform = {
    */
   tikzJax?: boolean;
   presentation?: PlatformPresentationApi;
+  /**
+   * Font files from the local TeX installation (desktop only), registered
+   * as the renderer's TeX font file source while this platform is active.
+   */
+  texFontFiles?: PlatformTexFontFiles;
+};
+
+export type PlatformTexFontFiles = {
+  /**
+   * The bytes of each file, named as kpsewhich takes them (`ptmr8t.tfm`,
+   * `utmr8a.pfb`, `8r.enc`, `pdftex.map`), in order; null when not found.
+   * At most `maxNamesPerRead` names per call.
+   */
+  read: (names: readonly string[]) => Promise<(Uint8Array | null)[]>;
+  maxNamesPerRead: number;
 };
 
 export type PlatformLatex = {

@@ -1,4 +1,5 @@
 import { texVBoxLayoutForScopeRole } from "./scope-roles.js";
+import { texFontSizePt } from "../fonts/units.js";
 import { texListItemLayoutForParagraph } from "./list-labels.js";
 import type { KnuthPlassLayoutMode } from "../../knuth-plass/index.js";
 import type { ResolvedTexFont, TexMetricProvider } from "../fonts/types.js";
@@ -126,7 +127,7 @@ export function prepareTexLayoutParagraphsFromVList(
     const inheritedFontState = (paragraph.inheritedFontDeclarations ?? []).reduce(simpleTexFontStateForDeclaration,
       { ...textFontProfile.defaultFontState, ...paragraph.inheritedFontState });
     const paragraphFont = paragraph.inheritedFontState || paragraph.inheritedFontDeclarations
-      ? textFontProfile.resolveTextFont(inheritedFontState, paragraph.fontSizePt ?? params.font.atPt, params.metricProvider)
+      ? textFontProfile.resolveTextFont(inheritedFontState, paragraph.fontSizePt ?? texFontSizePt(params.font), params.metricProvider)
       : paragraph.fontSizePt != null ? { ...params.font, atPt: paragraph.fontSizePt } : params.font;
     const scopeContext = texParagraphScopeContext(entry.ancestors);
     const suppressAncestorBreakMargins =
@@ -231,7 +232,7 @@ export function prepareTexLayoutParagraphsFromVList(
         const attachment = texListItemParagraphAttachments({ blockIndex, segmentIndex, listContext: context,
           ...(consumerOffset !== undefined ? { consumerOffset } : {}),
           listItemLayout: labelLayout, font: labelLayout.label?.content.kind === "marker" ? params.font :
-            textFontProfile.resolveTextFont(textFontProfile.defaultFontState, context.fontSizePt ?? params.font.atPt, params.metricProvider),
+            textFontProfile.resolveTextFont(textFontProfile.defaultFontState, context.fontSizePt ?? texFontSizePt(params.font), params.metricProvider),
           metricProvider: params.metricProvider,
           spaceGlueProfile, inlineNodesToItems: simpleTexInlineNodesToLayoutItems,
           ...(params.options.textFontProfile ? { textFontProfile: params.options.textFontProfile } : {}),

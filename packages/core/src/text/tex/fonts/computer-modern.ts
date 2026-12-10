@@ -1,5 +1,7 @@
-import { COMPUTER_MODERN_OT1_FONTS } from "./data/computer-modern-ot1.generated.js";
+import { COMPUTER_MODERN_OT1_FONTS } from "./computer-modern-table.js";
 import { runtimeTexFont } from "./runtime-registry.js";
+import { encodedTexFont, encodedTexFontStandIn, isEncodedTexFontId, requestEncodedTexFont } from "./encoded-fonts.js";
+import { isTexFileFontId, requestTexFileFont, texFileFont, texFileFontStandIn } from "./tex-file-fonts.js";
 import type {
   ResolveTexFontOptions,
   ResolvedTexFont,
@@ -150,10 +152,24 @@ export class ComputerModernTexMetricProvider implements TexMetricProvider {
   }
 
   public resolveFont(options: ResolveComputerModernFontOptions = {}): ResolvedTexFont {
-    const id = options.fontId ?? "cmr10";
-    const data = Object.hasOwn(COMPUTER_MODERN_OT1_FONTS, id)
+    let id = options.fontId ?? "cmr10";
+    let data = Object.hasOwn(COMPUTER_MODERN_OT1_FONTS, id)
       ? COMPUTER_MODERN_OT1_FONTS[id]
-      : runtimeTexFont(id);
+      : runtimeTexFont(id) ?? encodedTexFont(id) ?? texFileFont(id);
+    if (!data && isEncodedTexFontId(id)) {
+      // A T1/T2A face loads on first use; its Latin Modern counterpart
+      // stands in until then, and the render runs again once it has loaded.
+      requestEncodedTexFont(id);
+      id = encodedTexFontStandIn(id);
+      data = COMPUTER_MODERN_OT1_FONTS[id];
+    }
+    if (!data && isTexFileFontId(id)) {
+      // A font read from the TeX installation, likewise, or the stand-in
+      // for good when the platform has no installation to read or lacks it.
+      requestTexFileFont(id);
+      id = texFileFontStandIn(id);
+      data = COMPUTER_MODERN_OT1_FONTS[id];
+    }
     if (!data) {
       throw new Error(`Computer Modern font '${id}' is not available in the generated OT1 table.`);
     }

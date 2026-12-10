@@ -6,15 +6,85 @@ import {
   resolveType1cmSansMathOpticalFont,
   nearestNfssSize,
   texLength,
+  type ResolvedTexFont,
   type SimpleTexFontState,
+  type TexLength,
   type TexMathFontProfile,
+  type TexMetricProvider,
   type TexTextFontProfile,
 } from "../../text/tex/index.js";
 import type { BeamerThemeFont } from "./types.js";
 import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
+import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
+import { loadTexLanguageHyphenation } from "../../text/knuth-plass/languages/registry.js";
+import { texFileFontFace, type TexFileFontRole, type TexFileFontSetup, type TexFileFontShape } from "../../text/tex/fonts/tex-file-faces.js";
+import { loadTexFileFonts, texFileFontId, type TexFileFontId } from "../../text/tex/fonts/tex-file-fonts.js";
 
 const mathProfiles = new TexWeightedLruCache<string, TexMathFontProfile>(64, 64 * 4096);
+
+/**
+ * Loads the T1/T2A families a theme's roles set text in, the typewriter
+ * family, and the main language's hyphenation patterns, before a render
+ * lays the frame out. Other families
+ * (\textrm in a sans deck, small caps, which come from cmr) load when first
+ * used, and the render after that sets them.
+ */
+export function loadBeamerThemeEncodedFonts(fonts: Readonly<Record<string, BeamerThemeFont>>): Promise<void> {
+  const loads: Promise<void>[] = [];
+  for (const role of Object.values(fonts)) {
+    if (role.hyphenation) loads.push(loadTexLanguageHyphenation(role.hyphenation));
+    const encoding = role.textEncoding;
+    if (!encoding) continue;
+    loads.push(loadEncodedTexFontFamily(encoding.encoding, encoding.romanOnly || role.family === "serif" ? "cmr" : role.family === "monospace" ? "cmtt" : "cmss"));
+    if (!encoding.romanOnly) loads.push(loadEncodedTexFontFamily(encoding.encoding, "cmtt"));
+  }
+  loads.push(loadTexFileFonts(beamerThemePackageFonts(fonts)));
+  return Promise.all(loads).then(() => {});
+}
+
+/**
+ * The faces of font packages (times, helvet, newtxtext) a theme's roles set
+ * text in: each role's family, upright and bold, and its italic, at the
+ * role's size; other faces load when first used.
+ */
+function beamerThemePackageFonts(fonts: Readonly<Record<string, BeamerThemeFont>>): Set<string> {
+  const ids = new Set<string>();
+  for (const role of Object.values(fonts)) {
+    const setup = role.textPackages;
+    if (!setup) continue;
+    const family: TexFileFontRole = role.family === "serif" ? "rm" : role.family === "monospace" ? "tt" : "sf";
+    for (const [series, shape] of [["m", "n"], ["b", "n"], ["m", "it"]] as const) {
+      const face = packageFontFace(setup, family, series, shape, role.sizePt);
+      if (face) ids.add(face.id);
+    }
+  }
+  return ids;
+}
+
+/** The Latin Modern face that sets a package face's text while it loads. */
+function packageFontStandIn(role: TexFileFontRole, bold: boolean, italic: boolean, smallCaps: boolean): string {
+  if (role === "sf") return `lmsans10-${bold ? italic ? "boldoblique" : "bold" : italic ? "oblique" : "regular"}`;
+  if (role === "tt") return bold ? "lmmonolt10-bold" : italic ? "lmmono10-italic" : "lmmono10-regular";
+  if (smallCaps && !bold) return "lmromancaps10-regular";
+  return `lmroman10-${bold ? italic ? "bolditalic" : "bold" : italic ? "italic" : "regular"}`;
+}
+
+/** A package face: its font id and the size NFSS loads it at (scaled, for helvet's `scaled`). */
+function packageFontFace(
+  setup: TexFileFontSetup,
+  role: TexFileFontRole,
+  series: "m" | "b",
+  shape: TexFileFontShape,
+  sizePt: number
+): { readonly id: TexFileFontId; readonly atPt: number } | null {
+  const face = texFileFontFace(setup, role, series, shape, sizePt);
+  if (!face) return null;
+  return {
+    id: texFileFontId(face.tfm, face.encoding, packageFontStandIn(role, series === "b", shape === "it" || shape === "sl", shape === "sc"), face.hyphenates),
+    atPt: face.atPt,
+  };
+}
 
 /**
  * Adapt a resolved Beamer font role to the generic LuaLaTeX text frontend.
@@ -70,13 +140,78 @@ export function createBeamerTexTextFontProfile(
     const italic = state.shape === "italic" || state.shape === "slanted";
     return state.series === "bold" ? italic ? typeface.boldItalic : typeface.bold : italic ? typeface.italic : typeface.upright;
   };
+  // Under T1 or T2A (fontenc, or babel for a Cyrillic language), text is set
+  // in the EC or LH face NFSS picks; a fontspec family or Fira stays first.
+  const encodedFace = (state: SimpleTexFontState, atPt: number): EncodedTexFontId | null => {
+    const encoding = role.textEncoding;
+    if (!encoding || runtimeFace(state)) return null;
+    if (role.typeface === "fira" && state.family === "sans") return null;
+    const family = encoding.romanOnly || state.family === "roman" ? "cmr" : state.family === "typewriter" ? "cmtt" : "cmss";
+    const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
+    return encodedTexFontFace(encoding.encoding, family, state.series === "bold" ? "bx" : "m", shape, atPt) ?? null;
+  };
+  // A family a font package (times, helvet, newtxtext) sets is in its faces,
+  // read from the TeX installation; Beamer's \bfdefault is b.
+  const packageFace = (state: SimpleTexFontState, atPt: number) => {
+    const setup = role.textPackages;
+    if (!setup || runtimeFace(state)) return null;
+    if (role.typeface === "fira" && state.family === "sans") return null;
+    const family: TexFileFontRole = state.family === "roman" ? "rm" : state.family === "typewriter" ? "tt" : "sf";
+    const shape = state.shape === "italic" ? "it" : state.shape === "slanted" ? "sl" : state.shape === "small-caps" ? "sc" : "n";
+    return packageFontFace(setup, family, state.series === "bold" ? "b" : "m", shape, atPt);
+  };
+  const resolveFont = (state: SimpleTexFontState, atPt: TexLength, metricProvider: TexMetricProvider | undefined): ResolvedTexFont => {
+    const normalized = normalize(state);
+    atPt = state.sizePt ?? atPt;
+    const fromPackage = packageFace(normalized, atPt);
+    if (fromPackage) return {
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: fromPackage.id, atPt: texLength(fromPackage.atPt) }),
+      // A scaled face is still the font of the size asked for.
+      ...(fromPackage.atPt !== Number(atPt) ? { sizePt: atPt } : {}),
+      ...(state.color ? { color: state.color } : {}),
+    };
+    const encoded = encodedFace(normalized, atPt);
+    if (encoded) return {
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: encoded, atPt }),
+      ...(state.color ? { color: state.color } : {}),
+    };
+    const roman = romanFontId(normalized, atPt);
+    if (roman) return {
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: roman, atPt }),
+      ...(state.color ? { color: state.color } : {}),
+    };
+    const runtime = runtimeFace(normalized);
+    if (runtime) return {
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: runtime, atPt }),
+      ...(state.color ? { color: state.color } : {}),
+    };
+    if (role.typeface === "fira" && normalized.family === "sans") {
+      const italic = normalized.shape === "italic" || normalized.shape === "slanted";
+      const face = normalized.series === "bold" ? italic ? "italic" : "regular" : italic ? "lightitalic" : "light";
+      return {
+        ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: `firasans-${face}`, atPt }),
+        ...(state.color ? { color: state.color } : {}),
+      };
+    }
+    return luaLatexDefaultTextFontProfile.resolveTextFont(
+      normalize(state),
+      atPt,
+      metricProvider
+    );
+  };
   return {
     ...luaLatexDefaultTextFontProfile,
     defaultFontState: { ...luaLatexDefaultTextFontProfile.defaultFontState, emphasisStyle: "beamer" },
-    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}`,
+    ...(role.frenchSpacing ? { babelFrenchSpacing: true } : {}),
+    ...(role.hyphenation ? { hyphenationLanguage: role.hyphenation } : {}),
+    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${role.textPackages.encoding}-${(["rm", "sf", "tt"] as const).map(family => role.textPackages?.families[family] ?? "").join("-")}${Object.entries(role.textPackages.scales).map(([family, scale]) => `-${family}@${scale}`).join("")}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
     label: `LuaLaTeX Beamer ${role.family}`,
     resolveTextFontId(state, atPt) {
       const normalized = normalize(state);
+      const fromPackage = packageFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
+      if (fromPackage) return fromPackage.id;
+      const encoded = encodedFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
+      if (encoded) return encoded;
       const roman = romanFontId(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (roman) return roman;
       const runtime = runtimeFace(normalized);
@@ -91,31 +226,9 @@ export function createBeamerTexTextFontProfile(
       );
     },
     resolveTextFont(state, atPt, metricProvider) {
-      const normalized = normalize(state);
-      atPt = state.sizePt ?? atPt;
-      const roman = romanFontId(normalized, atPt);
-      if (roman) return {
-        ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: roman, atPt }),
-        ...(state.color ? { color: state.color } : {}),
-      };
-      const runtime = runtimeFace(normalized);
-      if (runtime) return {
-        ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: runtime, atPt }),
-        ...(state.color ? { color: state.color } : {}),
-      };
-      if (role.typeface === "fira" && normalized.family === "sans") {
-        const italic = normalized.shape === "italic" || normalized.shape === "slanted";
-        const face = normalized.series === "bold" ? italic ? "italic" : "regular" : italic ? "lightitalic" : "light";
-        return {
-          ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: `firasans-${face}`, atPt }),
-          ...(state.color ? { color: state.color } : {}),
-        };
-      }
-      return luaLatexDefaultTextFontProfile.resolveTextFont(
-        normalize(state),
-        atPt,
-        metricProvider
-      );
+      // Beamer text drops characters its font lacks, as TeX does, and the
+      // frame warns about them (render.ts), rather than failing the paragraph.
+      return { ...resolveFont(state, atPt, metricProvider), dropMissingCharacters: true };
     },
   };
 }
@@ -135,7 +248,7 @@ export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
   const key = Number.isFinite(role.lineHeightPt) && !Object.is(role.lineHeightPt, -0)
-    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex"])
+    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex", role.textEncoding, role.textPackages, role.frenchSpacing, role.hyphenation])
     : null;
   if (key !== null) {
     const cached = mathProfiles.get(key);

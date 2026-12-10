@@ -5,7 +5,11 @@ const mocks = vi.hoisted(() => ({ render: vi.fn() }));
 vi.mock("@tikz-editor/core/render/index", () => ({ renderTikzToSvgAsync: mocks.render }));
 vi.mock("@tikz-editor/core/text/tex/fonts/glyph-outlines", () => ({
   withTexGlyphOutlines: (render: () => Promise<unknown>) => render(),
-  settleTexGlyphOutlineLoads: () => Promise.resolve()
+  settleTexGlyphOutlineLoads: () => Promise.resolve(),
+  // Modules that load fonts and hyphenation patterns on demand register with these.
+  registerTexFontDataProvider: () => {},
+  trackTexFontDataLoad: (_key: string, load: Promise<unknown>) => load.then(() => {}),
+  invalidateTexFontData: () => {}
 }));
 vi.mock("@tikz-editor/core/beamer/index", () => ({ prepareBeamerDocument: vi.fn(), setRuntimeHarfBuzzLoader: vi.fn() }));
 
@@ -63,5 +67,25 @@ describe("thumbnail render worker lifecycle", () => {
     send(request("idle"));
     await flush();
     expect(worker.postMessage).toHaveBeenCalledWith(expect.objectContaining({ groupId: "idle", ok: true }));
+  });
+
+  it("reads TeX font files through the main thread once told they are available", async () => {
+    const { texFontFileSource } = await import("@tikz-editor/core/text/tex/fonts/tex-files/source");
+    expect(texFontFileSource()).toBeNull();
+    send({ type: "texFontFiles", available: true });
+    const source = texFontFileSource();
+    expect(source).not.toBeNull();
+
+    const tfm = source!.read("ptmr8t.tfm");
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+    const ask = worker.postMessage.mock.calls[0]?.[0] as { type: string; readId: number; names: string[] };
+    expect(ask).toMatchObject({ type: "readTexFontFiles", names: ["ptmr8t.tfm", "ptmr8t.vf"] });
+    send({ type: "texFontFilesRead", readId: ask.readId, files: [new Uint8Array([9]).buffer, null] });
+    expect(await tfm).toEqual(new Uint8Array([9]));
+    expect(await source!.read("ptmr8t.vf")).toBeNull();
+    expect(worker.postMessage).toHaveBeenCalledTimes(1);
+
+    send({ type: "texFontFiles", available: false });
+    expect(texFontFileSource()).toBeNull();
   });
 });

@@ -13,6 +13,8 @@ import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerN
 import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
+import { scanBeamerFontPackages, scanBeamerLanguageSetup } from "./fontenc.js";
+import { texFileFontsAvailable } from "../../text/tex/fonts/tex-file-fonts.js";
 import { hasRuntimeTexFont } from "../../text/tex/fonts/runtime-registry.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorDeclarationEvent, type BeamerColorRgb } from "./color-declarations.js";
 import { beamerProjectFiles, beamerThemeFileName, scanBeamerThemeFileDocument, type BeamerProjectFiles } from "../project-files.js";
@@ -120,6 +122,13 @@ export function resolveBeamerTheme(
   if (beamerLoadsType1cm(document)) {
     for (const font of Object.values(state.fonts)) font.computerModernSizes = "type1cm";
   }
+  const { textEncoding, frenchSpacing, hyphenation } = scanBeamerLanguageSetup(preamble);
+  for (const font of Object.values(state.fonts)) {
+    if (textEncoding) font.textEncoding = { encoding: textEncoding.encoding, romanOnly: textEncoding.romanOnly };
+    if (frenchSpacing) font.frenchSpacing = true;
+    if (hyphenation) font.hyphenation = hyphenation;
+  }
+  applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
   const lineSpread = Number(state.options["line-spread"] ?? 1);
   for (const role of ["normal-text", "block-body", "frame-title"] as const) {
     state.fonts[role] = { ...state.fonts[role], lineHeightPt: state.fonts[role].lineHeightPt * lineSpread };
@@ -592,6 +601,35 @@ function executingThemeUseList(document: BeamerDocumentModel): BeamerThemeUse[] 
       }))
     )
     .filter((use) => use.name.length > 0 && !document.preamble.macroDefinitions.some(definition => definition.span.from <= use.source.span.from && definition.span.to >= use.source.span.to));
+}
+
+/**
+ * times, helvet and newtxtext set families whose faces the preview reads
+ * from the TeX installation the platform offers (the desktop app's); without
+ * one the deck keeps its current fonts, and each package says so. Beamer
+ * sets its text in \familydefault, which Beamer makes \sfdefault (Helvetica
+ * with times as with helvet) and newtxtext then \rmdefault: its sans roles
+ * become serif, while math letters and digits, which Beamer takes from
+ * \sfdefault, stay sans.
+ */
+function applyBeamerFontPackages(state: MutableTheme, preamble: BeamerDocumentModel, t2a: boolean): void {
+  const packages = scanBeamerFontPackages(preamble);
+  if (!packages || t2a) return;
+  if (!texFileFontsAvailable()) {
+    for (const use of packages.uses) {
+      state.diagnostics.push({ severity: "warning", code: "beamer-font-unavailable", span: use.span,
+        message: `The fonts of the package '${use.name}' are not available to this preview, which reads them from a TeX installation; the current fonts are used instead.` });
+    }
+    return;
+  }
+  const setup = Object.freeze({ ...packages.setup, families: Object.freeze({ ...packages.setup.families }), scales: Object.freeze({ ...packages.setup.scales }) });
+  for (const font of Object.values(state.fonts)) {
+    font.textPackages = setup;
+    if (setup.familyDefault === "rm" && font.family === "sans" && font.typeface === undefined) {
+      font.family = "serif";
+      font.mathFamily ??= "sans";
+    }
+  }
 }
 
 const LOCAL_THEME_DEPTH = 4;

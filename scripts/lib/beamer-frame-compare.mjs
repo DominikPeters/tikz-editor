@@ -1312,6 +1312,9 @@ function normalizeFontName(value) {
   // registers each file revision) and fontspec faces traced by file.
   const file = /^"?(?:otf|file):([^:"#]+?)(?:\.(?:otf|ttf))?(?:#[0-9a-f]+)?"?$/u.exec(normalized);
   if (file) return file[1];
+  // Fonts read from a TeX installation are TFM names (tex:phvr8t).
+  const tfm = /^tex:(.+)$/u.exec(normalized);
+  if (tfm) return tfm[1];
   // Luaotfload's named font requests contain a colon before the face name.
   // Retain the exact Fira face rather than collapsing every request to "name".
   const fira = /^"?name:fira sans(?::| (light italic|light|italic):)/u.exec(normalized);

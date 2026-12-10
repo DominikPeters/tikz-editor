@@ -58,8 +58,21 @@ export type TexGlyphOutlines = Readonly<Record<string, string>>;
 export interface ResolvedTexFont {
   readonly id: string;
   readonly atPt: TexLength;
+  /**
+   * The size the font was asked for, when NFSS loads it at another: a
+   * scaled family (helvet's `scaled`) is set at `atPt` but is the font of
+   * this size for \fontsize, \baselineskip and further font changes.
+   */
+  readonly sizePt?: TexLength;
   readonly data: GeneratedTexFont;
   readonly color?: string;
+  /**
+   * Leave out characters the font has no glyph for, as TeX does ("Missing
+   * character"), and list them on the shaped run. Without it, shaping such
+   * a character throws, so a TikZ node falls back to plain text, which the
+   * browser draws in a font that has the character.
+   */
+  readonly dropMissingCharacters?: boolean;
 }
 
 export interface TexGlyphBox {
@@ -89,6 +102,13 @@ export interface TexCaretStop {
   readonly x: TexHBoxX;
 }
 
+/** A character the font has no glyph for, which TeX drops with a "Missing character" warning. */
+export interface TexMissingCharacter {
+  readonly code: number;
+  readonly sourceStart: number;
+  readonly sourceEnd: number;
+}
+
 export interface ShapedTexTextRun {
   readonly text: string;
   readonly font: ResolvedTexFont;
@@ -98,6 +118,8 @@ export interface ShapedTexTextRun {
   readonly items: readonly TexShapedItem[];
   readonly caretStops: readonly TexHBoxX[];
   readonly sourceCaretStops: readonly TexCaretStop[];
+  /** Characters dropped because the font lacks them, in source order. */
+  readonly missingCharacters?: readonly TexMissingCharacter[];
 }
 
 export interface ShapeTexTextOptions {

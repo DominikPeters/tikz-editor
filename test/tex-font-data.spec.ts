@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readTexFontData, writeTexFontData } from "../scripts/lib/tex-font-data.mjs";
 import { describe, expect, it } from "vitest";
-import { COMPUTER_MODERN_OT1_FONTS } from "../packages/core/src/text/tex/fonts/data/computer-modern-ot1.generated.js";
+import { COMPUTER_MODERN_OT1_FONTS } from "../packages/core/src/text/tex/fonts/computer-modern-table.js";
 import { parseGeneratedTexFontTable, parseGeneratedTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/generated-data.js";
 
 describe("generated TeX font data", () => {
@@ -46,8 +46,9 @@ describe("generated TeX font data", () => {
       const fonts = { sample: { ...font, glyphs } };
       writeTexFontData(fonts, metricsPath, outlinesPath);
       expect(readTexFontData(metricsPath, outlinesPath)).toEqual(fonts);
-      expect(readFileSync(metricsPath, "utf8")).toContain("parseGeneratedTexFontTable(");
-      expect(readFileSync(join(outlinesPath, "sample.generated.ts"), "utf8")).toContain("parseGeneratedTexGlyphOutlines(");
+      expect(readFileSync(metricsPath, "utf8")).not.toMatch(/^import /mu);
+      // No imports: the app's and the worker's builds share the chunk.
+      expect(readFileSync(join(outlinesPath, "sample.generated.ts"), "utf8")).not.toMatch(/^import /mu);
       expect(readFileSync(join(outlinesPath, "index.generated.ts"), "utf8")).toContain('import("./sample.generated.js")');
     } finally {
       rmSync(directory, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 import type { TexListLayoutProfile } from "./layout-options.js";
+import { isTexFileFontId } from "./fonts/tex-file-fonts.js";
 import { layoutTexTabularBox } from "./tabular/layout.js";
 import { layoutTexTransformBox } from "./text-box-transform.js";
 import { composeGraphicxMatrices, graphicxFactorProduct, graphicxScaled, graphicxScaleRatio, graphicxSvgMatrix, graphicxTransformGeometry, IDENTITY_GRAPHICX_MATRIX, type GraphicxBoxExtent, type GraphicxTransformSpec } from "./graphicx-geometry.js";
@@ -659,7 +660,7 @@ export function simpleTexSegmentToLayoutItems(
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, textFontProfile.babelFrenchSpacing);
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2074,7 +2075,7 @@ export function simpleTexInlineTokensToLayoutItems(params: {
         token.italicCorrectionAfter === true &&
         (token.italicCorrectionUnconditional === true || !texItalicCorrectionSuppressedByNextToken(params.tokens[tokenIndex + 1]));
       const spaceFactorBefore = spaceFactor;
-      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text);
+      spaceFactor = updateSpaceFactorForText(spaceFactor, token.text, params.textFontProfile.babelFrenchSpacing);
       items.push({
         kind: "text",
         text: texTokenTextForFont(token, font),
@@ -2400,8 +2401,8 @@ function insertTextBoundaryKerns(
     const previous = result.at(-1);
     if (item.kind === "space" && fontHasSpaceKerns(item.font)) {
       const next = items[index + 1];
-      const left = previous?.kind === "text" && previous.font.id === item.font.id ? previous.text.at(-1) : undefined;
-      const right = next?.kind === "text" && next.font.id === item.font.id ? next.text[0] : undefined;
+      const left = previous?.kind === "text" && sameTexFont(previous.font, item.font) ? previous.text.at(-1) : undefined;
+      const right = next?.kind === "text" && sameTexFont(next.font, item.font) ? next.text[0] : undefined;
       const kern = (left ? spaceKernWidth(`${left} `, item.font, metricProvider) : 0) +
         (right ? spaceKernWidth(` ${right}`, item.font, metricProvider) : 0);
       if (Math.abs(kern) > 0.00001) item = { ...item, spaceKern: texLength(roundTexPt(kern)) };
@@ -2421,6 +2422,15 @@ function insertTextBoundaryKerns(
     result.push(item);
   }
   return result;
+}
+
+/**
+ * Whether two runs are in one TeX font, which kerns across them: the same
+ * face at the same size (a scalable face, as times's, has one id at every
+ * size).
+ */
+function sameTexFont(left: ResolvedTexFont, right: ResolvedTexFont): boolean {
+  return left.id === right.id && left.atPt === right.atPt;
 }
 
 const spaceKernFonts = new WeakMap<object, boolean>();
@@ -2446,7 +2456,7 @@ function textBoundaryKernWidth(
   right: TexLayoutTextItem,
   metricProvider: TexMetricProvider
 ): TexLength {
-  if (left.font.id !== right.font.id || left.text.length === 0 || right.text.length === 0) {
+  if (!sameTexFont(left.font, right.font) || left.text.length === 0 || right.text.length === 0) {
     return texLength(0);
   }
   const leftChar = left.text.at(-1) ?? "";
@@ -2770,21 +2780,28 @@ function texItalicCorrectionSuppressedByNextToken(
 /**
  * LaTeX loads Latin Modern Mono without TeX ligatures (tulmtt.fd has no
  * \UnicodeFontTeXLigatures), so `--`, `---` and the ASCII quotes stay as
- * typed there: `` `` `` is two grave accents, `'` the straight quote.
+ * typed there: `` `` `` is two grave accents, `'` the straight quote. A
+ * font read from a TeX installation gets the characters as typed too: its
+ * TFM's ligature program makes the dashes and quotes, and kerns a letter
+ * with the quote before the quotes join (`e''` kerns e with ', as TeX
+ * does), or leaves them as typed if it has no such ligatures.
  */
 function texTokenTextForFont(
   token: { readonly text: string; readonly texLigatureSource?: string },
   font: ResolvedTexFont
 ): string {
-  return token.texLigatureSource !== undefined && font.id.startsWith("lmmono")
+  return token.texLigatureSource !== undefined && (font.id.startsWith("lmmono") || ENCODED_TYPEWRITER_FACE.test(font.id) || isTexFileFontId(font.id))
     ? token.texLigatureSource
     : token.text;
 }
 
-function updateSpaceFactorForText(current: number, text: string): number {
+/** The T1/T2A typewriter faces (EC/LH tt, st, it, tc), whose TFMs have no TeX ligatures either. */
+const ENCODED_TYPEWRITER_FACE = /^(?:ec|la)(?:tt|st|it|tc)\d{4}$/u;
+
+function updateSpaceFactorForText(current: number, text: string, babelFrenchSpacing = false): number {
   let spaceFactor = current;
   for (const char of text) {
-    const sfcode = defaultTexSfcode(char);
+    const sfcode = babelFrenchSpacing ? babelFrenchSfcode(char) : defaultTexSfcode(char);
     if (sfcode === 0) {
       continue;
     }
@@ -2793,8 +2810,20 @@ function updateSpaceFactorForText(current: number, text: string): number {
   return spaceFactor;
 }
 
+/**
+ * babel's \frenchspacing (languages such as Russian select it): sentence
+ * punctuation gets codes just above 1000, so a space after it has its
+ * natural width, and \nonfrenchspacing can tell the marks apart again.
+ */
+function babelFrenchSfcode(char: string): number {
+  const code = ".?!:;,".indexOf(char);
+  return code >= 0 ? 1006 - code : defaultTexSfcode(char);
+}
+
 function defaultTexSfcode(char: string): number {
-  if (char >= "A" && char <= "Z") {
+  // LaTeX gives every uppercase letter 999 (A-Z, and the capitals of T1,
+  // T2A and Unicode text alike), so a period after one ends no sentence.
+  if (char >= "A" && char <= "Z" || /^\p{Lu}$/u.test(char)) {
     return 999;
   }
   if (char === "." || char === "?" || char === "!") {
