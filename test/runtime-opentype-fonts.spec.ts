@@ -95,7 +95,8 @@ describe.each(oracle.fonts)("runtime OpenType font $file against LuaLaTeX", (exp
     // The oracle's kerns are rounded to scaled points at 10pt; luaotfload
     // rounds at each font size, so the builder keeps exact font units.
     for (const [pair, kern] of expectedKerns) expect(kerns.get(pair), `kern ${pair}`).toBeCloseTo(kern, 5);
-    const asciiPairs = [...kerns.keys()].filter(pair => measured(pair) && pair.split(",").every(code => Number(code) < 0xfb00));
+    const isAsciiOrQuote = (code: number) => (code >= 0x20 && code <= 0x7e) || (code >= 0x2013 && code <= 0x201d);
+    const asciiPairs = [...kerns.keys()].filter(pair => measured(pair) && pair.split(",").every(code => isAsciiOrQuote(Number(code))));
     expect(asciiPairs.filter(pair => !expectedKerns.has(pair))).toEqual([]);
   });
 

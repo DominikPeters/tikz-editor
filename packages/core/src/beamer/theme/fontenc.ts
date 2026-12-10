@@ -7,11 +7,11 @@ import { isTexFileFontPackage, texFileFontSetup, type TexFileFontPackageUse, typ
 
 /**
  * The text encoding a deck's preamble selects, when it is one whose fonts
- * the preview has (the EC and LH fonts of T1 and T2A), and whether its
- * families are all Computer Modern Roman.
+ * the preview has (EC for T1, LH for T2A, CB Greek for LGR, VnTeX for T5),
+ * and whether its families are all Computer Modern Roman.
  */
 export type BeamerTextEncoding = {
-  readonly encoding: "T1" | "T2A";
+  readonly encoding: "T1" | "T2A" | "LGR" | "T5";
   /**
    * lmodern makes the families Latin Modern's, which T2A does not have:
    * NFSS substitutes T2A's default family, cmr, for sans and typewriter
@@ -23,7 +23,7 @@ export type BeamerTextEncoding = {
 
 export type BeamerLanguageSetup = {
   readonly textEncoding: BeamerTextEncoding | null;
-  /** babel's \frenchspacing (its Cyrillic languages select it, under every engine). */
+  /** babel's \frenchspacing (its Cyrillic and Vietnamese languages select it, under every engine). */
   readonly frenchSpacing: boolean;
   /** The main language's hyphenation patterns, when not English's. */
   readonly hyphenation: TexHyphenationLanguage | null;
@@ -31,6 +31,10 @@ export type BeamerLanguageSetup = {
 
 /** babel's names for languages written in Cyrillic, whose captions and hyphenation want T2A. */
 const CYRILLIC_LANGUAGES = new Set(["russian", "ukrainian", "belarusian", "bulgarian", "serbianc", "macedonian"]);
+/** babel's names for Greek, which activates LGR. */
+const GREEK_LANGUAGES = new Set(["greek", "polutonikogreek", "ancientgreek"]);
+/** babel's names for Vietnamese, which activates T5 and \frenchspacing. */
+const VIETNAMESE_LANGUAGES = new Set(["vietnamese"]);
 
 /**
  * \usepackage[…]{fontenc} makes its last option the default encoding, and
@@ -81,16 +85,40 @@ export function scanBeamerLanguageSetup(document: BeamerDocumentModel): BeamerLa
     }
   }
   const cyrillic = mainLanguage !== null && CYRILLIC_LANGUAGES.has(mainLanguage.name);
+  const greek = mainLanguage !== null && GREEK_LANGUAGES.has(mainLanguage.name);
+  const vietnamese = mainLanguage !== null && VIETNAMESE_LANGUAGES.has(mainLanguage.name);
   // pdfTeX hyphenates Russian with ruhyphen (through T2A), LuaTeX and XeTeX
-  // with hyph-ru; the other Cyrillic languages' patterns are not vendored.
+  // with hyph-ru; the other non-English languages' patterns are not vendored.
   const hyphenation = mainLanguage?.name !== "russian" ? null : beamerTexEngine(document.source) === "pdflatex" ? "ru-t2a" : "ru";
-  return { textEncoding: textEncoding(document, cyrillic ? mainLanguage : encoding?.name === "T2A" ? encoding : null, encoding, lmodern), frenchSpacing: cyrillic, hyphenation };
+  const forcedEncoding: { readonly name: "T2A" | "LGR" | "T5"; readonly span: Span } | null = cyrillic && mainLanguage
+    ? { name: "T2A", span: mainLanguage.span }
+    : greek && mainLanguage
+      ? { name: "LGR", span: mainLanguage.span }
+      : vietnamese && mainLanguage
+        ? { name: "T5", span: mainLanguage.span }
+        : encoding?.name === "T2A" || encoding?.name === "LGR" || encoding?.name === "T5"
+          ? { name: encoding.name, span: encoding.span }
+          : null;
+  return {
+    textEncoding: textEncoding(document, forcedEncoding, encoding, lmodern),
+    frenchSpacing: cyrillic || vietnamese,
+    hyphenation,
+  };
 }
 
-function textEncoding(document: BeamerDocumentModel, t2a: { span: Span } | null, encoding: { name: string; span: Span } | null, lmodern: boolean): BeamerTextEncoding | null {
-  if (!t2a && (encoding?.name !== "T1" || lmodern)) return null;
+function textEncoding(
+  document: BeamerDocumentModel,
+  forced: { readonly name: "T2A" | "LGR" | "T5"; readonly span: Span } | null,
+  encoding: { name: string; span: Span } | null,
+  lmodern: boolean
+): BeamerTextEncoding | null {
+  if (!forced && (encoding?.name !== "T1" || lmodern)) return null;
   if (beamerTexEngine(document.source) !== "pdflatex") return null;
-  if (t2a) return { encoding: "T2A", romanOnly: lmodern, span: t2a.span };
+  if (forced) {
+    // Under lmodern, T2A has no Latin Modern faces and falls back to cmr;
+    // LGR maps lmss -> gsmn and T5 keeps sans/serif/tt families.
+    return { encoding: forced.name, romanOnly: forced.name === "T2A" && lmodern, span: forced.span };
+  }
   return encoding ? { encoding: "T1", romanOnly: false, span: encoding.span } : null;
 }
 

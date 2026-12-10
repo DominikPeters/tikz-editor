@@ -43,18 +43,36 @@ describe("characters the font lacks", () => {
     expect(run.items.map(item => item.kind === "glyph" ? item.code : 0)).toEqual([65, 86, 102, 105]);
   });
 
-  it("are reported at the Beamer paragraph instead of failing the frame", async () => {
+  it("can emit visible fallback glyphs with caret stops when fallbackMissingCharacters is enabled", () => {
+    const fallbackFont = { ...computerModernTexMetricProvider.resolveFont({ fontId: "lmsans10-regular", atPt: texLength(10) }), fallbackMissingCharacters: true };
+    const run = computerModernTexMetricProvider.shapeText("a你b", fallbackFont, { sourceStart: 10 });
+    expect(run.missingCharacters).toEqual([{ code: 0x4f60, sourceStart: 11, sourceEnd: 12 }]);
+    expect(run.items).toHaveLength(3);
+    expect(run.items[1]).toMatchObject({ kind: "glyph", code: 0x4f60, fallbackText: "你" });
+    expect(run.items[1]?.width).toBeGreaterThan(0);
+    expect(run.sourceCaretStops.map(stop => stop.sourceOffset)).toEqual([10, 11, 12, 13]);
+    expect(run.caretStops[2]).toBeGreaterThan(run.caretStops[1] ?? 0);
+  });
+
+  it("are reported and drawn with browser fallback text at the Beamer paragraph instead of failing the frame", async () => {
     const source = String.raw`\documentclass{beamer}
 \begin{document}
 \begin{frame}
-  Привет abc
+  Привет abc 你好 مرحبا שלום नमस्ते
 \end{frame}
 \end{document}`;
     const result = await prepareBeamerDocument(source).renderFrame({ frameIndex: 0 });
     expect(result.svg.svg).not.toContain("could not be laid out");
+    expect(result.svg.svg).toContain('data-tex-fallback-glyph="true"');
+    expect(result.svg.svg).toContain(">Привет</text>");
+    expect(result.svg.svg).toContain(">你好</text>");
+    expect(result.svg.svg).toContain(">مرحبا</text>");
+    expect(result.svg.svg).toContain(">שלום</text>");
+    expect(result.svg.svg).toContain(">नमस्ते</text>");
     const missing = result.diagnostics.filter(diagnostic => diagnostic.code === "tex-missing-character");
     expect(missing).toHaveLength(1);
-    expect(missing[0]?.message).toBe(String.raw`The preview has no glyph for the characters Привет in the font lmsans10-regular and leaves them out. For Cyrillic text, load \usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec.`);
+    expect(missing[0]?.message).toContain("draws them with a fallback system font.");
+    expect(missing[0]?.message).toContain(String.raw`\usepackage[T2A]{fontenc}`);
     expect(source.slice(missing[0]?.span.from, missing[0]?.span.to)).toContain("Привет");
   });
 });

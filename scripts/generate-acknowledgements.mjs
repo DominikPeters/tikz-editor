@@ -103,6 +103,7 @@ function notice(file) {
 // (scripts/generate-tex-font-data.mjs) and the bundled KaTeX fonts.
 const fonts = [
   { name: "Computer Modern and AMS fonts (Type 1)", license: "OFL-1.1", text: notice("amsfonts-OFL.txt") },
+  { name: "Computer Modern Unicode", license: "OFL-1.1", text: notice("cm-unicode-OFL.txt") },
   { name: "Latin Modern", license: "GUST Font License", text: notice("latin-modern-GUST-FONT-LICENSE.txt") },
   { name: "Fira Sans", license: "OFL-1.1", text: notice("fira-OFL.txt") },
   { name: "RSFS (Ralph Smith's Formal Script)", license: "Free to use and distribute", text: notice("rsfs-README.txt") },

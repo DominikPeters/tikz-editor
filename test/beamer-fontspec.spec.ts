@@ -75,6 +75,32 @@ describe("fontspec families in the theme", () => {
     expect(prepared.theme.fonts["normal-text"].typeface).toBeUndefined();
     expect(prepared.theme.diagnostics.map(d => d.code)).toContain("beamer-font-unavailable");
   });
+
+  it("applies \\setmainfont on serif roles, inline \\textrm, and inline \\newfontfamily commands in frame bodies", async () => {
+    const serifDeck = String.raw`\documentclass{beamer}
+\usepackage{fontspec}
+\usefonttheme{serif}
+\setmainfont{Lato}[UprightFont=*-Light]
+\newfontfamily\Head{Raleway}
+\begin{document}
+\begin{frame}Serif {\Head Heading} end\end{frame}
+\end{document}`;
+    const result = await prepareBeamerDocument(serifDeck, { projectFiles: files }).renderFrame({ frameIndex: 0 });
+    const segments = result.layout.paragraphs.find(p => p.role === "body")?.report.lines[0]?.segments.filter(s => s.text) ?? [];
+    expect(segments.find(s => s.text === "Serif")?.fontId).toBe("otf:Lato-Light.ttf");
+    expect(segments.find(s => s.text === "Heading")?.fontId).toBe("otf:Raleway-Regular.otf");
+    expect(segments.find(s => s.text === "end")?.fontId).toBe("otf:Lato-Light.ttf");
+
+    const inlineDeck = String.raw`\documentclass{beamer}
+\usepackage{fontspec}
+\setmainfont{Lato}[UprightFont=*-Light]
+\begin{document}
+\begin{frame}Sans \textrm{Roman}\end{frame}
+\end{document}`;
+    const inlineResult = await prepareBeamerDocument(inlineDeck, { projectFiles: files }).renderFrame({ frameIndex: 0 });
+    const inlineSegments = inlineResult.layout.paragraphs.find(p => p.role === "body")?.report.lines[0]?.segments.filter(s => s.text) ?? [];
+    expect(inlineSegments.find(s => s.text === "Roman")?.fontId).toBe("otf:Lato-Light.ttf");
+  });
 });
 
 function texLiveFont(file: string): Uint8Array | null {
@@ -106,5 +132,24 @@ describe("runtime fonts in a frame", () => {
     expect(spaceKern).not.toBe(0);
     const glue = line?.segments.find(segment => segment.kind === "space");
     expect(Number(glue?.width)).toBeCloseTo((data.font.fontdimen.space + spaceKern) * size, 3);
+  });
+
+  it.skipIf(!bytes)("uses the Beamer fontspec typeface inside embedded tikzpicture nodes (including Cyrillic)", async () => {
+    const hb = await import("harfbuzzjs");
+    const id = runtimeTexFontId("Lato-Light.ttf");
+    const data = buildRuntimeTexFont(hb, bytes!, "Lato-Light.ttf");
+    registerRuntimeTexFont(id, data);
+    const files = { ...createBeamerProjectFiles(new Map(), "lato-tikz"), fontId: (name: string) => name === "Lato-Light.ttf" ? id : null };
+    const source = String.raw`\documentclass{beamer}
+\usepackage{fontspec,tikz}
+\setsansfont{Lato-Light.ttf}
+\begin{document}
+\begin{frame}
+  \begin{tikzpicture}\node {Привет};\end{tikzpicture}
+\end{frame}
+\end{document}`;
+    const result = await prepareBeamerDocument(source, { projectFiles: files }).renderFrame({ frameIndex: 0 });
+    expect(result.svg.svg).toContain(`data-tex-font="${id}"`);
+    expect(result.svg.svg).not.toContain(">Привет</text>");
   });
 });

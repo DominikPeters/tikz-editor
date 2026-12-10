@@ -5120,8 +5120,17 @@ function reportBeamerMissingCharacters(
     const list = [...chars];
     const one = list.length === 1;
     const cyrillic = list.some(char => /\p{Script=Cyrillic}/u.test(char));
+    const greek = list.some(char => /\p{Script=Greek}/u.test(char));
+    const vietnamese = list.some(char => /[\u1e00-\u1eff\u01a0\u01a1\u01af\u01b0]/u.test(char));
+    const hint = cyrillic
+      ? String.raw` For Cyrillic text, load \usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec.`
+      : greek
+        ? String.raw` For Greek text, load \usepackage[LGR]{fontenc} or \usepackage[greek]{babel} under pdfLaTeX, or a font with Greek through fontspec.`
+        : vietnamese
+          ? String.raw` For Vietnamese text, load \usepackage[T5]{fontenc} or \usepackage[vietnamese]{babel} under pdfLaTeX, or a font with Vietnamese through fontspec.`
+          : "";
     diagnostics.push({ severity: "warning", code: "tex-missing-character", span,
-      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and leaves ${one ? "it" : "them"} out.${cyrillic ? " For Cyrillic text, load \\usepackage[T2A]{fontenc} under pdfLaTeX, or a font with Cyrillic through fontspec." : ""}` });
+      message: `The preview has no glyph for ${one ? "the character" : "the characters"} ${list.slice(0, 8).join("")}${list.length > 8 ? "…" : ""} in the font ${font.replace(/^otf:/u, "").replace(/#.*$/u, "")} and draws ${one ? "it" : "them"} with a fallback system font.${hint}` });
   }
 }
 

@@ -30,6 +30,10 @@ export interface TexTextFontProfile {
   readonly babelFrenchSpacing?: boolean;
   /** The patterns babel's language selects (paragraph-break.ts); English's when unset. */
   readonly hyphenationLanguage?: TexHyphenationLanguage;
+  /** Emit browser `<text>` fallback glyphs for characters absent from the active font. */
+  readonly fallbackMissingCharacters?: boolean;
+  /** `\newfontfamily` commands (e.g. `\\Raleway`) recognized inline by this profile. */
+  readonly fontFamilyCommands?: ReadonlySet<string>;
   readonly metricProvider: TexMetricProvider;
   readonly defaultFontState: SimpleTexFontState;
   readonly resolveTextFontId: (state: SimpleTexFontState, atPt?: TexLength) => TexTextFontId;

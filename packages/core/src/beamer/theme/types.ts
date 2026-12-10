@@ -52,12 +52,20 @@ export type BeamerRuntimeTypeface = {
 export type BeamerThemeFont = {
   family: "serif" | "sans" | "monospace";
   typeface?: "fira" | BeamerRuntimeTypeface;
+  /** Document-level fontspec families so inline \textrm/\textsf/\texttt use them. */
+  fontspecFamilies?: {
+    readonly serif?: BeamerRuntimeTypeface;
+    readonly sans?: BeamerRuntimeTypeface;
+    readonly monospace?: BeamerRuntimeTypeface;
+  };
+  /** Document-level \newfontfamily commands so inline switches work in frame bodies. */
+  fontFamilyCommands?: Readonly<Record<string, BeamerRuntimeTypeface>>;
   /**
    * The text encoding fontenc or babel selects (T1, T2A), whose EC/LH fonts
    * then set the role's text; `romanOnly` when every family is cmr (lmodern
    * with T2A).
    */
-  textEncoding?: { readonly encoding: "T1" | "T2A"; readonly romanOnly: boolean };
+  textEncoding?: { readonly encoding: "T1" | "T2A" | "LGR" | "T5"; readonly romanOnly: boolean };
   /**
    * The families pdfLaTeX font packages (times, helvet, newtxtext) set,
    * whose faces, read from the TeX installation, set the role's text in

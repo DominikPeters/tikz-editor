@@ -1,7 +1,9 @@
-# Text encodings (T1, T2A) and Russian
+# Text encodings (T1, T2A, LGR, T5) and Russian
 
-Status: implemented 2026-11-30 for Beamer decks (issue #47: a Cyrillic deck
-with `\usepackage[T2A]{fontenc}` failed with "no TFM metric").
+Status: implemented 2026-11-30 for Beamer decks (issue #47), updated 2026-12-10
+to draw all vendored outlines from SIL OFL 1.1 Computer Modern Unicode (removing
+GPL cm-super), add Greek (`LGR`) and Vietnamese (`T5`), and render unbundled
+scripts with an inline browser `<text>` fallback instead of dropping them.
 
 ## What TeX does
 
@@ -38,20 +40,24 @@ Checked with TeX Live 2023 (pdfLaTeX, LuaLaTeX, `\fontname\font`, `dvitype`,
   tables (fix_words, small value tables, pooled index arrays): all 412 faces
   in six family modules.
 - **Outlines**: one 10pt design per shape (rm, ti, cc, bx, bi, ss, sx, tt),
-  shared by T1 and T2A (a `T2A:171` key where an encoding draws a glyph
-  differently, as T2A's guillemets). Every other face draws its master's
-  glyphs scaled to its own advance widths and x-height and slanted by its
-  slant (EC/LH slanted shapes are the upright slanted). Bold small caps,
-  typewriter small caps and typewriter italic borrow a design. Paths are
-  relative at 0.001pt (at most 0.004pt drift per glyph).
+  extracted from SIL OFL 1.1 Computer Modern Unicode (`cmunrm`, `cmunti`,
+  `cmunrm` with `smcp`, `cmunbx`, `cmunbi`, `cmunss`, `cmunsx`, `cmuntt`) via
+  `harfbuzzjs` and shared across T1, T2A, LGR and T5 (an `LGR:97` or `T2A:171`
+  key where an encoding draws a code point differently). Every other face draws
+  its master's glyphs scaled to its own advance widths and x-height and slanted
+  by its slant. Paths are relative at 0.001pt.
 - **Loading** (`fonts/encoded-fonts.ts`): families and outlines load on
   demand; Beamer loads a theme's families before laying a frame out. A face
   asked for before it loaded is set in its Latin Modern stand-in, and the
   finished load bumps the outline generation, so `withTexGlyphOutlines`
   renders again; loads nobody missed invalidate nothing.
-- **Missing characters**: a font resolved with `dropMissingCharacters` (the
-  Beamer profile's) drops them and the paragraph warns; elsewhere shaping
-  still throws, so a TikZ node falls back to plain text the browser draws.
+- **Missing characters**: Beamer's text profile sets `fallbackMissingCharacters`
+  so characters a font lacks (such as CJK, Arabic, Hebrew, Devanagari, or
+  unloaded fonts) are rendered in grouped inline `<text>` fallback runs with
+  estimated advance widths and intact caret stops, while still emitting a
+  `tex-missing-character` warning. `dropMissingCharacters` remains available for
+  TeX-exact dropping; elsewhere (TikZ nodes) shaping throws so the node falls
+  back to browser-drawn plain text.
 - **Hyphenation** (`scripts/generate-hyphenation-patterns.mjs`,
   `knuth-plass/languages/registry.ts`): pattern modules per engine, loaded on
   demand; `--check` compares 3000 words with `\showhyphens` (all agree).

@@ -479,9 +479,9 @@ export function createDesktopPlatformAdapter(env: DesktopPlatformEnvironment = {
         }
         return await read(path);
       },
-      findFont: async (names, byFileName) => {
+      findFont: async (names, byFileName, query) => {
         const find = getBridge().findFont;
-        return find ? await find(names, byFileName) : null;
+        return find ? await find(names, byFileName, query) : null;
       },
       listGraphicsFiles: async (directory) => {
         const list = getBridge().listGraphicsFiles;

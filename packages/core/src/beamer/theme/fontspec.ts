@@ -102,9 +102,9 @@ function fontspecFaces(name: string, options: ReadonlyMap<string, string>): Beam
   const base = extension && name.toLowerCase().endsWith(extension.toLowerCase()) ? name.slice(0, -extension.length) : name;
   const files = (stem: string): string[] => {
     // A face option may name the file with its extension already.
-    if (/\.(?:otf|ttf)$/iu.test(stem)) return [stem];
+    if (/\.(?:otf|ttf|ttc)$/iu.test(stem)) return [stem];
     const stems = [...new Set([stem, stem.replace(/\s+/gu, "-"), stem.replace(/\s+/gu, "")])];
-    return extension ? stems.map(candidate => `${candidate}${extension}`) : stems.flatMap(candidate => [`${candidate}.otf`, `${candidate}.ttf`]);
+    return extension ? stems.map(candidate => `${candidate}${extension}`) : stems.flatMap(candidate => [`${candidate}.otf`, `${candidate}.ttf`, `${candidate}.ttc`]);
   };
   const face = (key: keyof typeof FACE_OPTIONS): string[] => {
     const option = options.get(FACE_OPTIONS[key]);
@@ -121,9 +121,27 @@ function unbrace(raw: string): string {
   return value.startsWith("{") && value.endsWith("}") ? value.slice(1, -1).trim() : value;
 }
 
+export type BeamerFontFaceStyle = keyof BeamerFontspecFaces;
+
 /** Every font file name a document's fontspec declarations may load. */
-export type BeamerFontFileRequest = { names: readonly string[]; path?: string; byFileName: boolean };
+export type BeamerFontFileRequest = {
+  names: readonly string[];
+  path?: string;
+  byFileName: boolean;
+  /** OpenType family name when not naming a file, for OS/TeX font-table lookup. */
+  family?: string;
+  style?: BeamerFontFaceStyle;
+};
+
+const FACE_STYLES: readonly BeamerFontFaceStyle[] = ["upright", "italic", "bold", "boldItalic"];
 
 export function beamerFontspecFileRequests(events: readonly BeamerFontspecEvent[]): BeamerFontFileRequest[] {
-  return events.flatMap(event => Object.values(event.faces).map(names => ({ names, byFileName: event.byFileName, ...(event.path ? { path: event.path } : {}) })));
+  return events.flatMap(event =>
+    FACE_STYLES.map(style => ({
+      names: event.faces[style],
+      byFileName: event.byFileName,
+      ...(!event.byFileName ? { family: event.name, style } : {}),
+      ...(event.path ? { path: event.path } : {}),
+    }))
+  );
 }

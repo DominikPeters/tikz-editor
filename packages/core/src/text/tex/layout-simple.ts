@@ -146,6 +146,7 @@ export function layoutSimpleTexParagraph(
       fontSizePt: texFontSizePt(font),
       ...(options.baselineSkip !== undefined ? { baselineSkipPt: options.baselineSkip } : {}),
       ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
+      ...(textFontProfile.fontFamilyCommands ? { fontFamilyCommands: textFontProfile.fontFamilyCommands } : {}),
     }
   );
   const fallbackReason = analysis.fallbackReason;

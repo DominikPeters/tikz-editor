@@ -47,7 +47,8 @@ export class TexShapedTextCache {
     }
     // Generated font IDs and finite numeric fields contain no colon, so this
     // fixed prefix is unambiguous even when the text itself contains colons.
-    const key = `${font.id}:${font.atPt}:${spanLength}:${options.includeCaretStops === false ? 0 : 1}${font.dropMissingCharacters === true ? "d" : ""}:${text}`;
+    const missingFlag = font.fallbackMissingCharacters === true ? "f" : font.dropMissingCharacters === true ? "d" : "";
+    const key = `${font.id}:${font.atPt}:${spanLength}:${options.includeCaretStops === false ? 0 : 1}${missingFlag}:${text}`;
     const cached = this.runs.get(key);
     if (cached) return rebaseShapedRun(cached, font, sourceStart, sourceEnd);
     const reused = this.seen.get(key) === true;

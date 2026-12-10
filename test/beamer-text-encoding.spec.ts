@@ -44,6 +44,21 @@ describe("a Beamer preamble's text encoding and language", () => {
       .toMatchObject({ encoding: "T2A", romanOnly: true });
   });
 
+  it("selects LGR for Greek and T5 for Vietnamese under pdfLaTeX", () => {
+    expect(setup(String.raw`\usepackage[greek]{babel}`)).toMatchObject({
+      textEncoding: { encoding: "LGR", romanOnly: false }, frenchSpacing: false, hyphenation: null,
+    });
+    expect(setup(String.raw`\usepackage[LGR]{fontenc}`)).toMatchObject({
+      textEncoding: { encoding: "LGR", romanOnly: false }, frenchSpacing: false,
+    });
+    expect(setup(String.raw`\usepackage[vietnamese]{babel}`)).toMatchObject({
+      textEncoding: { encoding: "T5", romanOnly: false }, frenchSpacing: true, hyphenation: null,
+    });
+    expect(setup(String.raw`\usepackage[T5]{fontenc}`)).toMatchObject({
+      textEncoding: { encoding: "T5", romanOnly: false }, frenchSpacing: false,
+    });
+  });
+
   it("uses no 8-bit encoding under LuaLaTeX or XeLaTeX, which look glyphs up by Unicode", () => {
     expect(setup(String.raw`% !TEX program = lualatex
 \usepackage[T2A]{fontenc}\usepackage[russian]{babel}`)).toMatchObject({ textEncoding: null, frenchSpacing: true, hyphenation: "ru" });
@@ -89,6 +104,35 @@ describe("a T2A Beamer frame", () => {
       expect(Math.abs((glyph?.x ?? 0) - expected.x)).toBeLessThan(5e-4);
       expect(Math.abs((glyph?.y ?? 0) - expected.y)).toBeLessThan(5e-4);
     }
+  });
+
+  it("sets LGR Greek and T5 Vietnamese frames natively with zero missing characters", async () => {
+    const greekSource = String.raw`\documentclass{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[greek]{babel}
+\begin{document}
+\begin{frame}{Ελληνικά}
+  Γειά σου, κόσμε! \textbf{Έντονα} \textit{Πλάγια} \texttt{κώδικας}
+\end{frame}
+\end{document}`;
+    const greekRender = await withTexGlyphOutlines(() => prepareBeamerDocument(greekSource).renderFrame({ frameIndex: 0 }));
+    expect(greekRender.diagnostics).toEqual([]);
+    expect(greekRender.svg.svg).toContain('data-tex-font="gsmn1095"');
+    expect(greekRender.svg.svg).not.toContain('data-tex-fallback-glyph="true"');
+
+    const vietnameseSource = String.raw`\documentclass{beamer}
+\usepackage[T5]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese]{babel}
+\begin{document}
+\begin{frame}{Tiếng Việt}
+  Xin chào thế giới! \textbf{Đậm} \textit{Nghiêng} \texttt{mã}
+\end{frame}
+\end{document}`;
+    const vietnameseRender = await withTexGlyphOutlines(() => prepareBeamerDocument(vietnameseSource).renderFrame({ frameIndex: 0 }));
+    expect(vietnameseRender.diagnostics).toEqual([]);
+    expect(vietnameseRender.svg.svg).toContain('data-tex-font="vnss10"');
+    expect(vietnameseRender.svg.svg).not.toContain('data-tex-fallback-glyph="true"');
   });
 });
 

@@ -32,7 +32,7 @@ const textCache = new Map<string, string | null>();
 // the path and revision (runtimeTexFontFileId), so two documents' files of
 // the same name, or two revisions of one file, never share registered metrics.
 /** Where a font request was found (or that it was not), by the paths tried. */
-const fontLookups = new Map<string, { readonly tried: readonly string[]; readonly found: { readonly path: string } | null }>();
+const fontLookups = new Map<string, { readonly tried: readonly string[]; readonly found: { readonly path: string; readonly cacheKey: string } | null }>();
 const fontCache = new Map<string, { readonly revision: string; readonly id: `otf:${string}`; readonly data: RuntimeTexFontData }>();
 const THEME_USE = /\\use(?:color|font|inner|outer)?theme(?![A-Za-z@])/u;
 const INPUT_USE = /\\(?:input|include)\s*\{/u;
@@ -117,7 +117,11 @@ export async function prepareBeamerProjectFiles(params: {
   readonly source: string;
   readonly resolvePath: (name: string) => string | null;
   readonly readLocalAsset: ((path: string) => Promise<LocalAssetReadResult>) | undefined;
-  readonly findFont?: ((names: readonly string[], byFileName: boolean) => Promise<string | null>) | undefined;
+  readonly findFont?: ((
+    names: readonly string[],
+    byFileName: boolean,
+    query?: { readonly family?: string; readonly style?: "upright" | "italic" | "bold" | "boldItalic" }
+  ) => Promise<string | null>) | undefined;
   /** Folder prefixes TeX searches, from `prepareTexSearchPath`; the document's folder alone by default. */
   readonly searchPrefixes?: readonly string[];
 }): Promise<PreparedProjectFiles> {
@@ -145,7 +149,7 @@ export async function prepareBeamerProjectFiles(params: {
   return {
     files: { ...createBeamerProjectFiles(collected, key), fontId: (name: string, path?: string) => fonts.names.get(projectFontNameKey(name, path)) ?? null },
     entries,
-    fonts: [...fonts.data].map(([id, data]) => [id, { font: data.font, bytes: data.bytes }] as const),
+    fonts: [...fonts.data].map(([id, data]) => [id, { font: data.font, bytes: data.bytes, ...(data.faceIndex !== undefined ? { faceIndex: data.faceIndex } : {}) }] as const),
     fontNames,
     dependencies: [...dependencies],
   };
@@ -183,33 +187,36 @@ async function loadProjectFonts(
     });
     // A face added to the folder later takes precedence; watch for it.
     for (const candidate of candidates) dependencies.add(candidate.path);
-    const lookupKey = JSON.stringify([candidates, request.names, request.byFileName, params.findFont != null]);
+    const lookupKey = JSON.stringify([candidates, request.names, request.byFileName, request.family ?? null, request.style ?? null, params.findFont != null]);
     let lookup = fontLookups.get(lookupKey);
-    let entry = lookup?.found ? fontCache.get(lookup.found.path) : undefined;
+    let entry = lookup?.found ? fontCache.get(lookup.found.cacheKey) : undefined;
     if (!lookup || (lookup.found && !entry)) {
       // Read once: each read sends the whole font over the platform bridge.
       // A watched change to any path tried drops the lookup (invalidateProjectFilePath).
-      let found: { name: string; read: Extract<LocalAssetReadResult, { status: "ok" }> } | null = null;
+      let found: { name: string; faceIndex: number; read: Extract<LocalAssetReadResult, { status: "ok" }> } | null = null;
       for (const candidate of candidates) {
         const result = await readLocalAsset(candidate.path);
-        if (result.status === "ok") { found = { name: candidate.name, read: result }; break; }
+        if (result.status === "ok") { found = { name: candidate.name, faceIndex: 0, read: result }; break; }
       }
       if (!found && params.findFont) {
-        const path = await params.findFont(request.names, request.byFileName);
-        const result = path ? await readLocalAsset(path) : null;
-        const name = path?.split(/[\\/]/u).at(-1);
-        if (result?.status === "ok" && name) found = { name, read: result };
+        const query = request.family ? { family: request.family, ...(request.style ? { style: request.style } : {}) } : undefined;
+        const resolved = await params.findFont(request.names, request.byFileName, query);
+        const parsed = resolved ? splitFontFacePath(resolved) : null;
+        const result = parsed ? await readLocalAsset(parsed.path) : null;
+        const name = parsed?.path.split(/[\\/]/u).at(-1);
+        if (result?.status === "ok" && name && parsed) found = { name, faceIndex: parsed.faceIndex, read: result };
       }
-      lookup = { tried: candidates.map(candidate => candidate.path), found: found ? { path: found.read.path } : null };
+      const cacheKey = found ? (found.faceIndex > 0 ? `${found.read.path}#${found.faceIndex}` : found.read.path) : "";
+      lookup = { tried: candidates.map(candidate => candidate.path), found: found ? { path: found.read.path, cacheKey } : null };
       fontLookups.set(lookupKey, lookup);
       if (found) {
-        const cached = fontCache.get(found.read.path);
+        const cached = fontCache.get(cacheKey);
         entry = cached?.revision === found.read.revision ? cached : undefined;
         if (!entry) {
           const hb = await loadRuntimeHarfBuzz();
-          const font = buildRuntimeTexFont(hb, decodeBase64(found.read.bytesBase64), found.name);
-          entry = { revision: found.read.revision, id: runtimeTexFontFileId(found.name, found.read.path, found.read.revision), data: font };
-          fontCache.set(found.read.path, entry);
+          const font = buildRuntimeTexFont(hb, decodeBase64(found.read.bytesBase64), found.name, found.faceIndex);
+          entry = { revision: found.read.revision, id: runtimeTexFontFileId(found.name, cacheKey, found.read.revision), data: font };
+          fontCache.set(cacheKey, entry);
         }
       }
     }
@@ -248,7 +255,14 @@ export function beamerProjectFileWatchPaths(source: string, resolvePath: (name: 
 export function invalidateProjectFilePath(path: string): void {
   textCache.delete(path);
   fontCache.delete(path);
+  for (const key of fontCache.keys()) if (key.startsWith(`${path}#`)) fontCache.delete(key);
   for (const [key, lookup] of fontLookups) if (lookup.found?.path === path || lookup.tried.includes(path)) fontLookups.delete(key);
+}
+
+/** Splits `path#faceIndex` (from a `.ttc` collection lookup) into path and face index. */
+function splitFontFacePath(resolved: string): { readonly path: string; readonly faceIndex: number } {
+  const match = /^(.*)#(\d+)$/u.exec(resolved);
+  return match ? { path: match[1] ?? resolved, faceIndex: Number(match[2]) } : { path: resolved, faceIndex: 0 };
 }
 
 function decodeBase64(base64: string): Uint8Array {

@@ -75,13 +75,34 @@ function applyLigKernProgram(
   };
 
   for (const char of encoded) {
-    if (font.dropMissingCharacters === true && !Object.hasOwn(font.data.chars, String(char.code))) {
-      // TeX drops a character its font lacks ("Missing character: There is
-      // no П in font ..."), and the main loop starts afresh after it: no
-      // ligature or kern joins the characters on either side.
-      missing.push({ code: char.code, sourceStart: char.sourceStart, sourceEnd: char.sourceEnd });
-      emitCurrent();
-      continue;
+    if (!Object.hasOwn(font.data.chars, String(char.code))) {
+      if (font.fallbackMissingCharacters === true) {
+        missing.push({ code: char.code, sourceStart: char.sourceStart, sourceEnd: char.sourceEnd });
+        emitCurrent();
+        const metric = fallbackGlyphMetric(char.code);
+        items.push({
+          kind: "glyph",
+          fontId: font.id,
+          code: char.code,
+          sourceStart: char.sourceStart,
+          sourceEnd: char.sourceEnd,
+          width: roundTexPt(tfmToPt(font, metric.width)),
+          height: roundTexPt(tfmToPt(font, metric.height)),
+          depth: roundTexPt(tfmToPt(font, metric.depth)),
+          italicCorrection: texLength(0),
+          components: [char.code],
+          fallbackText: String.fromCodePoint(char.code),
+        });
+        continue;
+      }
+      if (font.dropMissingCharacters === true) {
+        // TeX drops a character its font lacks ("Missing character: There is
+        // no П in font ..."), and the main loop starts afresh after it: no
+        // ligature or kern joins the characters on either side.
+        missing.push({ code: char.code, sourceStart: char.sourceStart, sourceEnd: char.sourceEnd });
+        emitCurrent();
+        continue;
+      }
     }
     if (!current) {
       current = char;
@@ -113,6 +134,40 @@ function applyLigKernProgram(
 
   emitCurrent();
   return items;
+}
+
+function fallbackGlyphMetric(code: number): { readonly width: number; readonly height: number; readonly depth: number } {
+  // Combining / zero-width marks take no horizontal advance.
+  if (
+    (code >= 0x0300 && code <= 0x036f) ||
+    (code >= 0x0591 && code <= 0x05c7) ||
+    (code >= 0x064b && code <= 0x065f) ||
+    (code >= 0x0670 && code <= 0x0670) ||
+    (code >= 0x0900 && code <= 0x0903) ||
+    (code >= 0x093a && code <= 0x094f) ||
+    (code >= 0x0e31 && code <= 0x0e3a) ||
+    (code >= 0x0e47 && code <= 0x0e4e) ||
+    (code >= 0x200b && code <= 0x200f) ||
+    (code >= 0xfe00 && code <= 0xfe0f)
+  ) {
+    return { width: 0, height: 0.72, depth: 0.1 };
+  }
+  // East Asian Wide (CJK, Kana, Hangul, Fullwidth) and Emoji occupy ~1em.
+  if (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0x303e) ||
+    (code >= 0x3040 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0x1f000 && code <= 0x1faff) ||
+    (code >= 0x20000 && code <= 0x3ffff)
+  ) {
+    return { width: 1.0, height: 0.78, depth: 0.16 };
+  }
+  // Alphabetic / abjad / abugida fallback (Arabic, Hebrew, Devanagari, Thai, etc.).
+  return { width: 0.56, height: 0.72, depth: 0.2 };
 }
 
 function createGlyphBox(glyph: WorkGlyph, font: ResolvedTexFont): TexGlyphBox {
@@ -226,11 +281,16 @@ function buildCaretStops(
     }
 
     const internalStops = localEnd - localStart;
-    if (internalStops === 1 && item.components.length === 1) {
-      // An ordinary character has a single end stop. Its component-width
-      // ratio is exactly one, so avoid another metric lookup and two arrays.
+    if ((internalStops === 1 && item.components.length === 1) || item.fallbackText !== undefined) {
+      // An ordinary character or fallback glyph has a single end stop.
       if (localEnd >= 0 && localEnd < stops.length) {
         updateCaretStop(stops, localEnd, item.sourceEnd, roundTexPt(texHBoxX(x + item.width)));
+      }
+      for (let index = 1; index < internalStops; index++) {
+        const local = localStart + index;
+        if (local >= 0 && local < stops.length) {
+          updateCaretStop(stops, local, sourceStart + local, roundTexPt(x));
+        }
       }
     } else if (internalStops > 0) {
       const componentWidths = item.components.map((code) => tfmToPt(font, getCharMetric(font, code).width));
@@ -250,11 +310,13 @@ function buildCaretStops(
     x = roundTexPt(texHBoxX(x + item.width));
   }
   // A dropped character has no width: its stops sit where it would start.
-  for (const char of missing) {
-    const localStart = char.sourceStart - sourceStart;
-    const at = stops[localStart]?.x ?? texHBoxX(0);
-    for (let local = Math.max(0, localStart + 1); local <= char.sourceEnd - sourceStart && local < stops.length; local++) {
-      updateCaretStop(stops, local, sourceStart + local, at);
+  if (font.fallbackMissingCharacters !== true) {
+    for (const char of missing) {
+      const localStart = char.sourceStart - sourceStart;
+      const at = stops[localStart]?.x ?? texHBoxX(0);
+      for (let local = Math.max(0, localStart + 1); local <= char.sourceEnd - sourceStart && local < stops.length; local++) {
+        updateCaretStop(stops, local, sourceStart + local, at);
+      }
     }
   }
   return stops;

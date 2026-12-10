@@ -128,7 +128,7 @@ export function resolveBeamerTheme(
     if (frenchSpacing) font.frenchSpacing = true;
     if (hyphenation) font.hyphenation = hyphenation;
   }
-  applyBeamerFontPackages(state, preamble, textEncoding?.encoding === "T2A");
+  applyBeamerFontPackages(state, preamble, textEncoding !== null && textEncoding.encoding !== "T1");
   const lineSpread = Number(state.options["line-spread"] ?? 1);
   for (const role of ["normal-text", "block-body", "frame-title"] as const) {
     state.fonts[role] = { ...state.fonts[role], lineHeightPt: state.fonts[role].lineHeightPt * lineSpread };
@@ -670,10 +670,14 @@ function applyBeamerFontspec(
   }
   if (typeof event.target === "object") {
     state.fontFamilyCommands = { ...state.fontFamilyCommands, [event.target.command]: typeface };
+    for (const font of Object.values(state.fonts)) {
+      font.fontFamilyCommands = state.fontFamilyCommands;
+    }
     return;
   }
   const family = event.target === "main" ? "serif" : event.target === "sans" ? "sans" : "monospace";
   for (const font of Object.values(state.fonts)) {
+    font.fontspecFamilies = { ...font.fontspecFamilies, [family]: typeface };
     if (font.family === family) font.typeface = typeface;
   }
 }

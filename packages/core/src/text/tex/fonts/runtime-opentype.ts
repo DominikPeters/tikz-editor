@@ -11,6 +11,8 @@ export type RuntimeHarfBuzz = typeof HarfBuzz;
 export type RuntimeTexFontTransfer = {
   readonly font: GeneratedTexFont;
   readonly bytes: Uint8Array;
+  /** Face index within a TrueType Collection (.ttc); defaults to 0. */
+  readonly faceIndex?: number;
 };
 
 export type RuntimeTexFontData = RuntimeTexFontTransfer & {
@@ -21,10 +23,18 @@ export type RuntimeTexFontData = RuntimeTexFontTransfer & {
 // luaotfload numbers glyphs without a Unicode mapping from here, in glyph order.
 const PRIVATE_BASE = 0xf0000;
 // Pairs are measured for printable ASCII, curly quotes and dashes, and the
-// ligatures, as the build-time generator does for Fira.
+// ligatures, as the build-time generator does for Fira, plus within-script
+// Cyrillic and Greek letter pairs when the font contains those scripts.
 const PAIR_CODES = [
   ...Array.from({ length: 0x7e - 0x21 + 1 }, (_, index) => 0x21 + index),
   0x2018, 0x2019, 0x201c, 0x201d, 0x2013, 0x2014,
+];
+const SCRIPT_KERN_GROUPS: readonly (readonly number[])[] = [
+  // Basic Cyrillic uppercase + lowercase + Ё/ё.
+  [0x0401, ...Array.from({ length: 0x4f - 0x10 + 1 }, (_, index) => 0x0410 + index), 0x0451],
+  // Basic Greek uppercase + lowercase.
+  [...Array.from({ length: 0xa9 - 0x91 + 1 }, (_, index) => 0x0391 + index).filter(code => code !== 0x03a2),
+    ...Array.from({ length: 0xc9 - 0xb1 + 1 }, (_, index) => 0x03b1 + index)],
 ];
 // Common ligatures luaotfload applies with fontspec's default Ligatures=Common.
 const LIGATURE_INPUTS = ["ff", "fi", "fl", "ffi", "ffl", "fj", "ffj", "ft", "fft", "fb", "fh", "fk", "ffb", "ffh", "ffk"];
@@ -69,8 +79,8 @@ function lazyOutlines(font: HarfBuzz.Font, upem: number, codeToGlyph: () => Read
 }
 
 /** Outlines of a font file, for a worker that received the metrics and the bytes (`RuntimeTexFontTransfer`). */
-export function createRuntimeOutlines(hb: RuntimeHarfBuzz, bytes: Uint8Array): (code: number) => string {
-  const face = new hb.Face(new hb.Blob(bytes), 0);
+export function createRuntimeOutlines(hb: RuntimeHarfBuzz, bytes: Uint8Array, faceIndex = 0): (code: number) => string {
+  const face = new hb.Face(new hb.Blob(bytes), faceIndex);
   const font = new hb.Font(face);
   let codes: ReadonlyMap<number, number> | undefined;
   return lazyOutlines(font, face.upem, () => codes ??= glyphCodes(face, font).codeToGlyph);
@@ -86,8 +96,8 @@ export function createRuntimeOutlines(hb: RuntimeHarfBuzz, bytes: Uint8Array): (
  * HarfBuzz applies with `kern` on and contextual alternates off. Outlines are
  * most of the cost and only painting needs them, so each is drawn on first use.
  */
-export function buildRuntimeTexFont(hb: RuntimeHarfBuzz, bytes: Uint8Array, name: string): RuntimeTexFontData {
-  const face = new hb.Face(new hb.Blob(bytes), 0);
+export function buildRuntimeTexFont(hb: RuntimeHarfBuzz, bytes: Uint8Array, name: string, faceIndex = 0): RuntimeTexFontData {
+  const face = new hb.Face(new hb.Blob(bytes), faceIndex);
   const font = new hb.Font(face);
   const upem = face.upem;
   const { glyphToCode, codeToGlyph } = glyphCodes(face, font);
@@ -153,46 +163,63 @@ export function buildRuntimeTexFont(hb: RuntimeHarfBuzz, bytes: Uint8Array, name
   }
 
   // Pair kerns among the measured codes, and between them and ligatures.
+  // Skip pair probing entirely when the font has neither GPOS nor kern table.
+  const hasKernTables = Boolean(face.referenceTable("GPOS") ?? face.referenceTable("kern"));
   const present = PAIR_CODES.filter(code => font.nominalGlyph(code) !== undefined);
   const advance = (code: number) => font.glyphHAdvance(font.nominalGlyph(code) ?? 0);
-  for (const left of present) {
-    // TeX puts a discretionary after the hyphen character, so it never kerns
-    // with what follows it.
-    if (left === 0x2d) continue;
-    for (const right of present) {
-      const shaped = shape([left, right]);
-      if (shaped.length !== 2) continue;
-      const kern = (shaped[0]?.xAdvance ?? 0) - advance(left);
-      if (kern !== 0) ligKerns.push(["kern", left, right, round(kern / upem)]);
-    }
-  }
-  // Kerns against the space glyph: luaotfload applies them to the adjacent
-  // interword glue (its spacekern feature); see the text layer's space items.
-  if (font.nominalGlyph(0x20) !== undefined) {
-    for (const code of present) {
-      const before = shape([code, 0x20]);
-      const left = (before[0]?.xAdvance ?? 0) - advance(code);
-      if (before.length === 2 && left !== 0 && code !== 0x2d) ligKerns.push(["kern", code, 0x20, round(left / upem)]);
-      const after = shape([0x20, code]);
-      const right = (after[0]?.xAdvance ?? 0) - advance(0x20);
-      if (after.length === 2 && right !== 0) ligKerns.push(["kern", 0x20, code, round(right / upem)]);
-    }
-  }
-  for (const [input, ligature] of ligatureOf) {
-    const components = [...input].map(char => char.codePointAt(0) ?? 0);
-    const ligatureAdvance = chars[ligature]?.width ?? 0;
-    for (const right of present) {
-      const shaped = shape([...components, right]);
-      if (shaped.length !== 2 || codeOf(shaped[0]?.codepoint ?? -1) !== ligature) continue;
-      const kern = (shaped[0]?.xAdvance ?? 0) / upem - ligatureAdvance;
-      if (Math.abs(kern) > 1e-9) ligKerns.push(["kern", ligature, right, round(kern)]);
-    }
+  if (hasKernTables) {
     for (const left of present) {
+      // TeX puts a discretionary after the hyphen character, so it never kerns
+      // with what follows it.
       if (left === 0x2d) continue;
-      const shaped = shape([left, ...components]);
-      if (shaped.length !== 2 || codeOf(shaped[1]?.codepoint ?? -1) !== ligature) continue;
-      const kern = (shaped[0]?.xAdvance ?? 0) - advance(left);
-      if (kern !== 0) ligKerns.push(["kern", left, ligature, round(kern / upem)]);
+      for (const right of present) {
+        const shaped = shape([left, right]);
+        if (shaped.length !== 2) continue;
+        const kern = (shaped[0]?.xAdvance ?? 0) - advance(left);
+        if (kern !== 0) ligKerns.push(["kern", left, right, round(kern / upem)]);
+      }
+    }
+    // Within-script Cyrillic and Greek pair kerns when present in the font.
+    for (const group of SCRIPT_KERN_GROUPS) {
+      const scriptPresent = group.filter(code => font.nominalGlyph(code) !== undefined);
+      if (scriptPresent.length < 2) continue;
+      for (const left of scriptPresent) {
+        for (const right of scriptPresent) {
+          const shaped = shape([left, right]);
+          if (shaped.length !== 2) continue;
+          const kern = (shaped[0]?.xAdvance ?? 0) - advance(left);
+          if (kern !== 0) ligKerns.push(["kern", left, right, round(kern / upem)]);
+        }
+      }
+    }
+    // Kerns against the space glyph: luaotfload applies them to the adjacent
+    // interword glue (its spacekern feature); see the text layer's space items.
+    if (font.nominalGlyph(0x20) !== undefined) {
+      for (const code of present) {
+        const before = shape([code, 0x20]);
+        const left = (before[0]?.xAdvance ?? 0) - advance(code);
+        if (before.length === 2 && left !== 0 && code !== 0x2d) ligKerns.push(["kern", code, 0x20, round(left / upem)]);
+        const after = shape([0x20, code]);
+        const right = (after[0]?.xAdvance ?? 0) - advance(0x20);
+        if (after.length === 2 && right !== 0) ligKerns.push(["kern", 0x20, code, round(right / upem)]);
+      }
+    }
+    for (const [input, ligature] of ligatureOf) {
+      const components = [...input].map(char => char.codePointAt(0) ?? 0);
+      const ligatureAdvance = chars[ligature]?.width ?? 0;
+      for (const right of present) {
+        const shaped = shape([...components, right]);
+        if (shaped.length !== 2 || codeOf(shaped[0]?.codepoint ?? -1) !== ligature) continue;
+        const kern = (shaped[0]?.xAdvance ?? 0) / upem - ligatureAdvance;
+        if (Math.abs(kern) > 1e-9) ligKerns.push(["kern", ligature, right, round(kern)]);
+      }
+      for (const left of present) {
+        if (left === 0x2d) continue;
+        const shaped = shape([left, ...components]);
+        if (shaped.length !== 2 || codeOf(shaped[1]?.codepoint ?? -1) !== ligature) continue;
+        const kern = (shaped[0]?.xAdvance ?? 0) - advance(left);
+        if (kern !== 0) ligKerns.push(["kern", left, ligature, round(kern / upem)]);
+      }
     }
   }
 
@@ -222,6 +249,7 @@ export function buildRuntimeTexFont(hb: RuntimeHarfBuzz, bytes: Uint8Array, name
       ligKerns,
     },
     bytes,
+    ...(faceIndex !== 0 ? { faceIndex } : {}),
     outline: lazyOutlines(font, upem, () => codeToGlyph),
   };
 }

@@ -161,6 +161,8 @@ export interface SimpleTexFontState {
   readonly tabularRegisters?: TexTabularRegisters;
   /** `\boldmath` (`\mathversion{bold}`): math in the group uses the bold version. */
   readonly mathVersion?: "bold";
+  /** Active fontspec `\newfontfamily` command (e.g. `\\Raleway`) in the current group. */
+  readonly customFamily?: string;
 }
 
 interface SimpleTexSourceRange {
@@ -299,6 +301,8 @@ export interface SimpleTexStyleDeclarationNode extends SimpleTexSourceRange {
   readonly listRegisters?: Partial<Record<"topsep" | "partopsep" | "itemsep" | "parsep" | "parskip", string>>;
   readonly color?: string;
   readonly tabularRegisters?: TexTabularRegisters;
+  /** Active fontspec `\newfontfamily` command (e.g. `\\Raleway`). */
+  readonly customFamily?: string;
 }
 
 export interface SimpleTexColorCommandNode extends SimpleTexSourceRange {
@@ -1031,7 +1035,7 @@ const PARAGRAPH_IR_MAX_SOURCE_LENGTH = 16384;
  * built during the enclosing parse, so the enclosing size options are
  * published here for the duration of that synchronous call.
  */
-let activeBoxInheritedOptions: Pick<SimpleTexParagraphIrOptions, "fontSizePt" | "baselineSkipPt" | "namedFontSizes"> | undefined;
+let activeBoxInheritedOptions: Pick<SimpleTexParagraphIrOptions, "fontSizePt" | "baselineSkipPt" | "namedFontSizes" | "fontFamilyCommands"> | undefined;
 
 export interface SimpleTexParagraphIrOptions {
   readonly boxesClearingPendingItemLabels?: readonly number[];
@@ -1044,6 +1048,8 @@ export interface SimpleTexParagraphIrOptions {
   readonly fontSizePt?: number;
   readonly baselineSkipPt?: number;
   readonly namedFontSizes?: Readonly<Record<string, { readonly sizePt: number; readonly baselineSkipPt: number }>>;
+  /** `\newfontfamily` commands (with leading backslash, e.g. `\\Raleway`) recognized inline. */
+  readonly fontFamilyCommands?: ReadonlySet<string>;
   readonly listLeftMarginEmByDepth?: readonly number[];
   /** Margins of generated Beamer bibliography lists, keyed by layout source start. */
   readonly bibliographyMargins?: ReadonlyMap<number, number>;
@@ -1437,7 +1443,7 @@ function buildSimpleTexParagraphIr(
       options?.descriptionLabelWidthPt ?? null,
       [...(options?.descriptionLabelWidths ?? [])],
       options?.listDimensionFontSizePt ?? null, options?.listLabelSepEm ?? null,
-      options?.boxesClearingPendingItemLabels, options?.inheritedItemLabels, options?.fontSizePt, options?.baselineSkipPt, options?.namedFontSizes, options?.listBodyFontSizes, options?.listBodyBaselineSkips, options?.listBodyDisplaySkipCommands, options?.groupListItemBodies,
+      options?.boxesClearingPendingItemLabels, options?.inheritedItemLabels, options?.fontSizePt, options?.baselineSkipPt, options?.namedFontSizes, options?.fontFamilyCommands ? [...options.fontFamilyCommands].sort() : null, options?.listBodyFontSizes, options?.listBodyBaselineSkips, options?.listBodyDisplaySkipCommands, options?.groupListItemBodies,
     ])
     : null;
   if (key !== null) {
@@ -1447,11 +1453,12 @@ function buildSimpleTexParagraphIr(
   const reused = key !== null && paragraphIrSeen.get(key) === true;
   if (key !== null && !reused) paragraphIrSeen.set(key, true, key.length * 2 + 64);
   const outerBoxOptions = activeBoxInheritedOptions;
-  activeBoxInheritedOptions = options?.fontSizePt === undefined && options?.baselineSkipPt === undefined && options?.namedFontSizes === undefined
+  activeBoxInheritedOptions = options?.fontSizePt === undefined && options?.baselineSkipPt === undefined && options?.namedFontSizes === undefined && options?.fontFamilyCommands === undefined
     ? undefined
     : { ...(options.fontSizePt !== undefined ? { fontSizePt: options.fontSizePt } : {}),
       ...(options.baselineSkipPt !== undefined ? { baselineSkipPt: options.baselineSkipPt } : {}),
-      ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}) };
+      ...(options.namedFontSizes !== undefined ? { namedFontSizes: options.namedFontSizes } : {}),
+      ...(options.fontFamilyCommands !== undefined ? { fontFamilyCommands: options.fontFamilyCommands } : {}) };
   let ir: SimpleTexParagraphIr;
   try {
     ir = buildSimpleTexParagraphIrForRange(text, 0, text.length, 0, resolveColorAlias, options);
@@ -1896,8 +1903,20 @@ function scanSimpleTexIrNodes(
         continue;
       }
 
-      const end = scanUnsupportedControlSequenceEnd(text, index);
       const command = syntax.controlByStart.get(index);
+      const commandText = command ? text.slice(index, command.span.to) : null;
+      if (command && commandText && activeBoxInheritedOptions?.fontFamilyCommands?.has(commandText)) {
+        nodes.push({
+          kind: "style-declaration",
+          text: commandText,
+          customFamily: commandText,
+          sourceStart,
+          sourceEnd: sourceOffset + command.span.to,
+        });
+        index = skipSimpleTexControlWordSpaces(text, command.span.to);
+        continue;
+      }
+      const end = scanUnsupportedControlSequenceEnd(text, index);
       nodes.push({
         kind: "literal",
         text: text.slice(index, end),
@@ -6478,6 +6497,7 @@ export function simpleTexInlineNodesToTokens(
         ...(node.sizePt !== undefined ? { sizePt: node.sizePt } : {}),
         ...(node.baselineSkipPt !== undefined ? { baselineSkipPt: node.baselineSkipPt } : {}),
         ...(node.color !== undefined ? { color: node.color } : {}),
+        ...(node.customFamily !== undefined ? { customFamily: node.customFamily } : {}),
         ...(node.tabularRegisters ? { tabularRegisters: { ...activeFontState.tabularRegisters, ...snapshotTabularRegisters(node.tabularRegisters, activeFontState) } } : {}),
       };
       continue;
@@ -6628,7 +6648,8 @@ export function simpleTexFontStateForCommand(
     return { ...current, series: "medium" };
   }
   if (command === "texttt") {
-    return { ...current, family: "typewriter" };
+    const { customFamily: _customFamily, ...rest } = current;
+    return { ...rest, family: "typewriter" };
   }
   if (command === "emph") {
     return {
@@ -6640,12 +6661,14 @@ export function simpleTexFontStateForCommand(
     return { ...luaLatexNormalFontState, ...(current.sizePt !== undefined ? { sizePt: current.sizePt } : {}), ...(current.baselineSkipPt !== undefined ? { baselineSkipPt: current.baselineSkipPt } : {}), ...(current.emphasisStyle !== undefined ? { emphasisStyle: current.emphasisStyle } : {}), ...(current.color !== undefined ? { color: current.color } : {}), ...(current.tabularRegisters !== undefined ? { tabularRegisters: current.tabularRegisters } : {}) };
   }
   if (command === "textsf") {
-    return { ...current, family: "sans" };
+    const { customFamily: _customFamily, ...rest } = current;
+    return { ...rest, family: "sans" };
   }
   if (command === "textsc") {
     return { ...current, shape: "small-caps" };
   }
-  return { ...current, family: "roman" };
+  const { customFamily: _customFamily, ...rest } = current;
+  return { ...rest, family: "roman" };
 }
 
 export function simpleTexFontStateForDeclaration(
@@ -6708,10 +6731,13 @@ export function simpleTexFontStateForDeclaration(
     return { ...current, series: "medium" };
   }
   if (command === "sffamily") {
-    return { ...current, family: "sans" };
+    const { customFamily: _customFamily, ...rest } = current;
+    return { ...rest, family: "sans" };
   }
   if (command === "ttfamily") {
-    return { ...current, family: "typewriter" };
+    const { customFamily: _customFamily, ...rest } = current;
+    return { ...rest, family: "typewriter" };
   }
-  return { ...current, family: "roman" };
+  const { customFamily: _customFamily, ...rest } = current;
+  return { ...rest, family: "roman" };
 }

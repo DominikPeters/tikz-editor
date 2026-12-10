@@ -84,7 +84,11 @@ export type DesktopBridge = {
   }) => Promise<DesktopSaveTextResult>;
   readLinkedText?: (path: string) => Promise<DesktopLinkedTextReadResult>;
   readLocalAsset?: (path: string) => Promise<DesktopLocalAssetReadResult>;
-  findFont?: (names: readonly string[], byFileName: boolean) => Promise<string | null>;
+  findFont?: (
+    names: readonly string[],
+    byFileName: boolean,
+    query?: { readonly family?: string; readonly style?: "upright" | "italic" | "bold" | "boldItalic" }
+  ) => Promise<string | null>;
   /** TeX font files by kpsewhich name, in order; null when not found. */
   readTexFontFiles?: (names: readonly string[]) => Promise<(Uint8Array | null)[]>;
   listGraphicsFiles?: (directory: string) => Promise<GraphicsFileListing>;
@@ -243,7 +247,12 @@ export function createDefaultBridge(): DesktopBridge {
     ),
     readLinkedText: async (path) => await invoke<DesktopLinkedTextReadResult>("desktop_read_linked_text", { path }),
     readLocalAsset: async (path) => await invoke<DesktopLocalAssetReadResult>("desktop_read_local_asset", { path }),
-    findFont: async (names, byFileName) => await invoke<string | null>("desktop_find_font", { names, byFileName }),
+    findFont: async (names, byFileName, query) => await invoke<string | null>("desktop_find_font", {
+      names,
+      byFileName,
+      family: query?.family ?? null,
+      style: query?.style ?? null,
+    }),
     readTexFontFiles: readTexFontFilesFromShell,
     listGraphicsFiles: async (directory) => await invoke<GraphicsFileListing>("desktop_list_graphics_files", { directory }),
     writeGraphicsFile: async (path, bytesBase64) => await invoke<GraphicsFileWriteResult>("desktop_write_graphics_file", { path, bytesBase64 }),

@@ -1,7 +1,7 @@
 import { ENCODED_TEX_FONT_SLOT_CODES_LOADER } from "../data/encoded/index.generated.js";
 
 /** The encodings whose slot-to-Unicode tables are vendored (probed from pdfLaTeX's utf8 input). */
-export type TexTextEncoding = "OT1" | "T1" | "T2A";
+export type TexTextEncoding = "OT1" | "T1" | "T2A" | "LGR" | "T5";
 
 let tables: Promise<Readonly<Record<string, readonly (readonly number[])[]>>> | undefined;
 

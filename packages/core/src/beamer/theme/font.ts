@@ -13,7 +13,7 @@ import {
   type TexMetricProvider,
   type TexTextFontProfile,
 } from "../../text/tex/index.js";
-import type { BeamerThemeFont } from "./types.js";
+import type { BeamerRuntimeTypeface, BeamerThemeFont } from "./types.js";
 import { TexWeightedLruCache } from "../../text/tex/cache.js";
 import type { DefaultComputerModernTextFont } from "../../text/tex/fonts/computer-modern.js";
 import { encodedTexFontFace, loadEncodedTexFontFamily, type EncodedTexFontId } from "../../text/tex/fonts/encoded-fonts.js";
@@ -131,14 +131,26 @@ export function createBeamerTexTextFontProfile(
     return null;
   };
   // A fontspec family (runtime OpenType faces) replaces the role's own
-  // family; slanted text uses the italic face, as fontspec's FakeSlant does not apply.
-  const runtimeFace = (state: SimpleTexFontState): `otf:${string}` | null => {
-    const typeface = role.typeface;
-    if (typeof typeface !== "object") return null;
-    const family = role.family === "serif" ? "roman" : role.family === "monospace" ? "typewriter" : "sans";
-    if (state.family !== family) return null;
+  // family, document-level \setmainfont/\setsansfont/\setmonofont families, or
+  // an inline \newfontfamily command; slanted text uses the italic face.
+  const pickRuntimeFace = (typeface: BeamerRuntimeTypeface, state: SimpleTexFontState): `otf:${string}` => {
     const italic = state.shape === "italic" || state.shape === "slanted";
     return state.series === "bold" ? italic ? typeface.boldItalic : typeface.bold : italic ? typeface.italic : typeface.upright;
+  };
+  const runtimeFace = (state: SimpleTexFontState): `otf:${string}` | null => {
+    if (state.customFamily) {
+      const custom = role.fontFamilyCommands?.[state.customFamily];
+      if (custom) return pickRuntimeFace(custom, state);
+    }
+    const typeface = role.typeface;
+    const roleFamily = role.family === "serif" ? "roman" : role.family === "monospace" ? "typewriter" : "sans";
+    if (typeof typeface === "object" && state.family === roleFamily) {
+      return pickRuntimeFace(typeface, state);
+    }
+    const docFamilyKey = state.family === "roman" ? "serif" : state.family === "typewriter" ? "monospace" : "sans";
+    const docTypeface = role.fontspecFamilies?.[docFamilyKey];
+    if (docTypeface) return pickRuntimeFace(docTypeface, state);
+    return null;
   };
   // Under T1 or T2A (fontenc, or babel for a Cyrillic language), text is set
   // in the EC or LH face NFSS picks; a fontspec family or Fira stays first.
@@ -175,14 +187,14 @@ export function createBeamerTexTextFontProfile(
       ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: encoded, atPt }),
       ...(state.color ? { color: state.color } : {}),
     };
-    const roman = romanFontId(normalized, atPt);
-    if (roman) return {
-      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: roman, atPt }),
-      ...(state.color ? { color: state.color } : {}),
-    };
     const runtime = runtimeFace(normalized);
     if (runtime) return {
       ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: runtime, atPt }),
+      ...(state.color ? { color: state.color } : {}),
+    };
+    const roman = romanFontId(normalized, atPt);
+    if (roman) return {
+      ...(metricProvider ?? computerModernTexMetricProvider).resolveFont({ fontId: roman, atPt }),
       ...(state.color ? { color: state.color } : {}),
     };
     if (role.typeface === "fira" && normalized.family === "sans") {
@@ -199,12 +211,17 @@ export function createBeamerTexTextFontProfile(
       metricProvider
     );
   };
+  const fontFamilyCommands = role.fontFamilyCommands && Object.keys(role.fontFamilyCommands).length > 0
+    ? new Set(Object.keys(role.fontFamilyCommands))
+    : undefined;
   return {
     ...luaLatexDefaultTextFontProfile,
     defaultFontState: { ...luaLatexDefaultTextFontProfile.defaultFontState, emphasisStyle: "beamer" },
+    fallbackMissingCharacters: true,
+    ...(fontFamilyCommands ? { fontFamilyCommands } : {}),
     ...(role.frenchSpacing ? { babelFrenchSpacing: true } : {}),
     ...(role.hyphenation ? { hyphenationLanguage: role.hyphenation } : {}),
-    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${role.textPackages.encoding}-${(["rm", "sf", "tt"] as const).map(family => role.textPackages?.families[family] ?? "").join("-")}${Object.entries(role.textPackages.scales).map(([family, scale]) => `-${family}@${scale}`).join("")}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
+    id: `lualatex-beamer-${typeof role.typeface === "object" ? role.typeface.upright : role.typeface ?? "lm"}-${role.family}-${role.series}-${role.shape}${role.textEncoding ? `-${role.textEncoding.encoding}${role.textEncoding.romanOnly ? "-cmr" : ""}` : ""}${role.textPackages ? `-${role.textPackages.encoding}-${(["rm", "sf", "tt"] as const).map(family => role.textPackages?.families[family] ?? "").join("-")}${Object.entries(role.textPackages.scales).map(([family, scale]) => `-${family}@${scale}`).join("")}` : ""}${role.fontspecFamilies ? `-fs-${role.fontspecFamilies.serif?.upright ?? ""}-${role.fontspecFamilies.sans?.upright ?? ""}-${role.fontspecFamilies.monospace?.upright ?? ""}` : ""}${role.frenchSpacing ? "-frenchspacing" : ""}${role.hyphenation ? `-hyph-${role.hyphenation}` : ""}`,
     label: `LuaLaTeX Beamer ${role.family}`,
     resolveTextFontId(state, atPt) {
       const normalized = normalize(state);
@@ -212,10 +229,10 @@ export function createBeamerTexTextFontProfile(
       if (fromPackage) return fromPackage.id;
       const encoded = encodedFace(normalized, state.sizePt ?? atPt ?? role.sizePt);
       if (encoded) return encoded;
-      const roman = romanFontId(normalized, state.sizePt ?? atPt ?? role.sizePt);
-      if (roman) return roman;
       const runtime = runtimeFace(normalized);
       if (runtime) return runtime;
+      const roman = romanFontId(normalized, state.sizePt ?? atPt ?? role.sizePt);
+      if (roman) return roman;
       if (role.typeface === "fira" && normalized.family === "sans") {
         const italic = normalized.shape === "italic" || normalized.shape === "slanted";
         return `firasans-${normalized.series === "bold" ? italic ? "italic" : "regular" : italic ? "lightitalic" : "light"}`;
@@ -226,9 +243,9 @@ export function createBeamerTexTextFontProfile(
       );
     },
     resolveTextFont(state, atPt, metricProvider) {
-      // Beamer text drops characters its font lacks, as TeX does, and the
-      // frame warns about them (render.ts), rather than failing the paragraph.
-      return { ...resolveFont(state, atPt, metricProvider), dropMissingCharacters: true };
+      // Beamer text renders missing characters via a browser <text> fallback
+      // while still warning about them (render.ts), so unbundled scripts remain legible.
+      return { ...resolveFont(state, atPt, metricProvider), fallbackMissingCharacters: true };
     },
   };
 }
@@ -248,7 +265,7 @@ export function createBeamerTexMathFontProfile(
   role: BeamerThemeFont
 ): TexMathFontProfile {
   const key = Number.isFinite(role.lineHeightPt) && !Object.is(role.lineHeightPt, -0)
-    ? JSON.stringify([role.typeface, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex", role.textEncoding, role.textPackages, role.frenchSpacing, role.hyphenation])
+    ? JSON.stringify([role.typeface, role.fontspecFamilies, role.fontFamilyCommands, role.family, role.series, role.shape, role.lineHeightPt, role.suppressMathReplacements, role.mathFamily, role.computerModernSizes ?? "latex", role.textEncoding, role.textPackages, role.frenchSpacing, role.hyphenation])
     : null;
   if (key !== null) {
     const cached = mathProfiles.get(key);

@@ -13,11 +13,12 @@ import type { GeneratedTexFont, TexGlyphOutlines } from "./types.js";
 export type { EncodedTexFontEncoding };
 
 /**
- * The T1 and T2A text fonts (EC and LH, as cm-super draws them) that LaTeX
- * selects under \usepackage[T1]{fontenc} or [T2A]. Their metrics and
- * outlines are modules of their own, loaded the first time a document asks
- * for a face; until then the face's Latin Modern counterpart stands in, and
- * `withTexGlyphOutlines` renders again once the face has loaded.
+ * The T1, T2A, LGR and T5 text fonts (EC, LH, CB Greek and VnTeX metrics, with
+ * SIL OFL Computer Modern Unicode outlines) that LaTeX selects under
+ * \usepackage[…]{fontenc} or babel. Their metrics and outlines are modules of
+ * their own, loaded the first time a document asks for a face; until then the
+ * face's Latin Modern counterpart stands in, and `withTexGlyphOutlines` renders
+ * again once the face has loaded.
  */
 const families = new Map<string, EncodedTexFontFamily>();
 const fonts = new Map<string, GeneratedTexFont>();
@@ -25,8 +26,8 @@ const fonts = new Map<string, GeneratedTexFont>();
 const missed = new Set<string>();
 const outlineModules = new Map<string, Promise<TexGlyphOutlines>>();
 
-/** An EC (T1) or LH (T2A) face name, such as `ecss1095` or `lass1095`. */
-export type EncodedTexFontId = `ec${string}` | `la${string}`;
+/** An EC (T1), LH (T2A), CB Greek (LGR) or VnTeX (T5) face name. */
+export type EncodedTexFontId = `ec${string}` | `la${string}` | `gr${string}` | `gs${string}` | `gt${string}` | `vn${string}`;
 
 export function isEncodedTexFontId(id: string): id is EncodedTexFontId {
   return Object.hasOwn(ENCODED_TEX_FONT_FACES, id);
@@ -76,24 +77,20 @@ export function loadAllEncodedTexFonts(): Promise<void> {
 
 /**
  * The Latin Modern face that stands in while an encoded face loads (or if
- * it fails to): its glyphs are Latin only, so Cyrillic is left out of that
- * first render.
+ * it fails to).
  */
 export function encodedTexFontStandIn(id: string): string {
-  const shape = id.slice(2, 4);
-  if (["ss", "si", "sx", "so"].includes(shape)) {
-    const bold = shape === "sx" || shape === "so";
-    const oblique = shape === "si" || shape === "so";
-    return `lmsans10-${bold ? oblique ? "boldoblique" : "bold" : oblique ? "oblique" : "regular"}`;
-  }
-  if (["tt", "st", "it", "tc"].includes(shape)) return shape === "it" ? "lmmono10-italic" : "lmmono10-regular";
-  if (shape === "bx" || shape === "xc") return "lmroman10-bold";
-  if (shape === "bi") return "lmroman10-bolditalic";
-  if (shape === "bl") return "lmromanslant10-bold";
-  if (shape === "ti") return "lmroman10-italic";
-  if (shape === "sl") return "lmromanslant10-regular";
-  if (shape === "cc") return "lmromancaps10-regular";
-  return "lmroman10-regular";
+  const face = Object.hasOwn(ENCODED_TEX_FONT_FACES, id) ? ENCODED_TEX_FONT_FACES[id] : undefined;
+  const master = face?.[2];
+  const slanted = /^(?:ec|la)(?:si|so|sl|bl|st)|^g[rs][mx][io]|^gt[t][io]|^vn(?:ssi|sl|bxsl|itt)/u.test(id);
+  if (master === "ss") return slanted ? "lmsans10-oblique" : "lmsans10-regular";
+  if (master === "sx") return slanted ? "lmsans10-boldoblique" : "lmsans10-bold";
+  if (master === "tt") return slanted ? "lmmono10-italic" : "lmmono10-regular";
+  if (master === "bx") return slanted ? "lmromanslant10-bold" : "lmroman10-bold";
+  if (master === "bi") return "lmroman10-bolditalic";
+  if (master === "ti") return "lmroman10-italic";
+  if (master === "cc") return "lmromancaps10-regular";
+  return slanted ? "lmromanslant10-regular" : "lmroman10-regular";
 }
 
 export type EncodedTexFontSeries = "m" | "bx";
@@ -148,15 +145,25 @@ function outlineLoader(id: string): (() => Promise<TexGlyphOutlineSource>) | und
     const outlines = outlineModule(master);
     if (!outlines) return {};
     const [glyphs] = await Promise.all([outlines, loadFamily(module), loadFamily(masterFamily)]);
-    const font = encodedTexFont(id);
-    const reference = encodedTexFont(masterFace);
-    if (!font || !reference) return {};
-    const scaleY = reference.fontdimen.xheight > 0 ? font.fontdimen.xheight / reference.fontdimen.xheight : 1;
-    const skew = font.fontdimen.slant - reference.fontdimen.slant;
     const drawn = new Map<number, string>();
+    let resolved: { readonly font: GeneratedTexFont; readonly reference: GeneratedTexFont; readonly scaleY: number; readonly skew: number } | null | undefined;
     return (code: number): string => {
       const known = drawn.get(code);
       if (known !== undefined) return known;
+      if (resolved === undefined) {
+        const font = encodedTexFont(id);
+        const reference = encodedTexFont(masterFace);
+        resolved = font && reference
+          ? {
+            font,
+            reference,
+            scaleY: reference.fontdimen.xheight > 0 ? font.fontdimen.xheight / reference.fontdimen.xheight : 1,
+            skew: font.fontdimen.slant - reference.fontdimen.slant,
+          }
+          : null;
+      }
+      if (!resolved) return "";
+      const { font, reference, scaleY, skew } = resolved;
       const source = glyphs[`${encoding}:${code}`] ?? glyphs[String(code)] ?? "";
       const width = font.chars[String(code)]?.width ?? 0;
       const referenceWidth = reference.chars[String(code)]?.width ?? 0;
@@ -171,9 +178,8 @@ function outlineLoader(id: string): (() => Promise<TexGlyphOutlineSource>) | und
 }
 
 registerTexFontDataProvider({
-  fontIds: () => Object.keys(ENCODED_TEX_FONT_FACES),
   outlineLoader,
-  preloadAll: loadAllEncodedTexFonts,
+  preloadAll: () => Promise.resolve(),
 });
 
 const PATH_TOKEN = /[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:e[-+]?\d+)?/gu;

@@ -68,11 +68,18 @@ export interface ResolvedTexFont {
   readonly color?: string;
   /**
    * Leave out characters the font has no glyph for, as TeX does ("Missing
-   * character"), and list them on the shaped run. Without it, shaping such
-   * a character throws, so a TikZ node falls back to plain text, which the
-   * browser draws in a font that has the character.
+   * character"), and list them on the shaped run. Without it (or
+   * `fallbackMissingCharacters`), shaping such a character throws, so a TikZ
+   * node falls back to plain text.
    */
   readonly dropMissingCharacters?: boolean;
+  /**
+   * Emit browser-drawn `<text>` fallback glyphs (with estimated advance
+   * metrics and intact caret stops) for characters the font lacks, while still
+   * listing them in `missingCharacters` for diagnostics. Used by Beamer so
+   * unbundled scripts (CJK, Arabic, Hebrew, Devanagari, etc.) remain visible.
+   */
+  readonly fallbackMissingCharacters?: boolean;
 }
 
 export interface TexGlyphBox {
@@ -86,6 +93,8 @@ export interface TexGlyphBox {
   readonly depth: TexLength;
   readonly italicCorrection: TexLength;
   readonly components: readonly number[];
+  /** Present when the active font lacked this glyph and a browser `<text>` fallback draws it. */
+  readonly fallbackText?: string;
 }
 
 export interface TexKern {

@@ -1,4 +1,5 @@
 mod assistant;
+mod font_lookup;
 mod graphics_files;
 mod latex_pdf;
 mod presentation;
@@ -2389,9 +2390,17 @@ fn find_tex_font(name: &str) -> Option<PathBuf> {
 
 /// The font file a fontspec request loads, found as luaotfload does by
 /// default: a family name prefers system fonts over the TeX tree, a file
-/// name the TeX tree. `names` are one face's candidate file names, in order.
+/// name the TeX tree. `names` are one face's candidate file names, in order;
+/// when none matches by file name and `family` is given, we fall back to an
+/// OpenType/TrueType/TTC `name`-table scan (for fonts like `CMU Sans Serif`
+/// whose file is `cmunss.otf`, or `.ttc` collections like `PTSans.ttc`).
 #[tauri::command]
-async fn desktop_find_font(names: Vec<String>, by_file_name: bool) -> Option<String> {
+async fn desktop_find_font(
+    names: Vec<String>,
+    by_file_name: bool,
+    family: Option<String>,
+    style: Option<String>,
+) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let names: Vec<String> = names
             .into_iter()
@@ -2407,6 +2416,15 @@ async fn desktop_find_font(names: Vec<String>, by_file_name: bool) -> Option<Str
                 if let Some(path) = pass(name) {
                     return Some(path.to_string_lossy().to_string());
                 }
+            }
+        }
+        if !by_file_name {
+            if let Some(family_name) = family.as_deref() {
+                return font_lookup::find_by_family(
+                    &system_font_dirs(),
+                    family_name,
+                    style.as_deref(),
+                );
             }
         }
         None

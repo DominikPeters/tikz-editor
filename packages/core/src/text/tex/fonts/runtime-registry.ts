@@ -47,7 +47,7 @@ export function registerRuntimeTexFontTransfer(id: string, transfer: RuntimeTexF
   if (known && sameBytes(known, transfer.bytes) && fonts.has(id)) return;
   fonts.set(id, transfer.font);
   fontBytes.set(id, transfer.bytes);
-  registerTexGlyphOutlineLoader(id, async () => createRuntimeOutlines(await loadRuntimeHarfBuzz(), transfer.bytes));
+  registerTexGlyphOutlineLoader(id, async () => createRuntimeOutlines(await loadRuntimeHarfBuzz(), transfer.bytes, transfer.faceIndex ?? 0));
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {

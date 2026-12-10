@@ -408,7 +408,7 @@ function buildTexSharedLayout(params: {
     params.textWidthPt ?? TEX_NATURAL_TEXT_LAYOUT_WIDTH_PT
   );
   const metricProvider = computerModernTexMetricProvider;
-  const textFontProfile = texTextFontProfileForNodeFont(params.font);
+  const textFontProfile = texTextFontProfileForNodeFont(params.font, params.mathFontProfile?.textFontProfile);
   const renderFont = textFontProfile.resolveTextFont(
     textFontProfile.defaultFontState,
     texLength(params.fontSizePt),
@@ -737,16 +737,26 @@ export function renderTexParagraphDebugSvgBody(params: {
 }
 
 function texTextFontProfileForNodeFont(
-  font: TextFontOptions
+  font: TextFontOptions,
+  baseProfile: TexTextFontProfile = luaLatexDefaultTextFontProfile
 ): TexTextFontProfile {
   const defaultFontState: SimpleTexFontState = {
+    ...baseProfile.defaultFontState,
     family: font.fontFamily === "monospace" ? "typewriter" : font.fontFamily === "sans" ? "sans" : "normal",
     series: font.fontWeight === "bold" ? "bold" : "medium",
     shape: font.fontStyle === "italic" ? "italic" : "upright",
   };
   return {
-    ...luaLatexDefaultTextFontProfile,
+    ...baseProfile,
+    fallbackMissingCharacters: false,
     defaultFontState,
+    // TikZ nodes throw on missing glyphs so the SVG layer can fall back to
+    // native browser <text> for the whole node when the active font lacks a script.
+    resolveTextFont(state, atPt, metricProvider) {
+      const { dropMissingCharacters: _drop, fallbackMissingCharacters: _fallback, ...resolved } =
+        baseProfile.resolveTextFont(state, atPt, metricProvider);
+      return resolved;
+    },
   };
 }
 

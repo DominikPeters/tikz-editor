@@ -349,12 +349,15 @@ function renderTexReportLineSvg<Space extends SourceCoordinateSpace>(
     if (!text) {
       continue;
     }
-    const segmentFont = segment.fontId
+    const resolvedSegmentFont = segment.fontId
       ? options.context.metricProvider.resolveFont({
         fontId: segment.fontId,
         atPt: texLength(segment.fontAtPt ?? options.context.baseFontSizePt),
       })
       : font;
+    const segmentFont = options.context.textFontProfile.fallbackMissingCharacters === true
+      ? { ...resolvedSegmentFont, fallbackMissingCharacters: true }
+      : resolvedSegmentFont;
     let segmentMarkup: string;
     if (typeof segment.glyphCode === "number") {
       segmentMarkup = renderTexGlyphCode(
@@ -672,10 +675,13 @@ function renderTexHBoxRenderItemSvg(
       texHBoxY(item.baseline)
     );
   }
-  const font = context.metricProvider.resolveFont({
+  const resolvedHBoxFont = context.metricProvider.resolveFont({
     fontId: item.fontId,
     atPt: texLength(item.atPt),
   });
+  const font = context.textFontProfile.fallbackMissingCharacters === true
+    ? { ...resolvedHBoxFont, fallbackMissingCharacters: true }
+    : resolvedHBoxFont;
   const body = item.kind === "tex-glyph"
     ? renderTexGlyphCode(item.code, font, texHBoxX(item.x), texHBoxY(item.baseline), item.sourceSpan)
     : renderTexGlyphRun(
@@ -711,11 +717,12 @@ function renderTexGlyphRun(
   metricProvider: TexMetricProvider,
   sourceSpan?: { readonly start: number; readonly end: number }
 ): string {
-  // Only laid-out text is painted: a character its font lacks was dropped
-  // in layout (or layout failed), so painting drops it as well.
+  // Only laid-out text is painted: preserve fallback/drop policy from layout.
   const shaped = metricProvider.shapeText(
     text,
-    font.dropMissingCharacters === true ? font : { ...font, dropMissingCharacters: true },
+    font.fallbackMissingCharacters === true || font.dropMissingCharacters === true
+      ? font
+      : { ...font, dropMissingCharacters: true },
     {
       ...(sourceSpan ? { sourceStart: sourceSpan.start } : {}),
       includeCaretStops: false,
@@ -724,9 +731,39 @@ function renderTexGlyphRun(
   const pieces: string[] = [];
   let placement: TexGlyphSvgPlacement | undefined;
   let cursor = texHBoxX(x);
-  for (const item of shaped.items) {
+  for (let index = 0; index < shaped.items.length; index++) {
+    const item = shaped.items[index];
+    if (!item) continue;
     if (item.kind === "kern") {
       cursor = texHBoxX(cursor + item.width);
+      continue;
+    }
+    if (item.fallbackText !== undefined) {
+      // Group consecutive fallback characters into one <text> element so the
+      // browser's native shaper handles Arabic/Hebrew/Indic shaping & BiDi.
+      const runStart = cursor;
+      const runSourceStart = item.sourceStart;
+      let runSourceEnd = item.sourceEnd;
+      let runText = item.fallbackText;
+      let runWidth = item.width;
+      while (index + 1 < shaped.items.length) {
+        const next = shaped.items[index + 1];
+        if (next?.kind !== "glyph" || next.fallbackText === undefined) break;
+        index += 1;
+        runText += next.fallbackText;
+        runSourceEnd = next.sourceEnd;
+        runWidth = texLength(runWidth + next.width);
+      }
+      pieces.push(renderTexFallbackTextRun(
+        runText,
+        font,
+        runStart,
+        baseline,
+        Boolean(sourceSpan),
+        sourceSpan && text.length === 1 ? sourceSpan.start : runSourceStart,
+        sourceSpan && text.length === 1 ? sourceSpan.end : runSourceEnd
+      ));
+      cursor = texHBoxX(cursor + runWidth);
       continue;
     }
     if (item.code === 32) {
@@ -748,6 +785,31 @@ function renderTexGlyphRun(
     cursor = texHBoxX(cursor + item.width);
   }
   return pieces.join("");
+}
+
+function renderTexFallbackTextRun(
+  text: string,
+  font: ResolvedTexFont,
+  x: TexHBoxX,
+  baseline: TexHBoxY,
+  sourceBacked: boolean,
+  sourceStart: number,
+  sourceEnd: number
+): string {
+  const idLower = font.id.toLowerCase();
+  const family = /(?:tt|mono|pcr|inconsolata)/u.test(idLower)
+    ? "ui-monospace, Menlo, Consolas, monospace"
+    : /(?:ss|sans|fira|phv|qhv|lato|raleway|si\d|sx\d|so\d|gs)/u.test(idLower)
+      ? "system-ui, -apple-system, Helvetica, Arial, sans-serif"
+      : "Georgia, Times New Roman, serif";
+  const bold = /(?:bx|bold|sx|gsx|grx|demi|phvb|ptmb)/u.test(idLower);
+  const italic = /(?:ti|it|sl|oblique|italic|si\d|so\d|grmi|gsmi|grmo|gsmo)/u.test(idLower);
+  const sourceAttrs = sourceBacked
+    ? ` data-source-start="${sourceStart}" data-source-end="${sourceEnd}"`
+    : "";
+  const weightAttr = bold ? ` font-weight="bold"` : "";
+  const styleAttr = italic ? ` font-style="italic"` : "";
+  return `<text data-tex-fallback-glyph="true" data-tex-font="${escapeXmlAttribute(font.id)}"${sourceAttrs} x="${formatPt(x)}" y="${formatPt(baseline)}" font-family="${family}" font-size="${formatPt(font.atPt)}"${weightAttr}${styleAttr} xml:space="preserve">${escapeXmlText(text)}</text>`;
 }
 
 function renderTexGlyphCode(
@@ -835,4 +897,11 @@ function escapeXmlAttribute(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function escapeXmlText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
