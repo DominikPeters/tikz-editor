@@ -577,7 +577,7 @@ function getDesktopDownload(selection: DesktopDownloadSelection) {
       alternates: [
         ipadAppLink("iPad app"),
         releaseLink("Other platforms"),
-        { label: "Code-signing policy", url: "#code-signing-policy", sizeBytes: 0 }
+        { label: "Code signing policy", url: "#code-signing-policy", sizeBytes: 0 }
       ]
     };
   }
@@ -939,10 +939,11 @@ function CodeSigningPolicy() {
       <div className="landingNoticeInner">
         <h2 id="code-signing-policy-title">Code signing policy</h2>
         <p>
-          Code signing for Windows releases is currently disabled. When enabled, free code signing is
-          provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by{" "}
-          <a href="https://signpath.org/">SignPath Foundation</a>. Committer, reviewer, and release approver:{" "}
-          <a href="https://dominik-peters.de/">Dominik Peters</a>.
+          Windows releases use free code signing provided by <a href="https://signpath.io/">SignPath.io</a>,
+          certificate by <a href="https://signpath.org/">SignPath Foundation</a>. The installers and the
+          executable inside the portable ZIP are signed. <a href="https://dominik-peters.de/">Dominik Peters</a>{" "}
+          is the committer, reviewer, and release signing approver. See the <a href="#privacy">Privacy policy</a>{" "}
+          for how the app handles data.
         </p>
         <p>
           Official macOS releases: Code signed by Dominik Peters.

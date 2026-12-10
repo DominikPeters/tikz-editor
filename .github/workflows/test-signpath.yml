@@ -2,6 +2,11 @@ name: Test SignPath Windows signing
 
 on:
   workflow_dispatch:
+    inputs:
+      use_release_certificate:
+        description: Use the production certificate and require SignPath approvals
+        type: boolean
+        default: false
 
 jobs:
   sign-windows:
@@ -12,22 +17,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and test-sign Windows bundles
+      - name: Build and sign Windows bundles without publishing
         id: sign
         uses: ./.github/actions/build-sign-windows
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: tikz-editor
-          signing-policy-slug: test-signing
+          signing-policy-slug: ${{ inputs.use_release_certificate && 'release-signing' || 'test-signing' }}
           artifact-configuration-slug: windows-signing
+          wait-for-completion-timeout-in-seconds: ${{ inputs.use_release_certificate && '3600' || '600' }}
           tauri-signing-private-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           tauri-signing-private-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
-      - name: Upload test-signed Windows bundles
+      - name: Upload signed Windows bundles
         uses: actions/upload-artifact@v7
         with:
-          name: test-signed-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.use_release_certificate && 'release-signed-windows' || 'test-signed-windows' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.sign.outputs.artifact-directory }}
           compression-level: 0
           if-no-files-found: error
