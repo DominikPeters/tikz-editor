@@ -109,10 +109,16 @@ profile with a [temporary directory for every session](https://learn.microsoft.c
 The **Release desktop** workflow uses SignPath's `release-signing` policy and
 the SignPath Foundation certificate. Approve each request as it appears in
 [SignPath](https://app.signpath.io/Web/7acc0574-78a8-4c23-a24e-c5c1271a70be/SigningRequests).
-The three requests cover the installed executable, the NSIS and MSI installers,
-and the executable packaged in the portable ZIP. Each request can wait up to one
-hour. The workflow verifies the production signatures and generates Tauri updater
-signatures from the signed installers before releasing them.
+The first request signs the installed executable so Tauri can embed it in the
+NSIS installer. The second signs both installers and the portable executable.
+Each request can wait up to one hour. The workflow verifies the production
+signatures and generates Tauri updater signatures from the signed installers
+before releasing them.
+
+The `tikz-editor` project uses the `windows-signing` artifact configuration for
+the first request and `windows-release-bundles` for the second. Register the
+second as a custom artifact configuration using
+[windows-release-bundles.xml](../../.github/actions/build-sign-windows/windows-release-bundles.xml).
 
 Use **Test SignPath Windows signing** to build the same packages without
 publishing a release or updating the live updater manifest. It defaults to the

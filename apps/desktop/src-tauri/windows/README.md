@@ -54,8 +54,8 @@ of the upstream template.
 
 Release bundling uses `--no-binary-patching` to preserve the executable's existing
 Authenticode signature. Update checks therefore use the generic Windows manifest
-entry. The portable executable is built and signed separately, then zipped without
-passing through the installer bundler.
+entry. The portable executable uses a separate build. SignPath signs it in the
+same request as both installers, and the workflow then packages it as a ZIP.
 
 On Windows, verify a fresh EXE and MSI install with the checkbox on and off, then
 change the preference in Settings and perform interactive and silent upgrades.
