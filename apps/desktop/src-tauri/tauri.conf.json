@@ -1,7 +1,7 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "TikZ Editor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "identifier": "com.tikz.editor",
   "build": {
     "frontendDist": "../dist",
@@ -68,7 +68,9 @@
     "createUpdaterArtifacts": true,
     "linux": {
       "deb": {
-        "depends": ["zenity"]
+        "depends": [
+          "zenity"
+        ]
       }
     }
   },
