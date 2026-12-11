@@ -5,11 +5,14 @@ import path from "node:path";
 const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), "utf8");
 
 describe("SignPath product metadata restrictions", () => {
-  it("requires one version parameter and constrains every signed PE file", () => {
-    const xml = read(".signpath/artifact-configuration.xml");
+  it.each([
+    [".signpath/artifact-configuration.xml", 2],
+    [".github/actions/build-sign-windows/windows-release-bundles.xml", 3],
+  ] as const)("constrains every signed PE file in %s to the build version", (file, count) => {
+    const xml = read(file);
     expect(xml).toContain('<parameter name="version" required="true" />');
     const peFiles = [...xml.matchAll(/<pe-file\s[^>]*>/g)].map(([element]) => element);
-    expect(peFiles).toHaveLength(2);
+    expect(peFiles).toHaveLength(count);
     for (const element of peFiles) {
       expect(element).toContain('product-name="TikZ Editor"');
       expect(element).toContain('product-version="${version}"');
@@ -25,16 +28,19 @@ describe("SignPath product metadata restrictions", () => {
     expect(action).toContain('$metadata.ProductName -cne $config.productName');
     expect(action).toContain('$metadata.ProductVersion -cne $version');
     expect(action).toContain('"version=$version" >> $env:GITHUB_OUTPUT');
-    const requests = action.split(/ {4}- name: Sign (?:application executable|Windows installers|portable application executable)\n/).slice(1);
-    expect(requests).toHaveLength(3);
+    const steps = action.split('\n    - ');
+    const requests = steps.filter((step) => step.includes('uses: signpath/github-action-submit-signing-request@'));
+    expect(requests).toHaveLength(2);
     for (const request of requests) {
-      const step = request.split(/\n {4}- /)[0];
-      expect(step).toContain('version: ${{ toJSON(steps.metadata.outputs.version) }}');
+      expect(request).toContain('version: ${{ toJSON(steps.metadata.outputs.version) }}');
     }
+    expect(requests[0]).toContain('steps.upload-unsigned-app.outputs.artifact-id');
+    expect(requests[1]).toContain('steps.upload-unsigned-bundles.outputs.artifact-id');
+    expect(requests[1]).toContain('artifact-configuration-slug: windows-release-bundles');
     expect(action.indexOf('id: metadata')).toBeLessThan(action.indexOf('name: Sign application executable'));
-    const bundleStep = action.split('    - name: Bundle Windows installers\n')[1]?.split('\n    - name: ')[0] ?? '';
-    expect(bundleStep).toContain('$bundleArguments = @("bundle", "--ci")');
-    expect(bundleStep).toMatch(/if \(\$env:SIGNPATH_ENABLED -eq "true"\) \{\s*(?:#[^\n]*\n\s*)?\$bundleArguments \+= "--no-binary-patching"/);
-    expect(bundleStep).toContain('tauri -- @bundleArguments');
+    const bundleIndex = steps.findIndex((step) => step.startsWith('name: Bundle Windows installers\n'));
+    expect(steps[bundleIndex]).toContain('tauri -- bundle --ci --no-binary-patching');
+    expect(steps.indexOf(requests[0])).toBeLessThan(bundleIndex);
+    expect(steps.indexOf(requests[1])).toBeGreaterThan(bundleIndex);
   });
 });
