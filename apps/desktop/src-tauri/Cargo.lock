@@ -5048,6 +5048,7 @@ dependencies = [
  "clipboard-rs 0.3.4",
  "fix-path-env",
  "flate2",
+ "gtk",
  "log",
  "notify",
  "objc2",

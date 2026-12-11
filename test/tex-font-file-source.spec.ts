@@ -19,7 +19,7 @@ function fakeTree(files: Record<string, string>, maxNamesPerRead = 256) {
     maxNamesPerRead,
     read: async (names) => {
       batches.push([...names]);
-      return names.map((name) => (name in files ? bytes(files[name]!) : null));
+      return names.map((name) => (name in files ? bytes(files[name]) : null));
     }
   };
   return { reader, batches };

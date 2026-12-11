@@ -21,15 +21,24 @@ export async function scenarioLinuxNativeClose(browser, appPath) {
   await newTab.click();
   await expectTabCount(browser, 2);
   await editSource(browser);
-  await browser.$(activeTab).moveTo();
-  await browser.$(`${activeTab} [data-testid^='tab-close-']`).click();
-  await runNativeUi("discard");
+  await clickTabClose(browser);
+  await runNativeUi("choose", appPath, "Cancel");
+  await expectTabCount(browser, 2);
+  await browser.$(`${activeTab} [aria-label='Unsaved changes']`).waitForExist();
+
+  await clickTabClose(browser);
+  await runNativeUi("choose", appPath, "Don’t Save");
   await expectTabCount(browser, 1);
 
   await editSource(browser);
   await runNativeUi("quit", appPath);
-  await runNativeUi("discard");
+  await runNativeUi("choose", appPath, "Don’t Save");
   await expectProcessExit(pid);
+}
+
+async function clickTabClose(browser) {
+  await browser.$(activeTab).moveTo();
+  await browser.$(`${activeTab} [data-testid^='tab-close-']`).click();
 }
 
 async function editSource(browser) {

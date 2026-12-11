@@ -66,7 +66,7 @@ if (provider === "embedded") {
 
   const nativeDriver = resolveNativeDriver();
   const driverArgs = nativeDriver ? ["--native-driver", nativeDriver] : [];
-  if (testNativeClose) {
+  if (process.platform === "linux") {
     linuxTestProfile = fs.mkdtempSync(path.join(os.tmpdir(), "tikz-editor-linux-e2e-"));
   }
   driver = spawn("tauri-driver", driverArgs, {
@@ -103,8 +103,10 @@ try {
   if (process.env.TIKZ_DESKTOP_E2E_PORTABLE === "1") {
     await scenarioPortableStorage(browser);
   }
-  await installDeterministicBridge(browser);
-  const scenarios = [
+  if (!testNativeClose) await installDeterministicBridge(browser);
+  const scenarios = testNativeClose ? [
+    ["native Linux tab close and quit", browserInstance => scenarioLinuxNativeClose(browserInstance, appPath)]
+  ] : [
     ["boot and tab lifecycle", scenarioBootAndTabLifecycle],
     ["native menu dispatch", scenarioNativeMenuDispatch],
     ["quit command availability", scenarioQuitMenuAvailability],
@@ -123,19 +125,6 @@ try {
       restoreBridge: () => installDeterministicBridge(browserInstance)
     })]
   ];
-  if (testNativeClose) {
-    scenarios.push(["native Linux tab close and quit", async (previousBrowser) => {
-      // Relaunch without the mock. WebKitGTK restores the previous workspace
-      // from the run's temporary XDG profile, so reset it before editing.
-      await previousBrowser.deleteSession();
-      browser = undefined;
-      browser = await createSession(appPath);
-      await waitForEditor(browser);
-      await resetTestProfileStorage(browser);
-      await scenarioLinuxNativeClose(browser, appPath);
-    }]);
-  }
-
   const runStartedAt = Date.now();
   let passed = 0;
   for (const [name, scenario] of scenarios) {
