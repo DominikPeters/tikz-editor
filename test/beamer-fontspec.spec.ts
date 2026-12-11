@@ -50,6 +50,17 @@ describe("fontspec declarations", () => {
       new Map([["beamerthememine.sty", String.raw`\newfontfamily\Head{Raleway}`]]));
     expect(requests.map(request => request.names[0])).toContain("Raleway-Regular.otf");
   });
+
+  it("looks up a named face override by its own name, without a family style filter", () => {
+    const [upright, italic, bold, boldItalic] = beamerFontFileRequests(preamble(
+      String.raw`\setsansfont{Lato}[ItalicFont=*-LightItalic, BoldFont={CMU Serif}, BoldItalicFont=Custom.ttc]`));
+    expect(upright).toMatchObject({ family: "Lato", style: "upright", byFileName: false });
+    expect(italic).toMatchObject({ family: "Lato-LightItalic", byFileName: false });
+    expect(bold).toMatchObject({ family: "CMU Serif", byFileName: false });
+    expect(italic?.style).toBeUndefined();
+    expect(bold?.style).toBeUndefined();
+    expect(boldItalic).toEqual({ names: ["Custom.ttc"], byFileName: true });
+  });
 });
 
 describe("fontspec families in the theme", () => {
@@ -100,6 +111,25 @@ describe("fontspec families in the theme", () => {
     const inlineResult = await prepareBeamerDocument(inlineDeck, { projectFiles: files }).renderFrame({ frameIndex: 0 });
     const inlineSegments = inlineResult.layout.paragraphs.find(p => p.role === "body")?.report.lines[0]?.segments.filter(s => s.text) ?? [];
     expect(inlineSegments.find(s => s.text === "Roman")?.fontId).toBe("otf:Lato-Light.ttf");
+  });
+
+  it.each([
+    String.raw`{\Head First\par Second\par \sffamily Third}`,
+    String.raw`\begingroup\Head First\par Second\par \sffamily Third\endgroup`,
+  ])("carries a scoped font family through paragraphs in %s", async example => {
+    const source = preamble(String.raw`\setsansfont{Lato-Light.ttf}
+\newfontfamily\Head{Raleway-Regular.otf}`)
+      .replace("Office -- AV", String.raw`Before\par ${example}\par After`);
+    const result = await prepareBeamerDocument(source, { projectFiles: files }).renderFrame();
+    const runs = result.layout.paragraphs.filter(p => p.role === "body").flatMap(p =>
+      p.report.lines.flatMap(line => line.segments.filter(segment => segment.kind === "text")));
+    expect(runs.map(run => [run.text, run.fontId])).toEqual([
+      ["Before", "otf:Lato-Light.ttf"],
+      ["First", "otf:Raleway-Regular.otf"],
+      ["Second", "otf:Raleway-Regular.otf"],
+      ["Third", "otf:Lato-Light.ttf"],
+      ["After", "otf:Lato-Light.ttf"],
+    ]);
   });
 });
 

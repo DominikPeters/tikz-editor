@@ -20,6 +20,8 @@ export type BeamerFontspecEvent = {
   /** The font name as written, for diagnostics. */
   name: string;
   faces: BeamerFontspecFaces;
+  /** Resolved names from explicit face options, before generating file candidates. */
+  faceOverrides: Partial<Record<BeamerFontFaceStyle, { name: string; byFileName: boolean }>>;
   /** Folder of `Path=`, relative to the document. */
   path?: string;
   /**
@@ -35,6 +37,8 @@ export type BeamerFontspecEvent = {
 const FACE_OPTIONS = {
   upright: "uprightfont", italic: "italicfont", bold: "boldfont", boldItalic: "bolditalicfont",
 } as const;
+const FACE_STYLES: readonly BeamerFontFaceStyle[] = ["upright", "italic", "bold", "boldItalic"];
+const FONT_FILE_EXTENSION = /\.(?:otf|ttf|ttc)$/iu;
 const DEFAULT_SUFFIXES = { upright: ["-Regular", ""], italic: ["-Italic"], bold: ["-Bold"], boldItalic: ["-BoldItalic"] } as const;
 // Options that do not change which font files are used, or that the editor
 // already behaves as: TeX ligatures are applied by the text layer.
@@ -88,8 +92,8 @@ export function scanBeamerFontspecDeclarations(document: BeamerDocumentModel): B
     const path = options.get("path");
     events.push({
       kind: "fontspec", span, target, name,
-      byFileName: options.has("extension") || /\.(?:otf|ttf)$/iu.test(name),
-      faces: fontspecFaces(name, options),
+      byFileName: options.has("extension") || FONT_FILE_EXTENSION.test(name),
+      ...fontspecFaces(name, options),
       ...(path ? { path } : {}),
       unsupportedOptions: [...options.keys()].filter(key => !NEUTRAL_OPTIONS.has(key)),
     });
@@ -97,23 +101,29 @@ export function scanBeamerFontspecDeclarations(document: BeamerDocumentModel): B
   return events;
 }
 
-function fontspecFaces(name: string, options: ReadonlyMap<string, string>): BeamerFontspecFaces {
-  const extension = options.get("extension") ?? /\.(?:otf|ttf)$/iu.exec(name)?.[0];
+function fontspecFaces(name: string, options: ReadonlyMap<string, string>): Pick<BeamerFontspecEvent, "faces" | "faceOverrides"> {
+  const extension = options.get("extension") ?? FONT_FILE_EXTENSION.exec(name)?.[0];
   const base = extension && name.toLowerCase().endsWith(extension.toLowerCase()) ? name.slice(0, -extension.length) : name;
+  const faceOverrides: BeamerFontspecEvent["faceOverrides"] = {};
   const files = (stem: string): string[] => {
     // A face option may name the file with its extension already.
-    if (/\.(?:otf|ttf|ttc)$/iu.test(stem)) return [stem];
+    if (FONT_FILE_EXTENSION.test(stem)) return [stem];
     const stems = [...new Set([stem, stem.replace(/\s+/gu, "-"), stem.replace(/\s+/gu, "")])];
     return extension ? stems.map(candidate => `${candidate}${extension}`) : stems.flatMap(candidate => [`${candidate}.otf`, `${candidate}.ttf`, `${candidate}.ttc`]);
   };
   const face = (key: keyof typeof FACE_OPTIONS): string[] => {
     const option = options.get(FACE_OPTIONS[key]);
-    if (option !== undefined) return files(option.replaceAll("*", base));
+    if (option !== undefined) {
+      const name = option.replaceAll("*", base);
+      faceOverrides[key] = { name, byFileName: options.has("extension") || FONT_FILE_EXTENSION.test(name) };
+      return files(name);
+    }
     // A file name given for the upright face is only that face.
     if (extension && key === "upright") return files(base);
     return DEFAULT_SUFFIXES[key].flatMap(suffix => files(`${base}${suffix}`));
   };
-  return { upright: face("upright"), italic: face("italic"), bold: face("bold"), boldItalic: face("boldItalic") };
+  const faces = { upright: face("upright"), italic: face("italic"), bold: face("bold"), boldItalic: face("boldItalic") };
+  return { faces, faceOverrides };
 }
 
 function unbrace(raw: string): string {
@@ -128,20 +138,20 @@ export type BeamerFontFileRequest = {
   names: readonly string[];
   path?: string;
   byFileName: boolean;
-  /** OpenType family name when not naming a file, for OS/TeX font-table lookup. */
+  /** OpenType name for OS/TeX lookup. With no style, use the explicitly named face. */
   family?: string;
   style?: BeamerFontFaceStyle;
 };
 
-const FACE_STYLES: readonly BeamerFontFaceStyle[] = ["upright", "italic", "bold", "boldItalic"];
-
 export function beamerFontspecFileRequests(events: readonly BeamerFontspecEvent[]): BeamerFontFileRequest[] {
-  return events.flatMap(event =>
-    FACE_STYLES.map(style => ({
+  return events.flatMap(event => FACE_STYLES.map(style => {
+    const override = event.faceOverrides[style];
+    const byFileName = override?.byFileName ?? event.byFileName;
+    return {
       names: event.faces[style],
-      byFileName: event.byFileName,
-      ...(!event.byFileName ? { family: event.name, style } : {}),
+      byFileName,
+      ...(!byFileName ? override ? { family: override.name } : { family: event.name, style } : {}),
       ...(event.path ? { path: event.path } : {}),
-    }))
-  );
+    };
+  }));
 }

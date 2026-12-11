@@ -19,6 +19,8 @@ pub struct IndexedFontFace {
     pub face_index: u32,
     pub family_norm: String,
     pub legacy_family_norm: String,
+    pub full_name_norm: String,
+    pub postscript_name_norm: String,
     pub weight: u16,
     pub bold: bool,
     pub italic: bool,
@@ -36,18 +38,12 @@ pub fn find_by_family(
     if target.is_empty() {
         return None;
     }
-    let (want_bold, want_italic) = match style {
-        Some("bold") => (true, false),
-        Some("italic") => (false, true),
-        Some("boldItalic") => (true, true),
-        _ => (false, false),
-    };
     let sys = SYSTEM_INDEX.get_or_init(|| index_directories(system_dirs, 4));
-    if let Some(hit) = pick_best_face(sys, &target, want_bold, want_italic) {
+    if let Some(hit) = lookup_face(sys, &target, style) {
         return Some(format_face_path(hit));
     }
     let tex = TEX_INDEX.get_or_init(|| index_directories(&tex_opentype_dirs(), 6));
-    pick_best_face(tex, &target, want_bold, want_italic).map(format_face_path)
+    lookup_face(tex, &target, style).map(format_face_path)
 }
 
 fn format_face_path(face: &IndexedFontFace) -> String {
@@ -57,6 +53,29 @@ fn format_face_path(face: &IndexedFontFace) -> String {
     } else {
         path.into_owned()
     }
+}
+
+fn lookup_face<'a>(
+    faces: &'a [IndexedFontFace],
+    target: &str,
+    style: Option<&str>,
+) -> Option<&'a IndexedFontFace> {
+    // An explicit fontspec face can name any weight or style by full or PostScript name.
+    if style.is_none() {
+        if let Some(face) = faces
+            .iter()
+            .find(|face| face.full_name_norm == target || face.postscript_name_norm == target)
+        {
+            return Some(face);
+        }
+    }
+    let (want_bold, want_italic) = match style {
+        Some("bold") => (true, false),
+        Some("italic") => (false, true),
+        Some("boldItalic") => (true, true),
+        _ => (false, false),
+    };
+    pick_best_face(faces, target, want_bold, want_italic)
 }
 
 fn pick_best_face<'a>(
@@ -242,6 +261,8 @@ fn parse_sfnt_face(
         face_index,
         family_norm: normalize_name(preferred),
         legacy_family_norm: normalize_name(&names.family),
+        full_name_norm: normalize_name(&names.full_name),
+        postscript_name_norm: normalize_name(&names.postscript_name),
         weight: if weight == 0 { 400 } else { weight },
         bold,
         italic,
@@ -252,6 +273,8 @@ struct ParsedNames {
     family: String,
     subfamily: String,
     preferred_family: String,
+    full_name: String,
+    postscript_name: String,
 }
 
 fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
@@ -267,6 +290,8 @@ fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
     let mut subfamily = (String::new(), 0u8);
     let mut preferred_family = (String::new(), 0u8);
     let mut preferred_subfamily = (String::new(), 0u8);
+    let mut full_name = (String::new(), 0u8);
+    let mut postscript_name = (String::new(), 0u8);
 
     for i in 0..count {
         let rec = &data[6 + i * 12..6 + (i + 1) * 12];
@@ -274,7 +299,7 @@ fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
         let encoding = read_u16(rec, 2);
         let lang = read_u16(rec, 4);
         let name_id = read_u16(rec, 6);
-        if !matches!(name_id, 1 | 2 | 16 | 17) {
+        if !matches!(name_id, 1 | 2 | 4 | 6 | 16 | 17) {
             continue;
         }
         let len = usize::from(read_u16(rec, 8));
@@ -284,12 +309,18 @@ fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
         }
         let (decoded, prio) = match (platform, encoding) {
             // Windows Unicode BMP / full: prefer US English (0x0409)
-            (3, 1 | 10) => (decode_utf16be(&data[off..off + len]), if lang == 0x0409 { 3 } else { 2 }),
+            (3, 1 | 10) => (
+                decode_utf16be(&data[off..off + len]),
+                if lang == 0x0409 { 3 } else { 2 },
+            ),
             // Unicode platform
             (0, _) => (decode_utf16be(&data[off..off + len]), 2),
             // Macintosh Roman
             (1, 0) => (
-                data[off..off + len].iter().map(|&b| char::from(b)).collect(),
+                data[off..off + len]
+                    .iter()
+                    .map(|&b| char::from(b))
+                    .collect(),
                 if lang == 0 { 1 } else { 0 },
             ),
             _ => continue,
@@ -300,6 +331,8 @@ fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
         let slot = match name_id {
             1 => &mut family,
             2 => &mut subfamily,
+            4 => &mut full_name,
+            6 => &mut postscript_name,
             16 => &mut preferred_family,
             17 => &mut preferred_subfamily,
             _ => continue,
@@ -319,6 +352,8 @@ fn parse_name_table(data: &[u8]) -> Option<ParsedNames> {
             preferred_subfamily.0
         },
         preferred_family: preferred_family.0,
+        full_name: full_name.0,
+        postscript_name: postscript_name.0,
     })
 }
 
@@ -355,6 +390,8 @@ mod tests {
                 face_index: 0,
                 family_norm: "cmu sans serif".into(),
                 legacy_family_norm: "cmu sans serif".into(),
+                full_name_norm: "cmu sans serif light".into(),
+                postscript_name_norm: "cmusansserif-light".into(),
                 weight: 300,
                 bold: false,
                 italic: false,
@@ -364,6 +401,8 @@ mod tests {
                 face_index: 0,
                 family_norm: "cmu sans serif".into(),
                 legacy_family_norm: "cmu sans serif".into(),
+                full_name_norm: "cmu sans serif".into(),
+                postscript_name_norm: "cmusansserif".into(),
                 weight: 400,
                 bold: false,
                 italic: false,
@@ -373,6 +412,8 @@ mod tests {
                 face_index: 0,
                 family_norm: "cmu sans serif".into(),
                 legacy_family_norm: "cmu sans serif".into(),
+                full_name_norm: "cmu sans serif bold".into(),
+                postscript_name_norm: "cmusansserif-bold".into(),
                 weight: 700,
                 bold: true,
                 italic: false,
@@ -382,6 +423,8 @@ mod tests {
                 face_index: 2,
                 family_norm: "pt sans".into(),
                 legacy_family_norm: "pt sans".into(),
+                full_name_norm: "pt sans bold italic".into(),
+                postscript_name_norm: "ptsans-bolditalic".into(),
                 weight: 700,
                 bold: true,
                 italic: true,
@@ -399,11 +442,22 @@ mod tests {
             pick_best_face(&faces, "pt sans", true, true).map(format_face_path),
             Some("/fonts/PTSans.ttc#2".into())
         );
+        assert_eq!(
+            lookup_face(&faces, "cmu sans serif", None).map(format_face_path),
+            Some("/fonts/cmunss.otf".into())
+        );
+        for name in ["pt sans bold italic", "ptsans-bolditalic"] {
+            assert_eq!(
+                lookup_face(&faces, name, None).map(format_face_path),
+                Some("/fonts/PTSans.ttc#2".into())
+            );
+        }
     }
 
     #[test]
     fn parses_real_cm_unicode_otf_if_installed() {
-        let dir = PathBuf::from("/usr/local/texlive/2026/texmf-dist/fonts/opentype/public/cm-unicode");
+        let dir =
+            PathBuf::from("/usr/local/texlive/2026/texmf-dist/fonts/opentype/public/cm-unicode");
         if !dir.is_dir() {
             return;
         }

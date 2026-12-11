@@ -75,4 +75,19 @@ describe("characters the font lacks", () => {
     expect(missing[0]?.message).toContain(String.raw`\usepackage[T2A]{fontenc}`);
     expect(source.slice(missing[0]?.span.from, missing[0]?.span.to)).toContain("Привет");
   });
+
+  it("fits a browser fallback run to its layout advance next to native glyphs", async () => {
+    const source = String.raw`\documentclass{beamer}
+\begin{document}
+\begin{frame}AШШШШШШШШШШB\end{frame}
+\end{document}`;
+    const { svg } = await prepareBeamerDocument(source).renderFrame();
+    const fallback = /<text[^>]*data-tex-fallback-glyph="true"[^>]*>/u.exec(svg.svg)?.[0] ?? "";
+    const start = Number(/\bx="([\d.]+)"/u.exec(fallback)?.[1]);
+    const width = Number(/\btextLength="([\d.]+)"/u.exec(fallback)?.[1]);
+    const next = Number(/<use[^>]*data-tex-glyph="66"[^>]*transform="translate\(([\d.]+)/u.exec(svg.svg)?.[1]);
+    expect(fallback).toContain('lengthAdjust="spacingAndGlyphs"');
+    expect(width).toBeGreaterThan(0);
+    expect(start + width).toBeCloseTo(next, 4);
+  });
 });

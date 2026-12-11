@@ -759,6 +759,7 @@ function renderTexGlyphRun(
         font,
         runStart,
         baseline,
+        runWidth,
         Boolean(sourceSpan),
         sourceSpan && text.length === 1 ? sourceSpan.start : runSourceStart,
         sourceSpan && text.length === 1 ? sourceSpan.end : runSourceEnd
@@ -792,6 +793,7 @@ function renderTexFallbackTextRun(
   font: ResolvedTexFont,
   x: TexHBoxX,
   baseline: TexHBoxY,
+  width: TexLength,
   sourceBacked: boolean,
   sourceStart: number,
   sourceEnd: number
@@ -809,7 +811,8 @@ function renderTexFallbackTextRun(
     : "";
   const weightAttr = bold ? ` font-weight="bold"` : "";
   const styleAttr = italic ? ` font-style="italic"` : "";
-  return `<text data-tex-fallback-glyph="true" data-tex-font="${escapeXmlAttribute(font.id)}"${sourceAttrs} x="${formatPt(x)}" y="${formatPt(baseline)}" font-family="${family}" font-size="${formatPt(font.atPt)}"${weightAttr}${styleAttr} xml:space="preserve">${escapeXmlText(text)}</text>`;
+  const lengthAttrs = width > 0 ? ` textLength="${formatPt(width)}" lengthAdjust="spacingAndGlyphs"` : "";
+  return `<text data-tex-fallback-glyph="true" data-tex-font="${escapeXmlAttribute(font.id)}"${sourceAttrs} x="${formatPt(x)}" y="${formatPt(baseline)}" font-family="${family}" font-size="${formatPt(font.atPt)}"${weightAttr}${styleAttr}${lengthAttrs} xml:space="preserve">${escapeXmlText(text)}</text>`;
 }
 
 function renderTexGlyphCode(

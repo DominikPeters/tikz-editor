@@ -99,6 +99,9 @@ export const SIMPLE_TEX_FONT_DECLARATION_NAMES = [
   "unboldmath",
 ] as const;
 export type SimpleTexFontDeclarationName = (typeof SIMPLE_TEX_FONT_DECLARATION_NAMES)[number];
+
+/** Built-in declarations use bare names. Fontspec family commands retain their backslash. */
+type SimpleTexFontSelection = SimpleTexFontDeclarationName | `\\${string}`;
 export type SimpleTexQuoteEnvironmentName = "quote" | "quotation";
 export type SimpleTexTrivlistEnvironmentName = "center" | "flushleft" | "flushright";
 export type SimpleTexEnvironmentName =
@@ -266,7 +269,7 @@ export interface SimpleTexFontCommandNode extends SimpleTexSourceRange {
 export interface SimpleTexFontDeclarationNode extends SimpleTexSourceRange {
   readonly kind: "font-declaration";
   readonly text: string;
-  readonly command: SimpleTexFontDeclarationName;
+  readonly command: SimpleTexFontSelection;
 }
 
 export interface SimpleTexTabularNode extends SimpleTexSourceRange {
@@ -295,14 +298,12 @@ export interface SimpleTexStyleDeclarationNode extends SimpleTexSourceRange {
   readonly sizePt?: TexLength;
   readonly baselineSkipPt?: TexLength;
   readonly restoreColor?: string | null;
-  readonly restoreFontDeclarations?: readonly SimpleTexFontDeclarationName[];
+  readonly restoreFontDeclarations?: readonly SimpleTexFontSelection[];
   readonly sizeScope?: { readonly boundary: "begin" | "end"; readonly name: string };
   readonly sizeCommand?: string;
   readonly listRegisters?: Partial<Record<"topsep" | "partopsep" | "itemsep" | "parsep" | "parskip", string>>;
   readonly color?: string;
   readonly tabularRegisters?: TexTabularRegisters;
-  /** Active fontspec `\newfontfamily` command (e.g. `\\Raleway`). */
-  readonly customFamily?: string;
 }
 
 export interface SimpleTexColorCommandNode extends SimpleTexSourceRange {
@@ -694,7 +695,7 @@ export interface SimpleTexParagraphBlock {
   readonly explicitBaselineSkip?: boolean;
   /** List-scoped declarations inherited before this source-owned paragraph. */
   readonly inheritedFontState?: Partial<SimpleTexFontState>;
-  readonly inheritedFontDeclarations?: readonly SimpleTexFontDeclarationName[];
+  readonly inheritedFontDeclarations?: readonly SimpleTexFontSelection[];
   readonly text: string;
   readonly sourceStart: number;
   readonly sourceEnd: number;
@@ -897,7 +898,7 @@ export interface SimpleTexSegmentInput {
   readonly explicitFontSize?: boolean;
   readonly explicitBaselineSkip?: boolean;
   readonly inheritedFontState?: Partial<SimpleTexFontState>;
-  readonly inheritedFontDeclarations?: readonly SimpleTexFontDeclarationName[];
+  readonly inheritedFontDeclarations?: readonly SimpleTexFontSelection[];
   readonly text: string;
   readonly sourceSpan: {
     readonly start: number;
@@ -1530,7 +1531,7 @@ function scanSimpleTexIrNodes(
     if (char === "\\") {
       const semiSimple = scanSimpleTexBeginGroup(text, index, sourceOffset, resolveColorAlias);
       if (semiSimple) {
-        nodes.push(semiSimple.node);
+        nodes.push(...semiSimple.nodes);
         unsupportedCommand ||= semiSimple.unsupportedCommand;
         index = semiSimple.end;
         continue;
@@ -1904,12 +1905,12 @@ function scanSimpleTexIrNodes(
       }
 
       const command = syntax.controlByStart.get(index);
-      const commandText = command ? text.slice(index, command.span.to) : null;
+      const commandText = command ? `\\${command.name}` as const : null;
       if (command && commandText && activeBoxInheritedOptions?.fontFamilyCommands?.has(commandText)) {
         nodes.push({
-          kind: "style-declaration",
+          kind: "font-declaration",
           text: commandText,
-          customFamily: commandText,
+          command: commandText,
           sourceStart,
           sourceEnd: sourceOffset + command.span.to,
         });
@@ -1934,11 +1935,7 @@ function scanSimpleTexIrNodes(
     if (char === "{") {
       const group = scanSimpleTexGroup(text, index, sourceOffset, resolveColorAlias);
       if (group) {
-        if (group.blockChildren) {
-          nodes.push({ kind: "style-declaration", text: "{", sizeScope: { boundary: "begin", name: "" }, sourceStart, sourceEnd: sourceStart + 1 },
-            ...group.blockChildren,
-            { kind: "style-declaration", text: "}", sizeScope: { boundary: "end", name: "" }, sourceStart: group.node.contentEnd, sourceEnd: sourceOffset + group.end });
-        } else nodes.push(group.node);
+        nodes.push(...group.nodes);
         unsupportedCommand ||= group.unsupportedCommand;
         index = group.end;
         continue;
@@ -4583,7 +4580,7 @@ function scanSimpleTexBeginGroup(
   start: number,
   sourceOffset: number,
   resolveColorAlias?: ColorAliasResolver
-): { node: SimpleTexGroupNode; end: number; unsupportedCommand: boolean } | null {
+): SimpleTexGroupScan | null {
   const opener = /^\\begingroup(?![A-Za-z@])/u.exec(text.slice(start, start + 12));
   if (!opener) return null;
   const pattern = /\\(begingroup|endgroup)(?![A-Za-z@])/gu;
@@ -4596,69 +4593,65 @@ function scanSimpleTexBeginGroup(
   }
   if (closeStart < 0) return null;
   const contentStart = skipSimpleTexControlWordSpaces(text, start + opener[0].length);
-  const groupEnd = skipSimpleTexControlWordSpaces(text, closeStart + "\\endgroup".length);
   const groupTextEnd = closeStart + "\\endgroup".length;
-  const closeStartAdj = closeStart;
-  const childScan = scanSimpleTexIrNodes(text.slice(contentStart, closeStart), sourceOffset + contentStart, resolveColorAlias);
-  const inline = childScan.nodes.every(isSimpleTexInlineNode);
-  return {
-    node: {
-      kind: "group",
-      text: text.slice(start, groupTextEnd),
-      sourceStart: sourceOffset + start,
-      sourceEnd: sourceOffset + groupEnd,
-      contentStart: sourceOffset + contentStart,
-      contentEnd: sourceOffset + closeStartAdj,
-      children: inline ? childScan.nodes.filter(isSimpleTexInlineNode) : [],
-    },
-    end: groupEnd,
-    unsupportedCommand: childScan.unsupportedCommand || !inline,
-  };
+  const end = skipSimpleTexControlWordSpaces(text, groupTextEnd);
+  return scanSimpleTexGroupContents(text, sourceOffset, { start, contentStart, contentEnd: closeStart, groupTextEnd, end }, resolveColorAlias);
 }
+
+type SimpleTexGroupScan = { nodes: readonly SimpleTexNode[]; end: number; unsupportedCommand: boolean };
 
 function scanSimpleTexGroup(
   text: string,
   start: number,
   sourceOffset: number,
   resolveColorAlias?: ColorAliasResolver
-): {
-  node: SimpleTexGroupNode;
-  readonly blockChildren?: readonly SimpleTexNode[];
-  end: number;
-  unsupportedCommand: boolean;
-} | null {
+): SimpleTexGroupScan | null {
   const extent = findSimpleTexGroupExtent(text, start);
   if (extent === null) {
     return null;
   }
+  return scanSimpleTexGroupContents(text, sourceOffset, { start, contentStart: start + 1, contentEnd: extent.contentEnd, groupTextEnd: extent.end, end: extent.end }, resolveColorAlias);
+}
 
-  const groupEnd = extent.end;
-  const contentStart = start + 1;
-  const contentEnd = extent.contentEnd;
+function scanSimpleTexGroupContents(
+  text: string,
+  sourceOffset: number,
+  group: { start: number; contentStart: number; contentEnd: number; groupTextEnd: number; end: number },
+  resolveColorAlias?: ColorAliasResolver
+): SimpleTexGroupScan {
+  const { start, contentStart, contentEnd, groupTextEnd, end } = group;
   const childScan = scanSimpleTexIrNodes(
     text.slice(contentStart, contentEnd),
     sourceOffset + contentStart,
     resolveColorAlias
   );
-  const childrenAreInline = childScan.nodes.every(isSimpleTexInlineNode);
-  const blockChildren = childScan.nodes.some(node => !isSimpleTexInlineNode(node)) &&
-    childScan.nodes.every(node => node.kind !== "unsupported-command")
-    ? childScan.nodes : undefined;
+  const children = childScan.nodes.filter(isSimpleTexInlineNode);
+  const childrenAreInline = children.length === childScan.nodes.length;
+  if (!childrenAreInline && childScan.nodes.every(node => node.kind !== "unsupported-command")) {
+    return {
+      nodes: [
+        { kind: "style-declaration", text: text.slice(start, contentStart), sizeScope: { boundary: "begin", name: "" },
+          sourceStart: sourceOffset + start, sourceEnd: sourceOffset + contentStart },
+        ...childScan.nodes,
+        { kind: "style-declaration", text: text.slice(contentEnd, groupTextEnd), sizeScope: { boundary: "end", name: "" },
+          sourceStart: sourceOffset + contentEnd, sourceEnd: sourceOffset + end },
+      ],
+      end,
+      unsupportedCommand: childScan.unsupportedCommand,
+    };
+  }
   return {
-    ...(blockChildren ? { blockChildren } : {}),
-    node: {
+    nodes: [{
       kind: "group",
-      text: text.slice(start, groupEnd),
+      text: text.slice(start, groupTextEnd),
       sourceStart: sourceOffset + start,
-      sourceEnd: sourceOffset + groupEnd,
+      sourceEnd: sourceOffset + end,
       contentStart: sourceOffset + contentStart,
       contentEnd: sourceOffset + contentEnd,
-      children: childrenAreInline
-        ? childScan.nodes.filter(isSimpleTexInlineNode)
-        : [],
-    },
-    end: groupEnd,
-    unsupportedCommand: childScan.unsupportedCommand || (!childrenAreInline && !blockChildren),
+      children: childrenAreInline ? children : [],
+    }],
+    end,
+    unsupportedCommand: childScan.unsupportedCommand || !childrenAreInline,
   };
 }
 
@@ -4898,7 +4891,7 @@ function buildSimpleTexParagraphBlocksFromNodes(
 ): SimpleTexParagraphBlockScanResult {
   const initialSize = texLength(options?.fontSizePt ?? 10);
   const initialBaseline = options?.baselineSkipPt === undefined ? undefined : texLength(options.baselineSkipPt);
-  type SizeState = SimpleTexDisplayMathState & { sizePt: TexLength; color?: string; fontDeclarations: readonly SimpleTexFontDeclarationName[]; selectionFrom?: number; displaySkipSelectionFrom?: number };
+  type SizeState = SimpleTexDisplayMathState & { sizePt: TexLength; color?: string; fontDeclarations: readonly SimpleTexFontSelection[]; selectionFrom?: number; displaySkipSelectionFrom?: number };
   const normalFontSizePt = texLength(options?.namedFontSizes?.normalsize?.sizePt ?? 10);
   const initialState: SizeState = { sizePt: initialSize, fontDeclarations: [], ...(initialBaseline !== undefined ? { baselineSkip: initialBaseline } : {}), normalFontSizePt };
   let sizeState: SizeState = initialState;
@@ -6486,7 +6479,9 @@ export function simpleTexInlineNodesToTokens(
     if (node.kind === "style-declaration") {
       if (node.restoreFontDeclarations) {
         const restored = node.restoreFontDeclarations.reduce(simpleTexFontStateForDeclaration, fontState);
-        activeFontState = { ...activeFontState, family: restored.family, series: restored.series, shape: restored.shape };
+        const { customFamily: _customFamily, ...active } = activeFontState;
+        activeFontState = { ...active, family: restored.family, series: restored.series, shape: restored.shape,
+          ...(restored.customFamily !== undefined ? { customFamily: restored.customFamily } : {}) };
       }
       if (node.restoreColor === null) {
         const { color: _color, ...restored } = activeFontState;
@@ -6497,7 +6492,6 @@ export function simpleTexInlineNodesToTokens(
         ...(node.sizePt !== undefined ? { sizePt: node.sizePt } : {}),
         ...(node.baselineSkipPt !== undefined ? { baselineSkipPt: node.baselineSkipPt } : {}),
         ...(node.color !== undefined ? { color: node.color } : {}),
-        ...(node.customFamily !== undefined ? { customFamily: node.customFamily } : {}),
         ...(node.tabularRegisters ? { tabularRegisters: { ...activeFontState.tabularRegisters, ...snapshotTabularRegisters(node.tabularRegisters, activeFontState) } } : {}),
       };
       continue;
@@ -6673,8 +6667,11 @@ export function simpleTexFontStateForCommand(
 
 export function simpleTexFontStateForDeclaration(
   current: SimpleTexFontState,
-  command: SimpleTexFontDeclarationName
+  command: SimpleTexFontSelection
 ): SimpleTexFontState {
+  if (command.startsWith("\\")) {
+    return { ...current, customFamily: command };
+  }
   if (command === "it") {
     return { ...defaultSimpleTexFontState, shape: "italic", ...(current.baselineSkipPt !== undefined ? { baselineSkipPt: current.baselineSkipPt } : {}), ...(current.emphasisStyle !== undefined ? { emphasisStyle: current.emphasisStyle } : {}), ...(current.tabularRegisters !== undefined ? { tabularRegisters: current.tabularRegisters } : {}) };
   }
