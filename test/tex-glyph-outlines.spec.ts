@@ -7,6 +7,7 @@ import {
 } from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import type { TexGlyphOutlines } from "../packages/core/src/text/tex/fonts/types.js";
 import { parseGeneratedTexGlyphOutlines } from "../packages/core/src/text/tex/fonts/generated-data.js";
+import { installBundledGlyphOutlines } from "./tex-glyph-outline-fixtures.js";
 
 // Glyphs are placed by reference to one outline definition each.
 const glyphPaths = (svg: string, font: string) =>
@@ -44,6 +45,27 @@ describe("lazily loaded glyph outlines", () => {
       return fresh.texGlyphOutline("cmr10", 65);
     });
     expect(renders).toBe(1);
+  });
+
+  it("shares bundled test outlines without carrying providers into a fresh module graph", async () => {
+    const fontId = "test-runtime-glyphs";
+    vi.resetModules();
+    await installBundledGlyphOutlines();
+    const first = await import("../packages/core/src/text/tex/fonts/glyph-outlines.js");
+    first.registerTexFontDataProvider({
+      outlineLoader: (id) => id === fontId ? async () => ({ 65: "M0 0L1 1" }) : undefined,
+      preloadAll: async () => {}
+    });
+    await first.loadTexGlyphOutlines([fontId]);
+    expect(first.texGlyphOutline(fontId, 65)).toBe("M0 0L1 1");
+
+    vi.resetModules();
+    await installBundledGlyphOutlines();
+    const second = await import("../packages/core/src/text/tex/fonts/glyph-outlines.js");
+    await second.loadTexGlyphOutlines([fontId]);
+    expect(second.texGlyphOutline(fontId, 65)).toBe("");
+    expect(second.texGlyphOutline("cmr10", 65)).toBe(first.texGlyphOutline("cmr10", 65));
+    expect(second.texGlyphOutlinesLoading()).toBe(false);
   });
 
   it("drops cached text and math rendered under older outlines", async () => {

@@ -1,25 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 
-import * as glyphOutlines from "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 import { checkPosterRelations, POSTER_RELATIONS, type PrepareBeamer } from "./beamer-poster-relations.js";
+import { installBundledGlyphOutlines } from "./tex-glyph-outline-fixtures.js";
 
 // Each sabotage reintroduces one bug of the 2026-11-26 review the way the code
 // had it. The relation meant to catch it must, within the metamorphic spec's
 // budget, or the poster profile lacks reach (design/beamerposter-fuzzing.md).
 
-const GLYPH_OUTLINES = "../packages/core/src/text/tex/fonts/glyph-outlines.js";
 type ModuleMock = { path: string; factory: (importOriginal: () => Promise<unknown>) => unknown };
 
 /** `prepareBeamerDocument` from a module graph of its own with `mocks` in place. */
 async function sabotagedPrepare(mocks: readonly ModuleMock[]): Promise<PrepareBeamer> {
   vi.resetModules();
-  vi.doMock(GLYPH_OUTLINES, () => glyphOutlines);
   for (const mock of mocks) vi.doMock(mock.path, mock.factory as never);
   try {
+    await installBundledGlyphOutlines();
     return (await import("../packages/core/src/beamer/index.js")).prepareBeamerDocument;
   } finally {
     vi.resetModules();
-    vi.doUnmock(GLYPH_OUTLINES);
     for (const mock of mocks) vi.doUnmock(mock.path);
   }
 }

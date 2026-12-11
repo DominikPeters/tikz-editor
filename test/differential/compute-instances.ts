@@ -1,14 +1,9 @@
 import { vi } from "vitest";
 
-import { TEX_GLYPH_OUTLINE_LOADERS } from "../../packages/core/src/text/tex/fonts/data/outlines/index.generated.js";
-import { parseGeneratedTexGlyphOutlines } from "../../packages/core/src/text/tex/fonts/generated-data.js";
+import { installBundledGlyphOutlines } from "../tex-glyph-outline-fixtures.js";
 import { graphicsFuzzPlatform, graphicsFuzzPdfRasterizer } from "./graphics-platform.js";
 
 export type ComputeModule = typeof import("../../packages/app/src/compute.js");
-
-const bundledOutlines = Promise.all(Object.entries(TEX_GLYPH_OUTLINE_LOADERS).map(async ([fontId, load]) =>
-  [fontId, parseGeneratedTexGlyphOutlines((await load()).default)] as const
-));
 
 /** A module replaced in one instance, as vi.doMock takes it (paths relative to this file). */
 export type ModuleMock = { path: string; factory: (importOriginal: () => Promise<unknown>) => unknown };
@@ -34,12 +29,10 @@ export function notifyProjectFileChanged(instance: ComputeModule, path: string):
  * `mocks` replace modules in this instance only.
  */
 export async function freshComputeModule(mocks: readonly ModuleMock[] = []): Promise<ComputeModule> {
-  const outlines = await bundledOutlines;
   vi.resetModules();
   for (const mock of mocks) vi.doMock(mock.path, mock.factory as never);
   try {
-    const glyphOutlines = await import("../../packages/core/src/text/tex/fonts/glyph-outlines.js");
-    for (const [fontId, paths] of outlines) glyphOutlines.installTexGlyphOutlines(fontId, paths);
+    await installBundledGlyphOutlines();
     const platform = await import("../../packages/app/src/platform/current.js");
     platform.setActiveEditorPlatform(graphicsFuzzPlatform(platform.getActiveEditorPlatform()));
     const pdf = await import("../../packages/app/src/pdf-asset-rasterizer.js");

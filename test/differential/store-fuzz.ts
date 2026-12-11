@@ -40,7 +40,7 @@ import { decideLinkedFileRefresh, revisionForText, revisionsMatch, sameDocumentF
 import { benignTextEdit, coldCompute, makeRng, randomTextEdit, singleEdit, snapshotForOutputComparison, type FuzzDocument } from "./compute-fuzz.js";
 import { fuzzProjectFilePath, graphicsFuzzPlatform, readFuzzProjectFile, resetFuzzProjectDisk, writeFuzzProjectFile } from "./graphics-platform.js";
 import type { ModuleMock } from "./compute-instances.js";
-import * as glyphOutlines from "../../packages/core/src/text/tex/fonts/glyph-outlines.js";
+import { installBundledGlyphOutlines } from "../tex-glyph-outline-fixtures.js";
 import { diffValues } from "./snapshot-diff.js";
 import { fragment } from "../fragment-helpers.js";
 
@@ -79,16 +79,14 @@ type Harness = {
   requestCounter: number;
 };
 
-const GLYPH_OUTLINES = "../../packages/core/src/text/tex/fonts/glyph-outlines.js";
-
 async function createHarness(documents: readonly FuzzDocument[], mocks: readonly ModuleMock[]): Promise<Harness> {
   vi.resetModules();
-  vi.doMock(GLYPH_OUTLINES, () => glyphOutlines);
   for (const mock of mocks) vi.doMock(mock.path, mock.factory as never);
   const storage = { map: new Map<string, string>(), failing: false, lastSaveOk: true, savesThisOp: 0 };
   const projectFiles = Object.assign({}, ...documents.map((document) => document.files ?? {})) as Record<string, string>;
   const hasProjectFiles = Object.keys(projectFiles).length > 0;
   try {
+    await installBundledGlyphOutlines();
     const { setActiveEditorPlatform } = await import("../../packages/app/src/platform/current.js");
     const platform: EditorPlatform = {
       id: "test",
@@ -129,7 +127,6 @@ async function createHarness(documents: readonly FuzzDocument[], mocks: readonly
     return harness;
   } finally {
     vi.resetModules();
-    vi.doUnmock(GLYPH_OUTLINES);
     for (const mock of mocks) vi.doUnmock(mock.path);
   }
 }
