@@ -1,17 +1,13 @@
 name: Build and Sign Windows Bundles
-description: Build Windows installers and a portable ZIP, optionally signing them with SignPath.
+description: Build and sign Windows installers and the executable for the portable ZIP with SignPath.
 
 inputs:
-  signpath-enabled:
-    description: Sign Windows executables and installers with SignPath.
-    required: false
-    default: "true"
   api-token:
-    description: SignPath API token, required when SignPath is enabled.
-    required: false
+    description: SignPath API token.
+    required: true
   organization-id:
-    description: SignPath organization ID, required when SignPath is enabled.
-    required: false
+    description: SignPath organization ID.
+    required: true
   project-slug:
     description: SignPath project slug.
     required: false
@@ -20,7 +16,7 @@ inputs:
     description: SignPath signing policy slug.
     required: true
   artifact-configuration-slug:
-    description: SignPath artifact configuration slug.
+    description: SignPath artifact configuration slug for the installed executable.
     required: false
     default: windows-signing
   wait-for-completion-timeout-in-seconds:
@@ -42,6 +38,21 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check SignPath configuration
+      shell: pwsh
+      env:
+        SIGNPATH_API_TOKEN: ${{ inputs.api-token }}
+        SIGNPATH_ORGANIZATION_ID: ${{ inputs.organization-id }}
+        SIGNPATH_POLICY: ${{ inputs.signing-policy-slug }}
+      run: |
+        if (-not $env:SIGNPATH_API_TOKEN -or -not $env:SIGNPATH_ORGANIZATION_ID) {
+          throw "Configure the SIGNPATH_API_TOKEN secret and SIGNPATH_ORGANIZATION_ID variable in GitHub Actions."
+        }
+        if ($env:SIGNPATH_POLICY -eq "release-signing") {
+          $url = "https://app.signpath.io/Web/$env:SIGNPATH_ORGANIZATION_ID/SigningRequests"
+          "Approve two requests in [SignPath]($url) as they appear. The first is for the installed executable. The second covers both installers and the portable executable." >> $env:GITHUB_STEP_SUMMARY
+        }
+
     - uses: actions/setup-node@v4
       with:
         node-version: 22
@@ -79,7 +90,6 @@ runs:
         "version=$version" >> $env:GITHUB_OUTPUT
 
     - name: Stage unsigned application executable
-      if: inputs.signpath-enabled == 'true'
       shell: pwsh
       run: |
         $source = Join-Path $env:GITHUB_WORKSPACE "apps\desktop\src-tauri\target\release\tikz-editor.exe"
@@ -88,7 +98,6 @@ runs:
         Copy-Item -LiteralPath $source -Destination (Join-Path $destination "tikz-editor.exe")
 
     - name: Upload unsigned application executable
-      if: inputs.signpath-enabled == 'true'
       id: upload-unsigned-app
       uses: actions/upload-artifact@v7
       with:
@@ -98,7 +107,6 @@ runs:
         if-no-files-found: error
 
     - name: Sign application executable
-      if: inputs.signpath-enabled == 'true'
       uses: signpath/github-action-submit-signing-request@v2
       with:
         api-token: ${{ inputs.api-token }}
@@ -114,37 +122,30 @@ runs:
           version: ${{ toJSON(steps.metadata.outputs.version) }}
 
     - name: Install signed application executable
-      if: inputs.signpath-enabled == 'true'
       shell: pwsh
+      env:
+        SIGNPATH_POLICY: ${{ inputs.signing-policy-slug }}
       run: |
         $signed = Join-Path $env:RUNNER_TEMP "signpath-signed-app\tikz-editor.exe"
         $target = Join-Path $env:GITHUB_WORKSPACE "apps\desktop\src-tauri\target\release\tikz-editor.exe"
-        $signature = Get-AuthenticodeSignature -LiteralPath $signed
-        if ($null -eq $signature.SignerCertificate) {
-          throw "SignPath returned an application executable without an Authenticode signature."
-        }
+        & ./apps/desktop/scripts/verify-windows-signature.ps1 -Path $signed -SigningPolicy $env:SIGNPATH_POLICY
         Copy-Item -LiteralPath $signed -Destination $target -Force
 
     - name: Bundle Windows installers
       shell: pwsh
       env:
-        SIGNPATH_ENABLED: ${{ inputs.signpath-enabled }}
         TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.tauri-signing-private-key }}
         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.tauri-signing-private-key-password }}
       run: |
-        $bundleArguments = @("bundle", "--ci")
-        if ($env:SIGNPATH_ENABLED -eq "true") {
-          # Bundle type patching would invalidate the already-signed executable.
-          $bundleArguments += "--no-binary-patching"
-        }
-        npm run -w @tikz-editor/desktop tauri -- @bundleArguments
+        # Bundle type patching would invalidate the already-signed executable.
+        npm run -w @tikz-editor/desktop tauri -- bundle --ci --no-binary-patching
         if ($LASTEXITCODE -ne 0) { throw "Failed to bundle Windows installers." }
 
     - name: Stage unsigned installers
       shell: pwsh
       run: |
         $bundle = Join-Path $env:GITHUB_WORKSPACE "apps\desktop\src-tauri\target\release\bundle"
-        $destination = Join-Path $env:RUNNER_TEMP "signpath-unsigned-installers"
+        $destination = Join-Path $env:RUNNER_TEMP "signpath-unsigned-bundles"
         New-Item -ItemType Directory -Force -Path $destination | Out-Null
 
         $nsis = @(Get-ChildItem -Path (Join-Path $bundle "nsis\*.exe"))
@@ -155,123 +156,74 @@ runs:
         Copy-Item -LiteralPath $nsis[0].FullName -Destination $destination
         Copy-Item -LiteralPath $msi[0].FullName -Destination $destination
 
-    - name: Upload unsigned installers
-      if: inputs.signpath-enabled == 'true'
-      id: upload-unsigned-installers
-      uses: actions/upload-artifact@v7
-      with:
-        name: signpath-installers-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}\signpath-unsigned-installers
-        compression-level: 0
-        if-no-files-found: error
-
-    - name: Sign Windows installers
-      if: inputs.signpath-enabled == 'true'
-      uses: signpath/github-action-submit-signing-request@v2
-      with:
-        api-token: ${{ inputs.api-token }}
-        organization-id: ${{ inputs.organization-id }}
-        project-slug: ${{ inputs.project-slug }}
-        signing-policy-slug: ${{ inputs.signing-policy-slug }}
-        artifact-configuration-slug: ${{ inputs.artifact-configuration-slug }}
-        github-artifact-id: ${{ steps.upload-unsigned-installers.outputs.artifact-id }}
-        wait-for-completion: true
-        wait-for-completion-timeout-in-seconds: ${{ inputs.wait-for-completion-timeout-in-seconds }}
-        output-artifact-directory: ${{ runner.temp }}\signpath-signed-installers
-        parameters: |
-          version: ${{ toJSON(steps.metadata.outputs.version) }}
-
-    - name: Regenerate Tauri updater signatures
-      id: installers
-      shell: pwsh
-      env:
-        SIGNPATH_ENABLED: ${{ inputs.signpath-enabled }}
-        TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.tauri-signing-private-key }}
-        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.tauri-signing-private-key-password }}
-      run: |
-        $installerDirectory = if ($env:SIGNPATH_ENABLED -eq "true") { "signpath-signed-installers" } else { "signpath-unsigned-installers" }
-        $directory = Join-Path $env:RUNNER_TEMP $installerDirectory
-        $installers = @(Get-ChildItem -Path $directory -File | Where-Object { $_.Extension -in ".exe", ".msi" })
-        if ($installers.Count -ne 2) {
-          throw "Expected two Windows installers; found $($installers.Count)."
-        }
-
-        foreach ($installer in $installers) {
-          if ($env:SIGNPATH_ENABLED -eq "true") {
-            $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
-            if ($null -eq $signature.SignerCertificate) {
-              throw "SignPath returned $($installer.Name) without an Authenticode signature."
-            }
-          }
-          npm run -w @tikz-editor/desktop tauri -- signer sign "$($installer.FullName)"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to generate the Tauri updater signature for $($installer.Name)."
-          }
-        }
-        "directory=$directory" >> $env:GITHUB_OUTPUT
-
     - name: Build portable application executable
       shell: pwsh
       run: npm run -w @tikz-editor/desktop tauri:build:portable -- --ci
 
     - name: Stage unsigned portable executable
       shell: pwsh
+      env:
+        TIKZ_SIGNING_VERSION: ${{ steps.metadata.outputs.version }}
       run: |
         $source = Join-Path $env:GITHUB_WORKSPACE "apps\desktop\src-tauri\target\release\tikz-editor.exe"
         $metadata = (Get-Item -LiteralPath $source).VersionInfo
-        if ($metadata.ProductName -cne "TikZ Editor" -or $metadata.ProductVersion -cne "${{ steps.metadata.outputs.version }}") {
+        if ($metadata.ProductName -cne "TikZ Editor" -or $metadata.ProductVersion -cne $env:TIKZ_SIGNING_VERSION) {
           throw "Portable application metadata does not match the validated product and version."
         }
-        $destination = Join-Path $env:RUNNER_TEMP "signpath-unsigned-portable"
+        $destination = Join-Path $env:RUNNER_TEMP "signpath-unsigned-bundles\portable"
         New-Item -ItemType Directory -Force -Path $destination | Out-Null
         Copy-Item -LiteralPath $source -Destination (Join-Path $destination "tikz-editor.exe")
 
-    - name: Upload unsigned portable executable
-      if: inputs.signpath-enabled == 'true'
-      id: upload-unsigned-portable
+    - name: Upload unsigned installers and portable executable
+      id: upload-unsigned-bundles
       uses: actions/upload-artifact@v7
       with:
-        name: signpath-portable-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}\signpath-unsigned-portable\tikz-editor.exe
+        name: signpath-bundles-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}\signpath-unsigned-bundles
         compression-level: 0
         if-no-files-found: error
 
-    - name: Sign portable application executable
-      if: inputs.signpath-enabled == 'true'
+    - name: Sign Windows installers and portable executable
       uses: signpath/github-action-submit-signing-request@v2
       with:
         api-token: ${{ inputs.api-token }}
         organization-id: ${{ inputs.organization-id }}
         project-slug: ${{ inputs.project-slug }}
         signing-policy-slug: ${{ inputs.signing-policy-slug }}
-        artifact-configuration-slug: ${{ inputs.artifact-configuration-slug }}
-        github-artifact-id: ${{ steps.upload-unsigned-portable.outputs.artifact-id }}
+        artifact-configuration-slug: windows-release-bundles
+        github-artifact-id: ${{ steps.upload-unsigned-bundles.outputs.artifact-id }}
         wait-for-completion: true
         wait-for-completion-timeout-in-seconds: ${{ inputs.wait-for-completion-timeout-in-seconds }}
-        output-artifact-directory: ${{ runner.temp }}\signpath-signed-portable
+        output-artifact-directory: ${{ runner.temp }}\signpath-signed-bundles
         parameters: |
           version: ${{ toJSON(steps.metadata.outputs.version) }}
 
-    - name: Collect Windows artifacts
+    - name: Verify signatures and prepare final Windows artifacts
       id: collect
       shell: pwsh
       env:
-        SIGNPATH_ENABLED: ${{ inputs.signpath-enabled }}
-        INSTALLER_ARTIFACT_DIRECTORY: ${{ steps.installers.outputs.directory }}
+        SIGNPATH_POLICY: ${{ inputs.signing-policy-slug }}
+        TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.tauri-signing-private-key }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.tauri-signing-private-key-password }}
       run: |
-        $source = $env:INSTALLER_ARTIFACT_DIRECTORY
+        $source = Join-Path $env:RUNNER_TEMP "signpath-signed-bundles"
+        $nsis = @(Get-ChildItem -LiteralPath $source -File -Filter "*.exe")
+        $msi = @(Get-ChildItem -LiteralPath $source -File -Filter "*.msi")
+        if ($nsis.Count -ne 1 -or $msi.Count -ne 1) {
+          throw "Expected one signed NSIS installer and one signed MSI installer."
+        }
+        $portable = Join-Path $source "portable\tikz-editor.exe"
+        & ./apps/desktop/scripts/verify-windows-signature.ps1 -Path $portable -SigningPolicy $env:SIGNPATH_POLICY
+
         $destination = Join-Path $env:GITHUB_WORKSPACE "windows-release-output"
         New-Item -ItemType Directory -Force -Path $destination | Out-Null
-        Copy-Item -Path (Join-Path $source "*.exe") -Destination $destination
-        Copy-Item -Path (Join-Path $source "*.msi") -Destination $destination
-        Copy-Item -Path (Join-Path $source "*.sig") -Destination $destination
-        $portableDirectory = if ($env:SIGNPATH_ENABLED -eq "true") { "signpath-signed-portable" } else { "signpath-unsigned-portable" }
-        $portable = Join-Path (Join-Path $env:RUNNER_TEMP $portableDirectory) "tikz-editor.exe"
-        if ($env:SIGNPATH_ENABLED -eq "true") {
-          $signature = Get-AuthenticodeSignature -LiteralPath $portable
-          if ($null -eq $signature.SignerCertificate) {
-            throw "SignPath returned a portable executable without an Authenticode signature."
+        foreach ($installer in ($nsis + $msi)) {
+          & ./apps/desktop/scripts/verify-windows-signature.ps1 -Path $installer.FullName -SigningPolicy $env:SIGNPATH_POLICY
+          npm run -w @tikz-editor/desktop tauri -- signer sign "$($installer.FullName)"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to generate the Tauri updater signature for $($installer.Name)."
           }
+          Copy-Item -LiteralPath $installer.FullName, "$($installer.FullName).sig" -Destination $destination
         }
         & ./apps/desktop/scripts/package-portable.ps1 -ExecutablePath $portable -OutputDirectory $destination
         "directory=$destination" >> $env:GITHUB_OUTPUT

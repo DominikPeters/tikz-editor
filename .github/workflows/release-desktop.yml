@@ -3,10 +3,6 @@ name: Release desktop
 on:
   workflow_dispatch:
     inputs:
-      sign_windows:
-        description: Sign Windows executables and installers with SignPath
-        type: boolean
-        default: false
       signpath_test_only:
         description: Build and test-sign Windows bundles without creating a release
         type: boolean
@@ -51,7 +47,7 @@ jobs:
                 tag_name: tag,
                 target_commitish: context.sha,
                 name: `TikZ Editor v${version}`,
-                body: 'See the assets to download this version and install.',
+                body: 'See the assets to download this version and install.\n\n[Code signing policy](https://tikz.dev/editor/#code-signing-policy)',
                 draft: true,
                 prerelease: false,
               }));
@@ -158,11 +154,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Windows bundles with optional SignPath signing
+      - name: Build and sign Windows release bundles
         id: sign
         uses: ./.github/actions/build-sign-windows
         with:
-          signpath-enabled: ${{ inputs.sign_windows }}
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: tikz-editor

@@ -1,0 +1,19 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="TikZ Editor_${version}_x64-setup.exe" product-name="TikZ Editor" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="TikZ Editor_${version}_x64_en-US.msi" subject="TikZ Editor" author="tikz">
+      <pe-file path="**/tikz-editor.exe" product-name="TikZ Editor" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+    <pe-file path="portable/tikz-editor.exe" product-name="TikZ Editor" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
