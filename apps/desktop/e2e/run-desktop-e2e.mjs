@@ -288,16 +288,22 @@ async function installDeterministicBridge(browserInstance) {
   await browserInstance.execute(installDeterministicBridgeInPage);
 }
 
-async function waitForEditor(browserInstance) {
-  await browserInstance.waitUntil(async () => await browserInstance.execute(() => Boolean(
-    window.__TIKZ_EDITOR_APP_TEST_API__ && window.__TIKZ_EDITOR_DESKTOP_TEST_API__
-  )), { timeout: 30_000, timeoutMsg: "Desktop editor did not finish starting." });
+async function waitForEditor(browserInstance, previousPage = null) {
+  await browserInstance.waitUntil(async () => await browserInstance.execute(previous => (
+    performance.timeOrigin !== previous &&
+    Boolean(window.__TIKZ_EDITOR_APP_TEST_API__ && window.__TIKZ_EDITOR_DESKTOP_TEST_API__)
+  ), previousPage), { timeout: 30_000, timeoutMsg: "Desktop editor did not finish starting." });
 }
 
 async function resetTestProfileStorage(browserInstance) {
-  await browserInstance.execute(() => { localStorage.clear(); sessionStorage.clear(); });
+  const previousPage = await browserInstance.execute(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    return performance.timeOrigin;
+  });
+  // WKWebView can still expose the old document after refresh() returns.
   await browserInstance.refresh();
-  await waitForEditor(browserInstance);
+  await waitForEditor(browserInstance, previousPage);
 }
 
 async function expectBackgroundWindow(browserInstance) {
