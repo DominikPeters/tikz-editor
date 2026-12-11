@@ -1,11 +1,9 @@
 import { vi } from "vitest";
 
-import * as glyphOutlines from "../../packages/core/src/text/tex/fonts/glyph-outlines.js";
+import { installBundledGlyphOutlines } from "../tex-glyph-outline-fixtures.js";
 import { graphicsFuzzPlatform, graphicsFuzzPdfRasterizer } from "./graphics-platform.js";
 
 export type ComputeModule = typeof import("../../packages/app/src/compute.js");
-
-const GLYPH_OUTLINES = "../../packages/core/src/text/tex/fonts/glyph-outlines.js";
 
 /** A module replaced in one instance, as vi.doMock takes it (paths relative to this file). */
 export type ModuleMock = { path: string; factory: (importOriginal: () => Promise<unknown>) => unknown };
@@ -26,15 +24,15 @@ export function notifyProjectFileChanged(instance: ComputeModule, path: string):
 /**
  * A compute module with its own copy of every module-level cache (parse and
  * semantic sessions, the deck session and page cache, syntax indexes, scans).
- * Glyph outlines are immutable font data, so the instances share the copy the
- * test setup loaded rather than loading and installing it again. `mocks`
- * replace modules in this instance only.
+ * Only the parsed bundled glyph data is shared. Each instance owns its font
+ * provider registry, which would otherwise retain the discarded module graphs.
+ * `mocks` replace modules in this instance only.
  */
 export async function freshComputeModule(mocks: readonly ModuleMock[] = []): Promise<ComputeModule> {
   vi.resetModules();
-  vi.doMock(GLYPH_OUTLINES, () => glyphOutlines);
   for (const mock of mocks) vi.doMock(mock.path, mock.factory as never);
   try {
+    await installBundledGlyphOutlines();
     const platform = await import("../../packages/app/src/platform/current.js");
     platform.setActiveEditorPlatform(graphicsFuzzPlatform(platform.getActiveEditorPlatform()));
     const pdf = await import("../../packages/app/src/pdf-asset-rasterizer.js");
@@ -45,7 +43,6 @@ export async function freshComputeModule(mocks: readonly ModuleMock[] = []): Pro
     return compute;
   } finally {
     vi.resetModules();
-    vi.doUnmock(GLYPH_OUTLINES);
     for (const mock of mocks) vi.doUnmock(mock.path);
   }
 }
