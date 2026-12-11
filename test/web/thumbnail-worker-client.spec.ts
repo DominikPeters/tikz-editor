@@ -343,7 +343,7 @@ describe("thumbnail-worker-client", () => {
       expect(reply).toMatchObject({ type: "texFontFilesRead", readId: 7 });
       expect(new Uint8Array(reply.files[0]!)).toEqual(new Uint8Array([1, 2, 3]));
       expect(reply.files[1]).toBeNull();
-      expect(reply.files[0]).not.toBe(files["ptmr8t.tfm"]!.buffer);
+      expect(reply.files[0]).not.toBe(files["ptmr8t.tfm"].buffer);
       expect(transfers).toEqual([[reply.files[0]]]);
       expect(read.mock.calls.map(([name]) => name)).toEqual(["ptmr8t.tfm", "nosuch.vf"]);
 
