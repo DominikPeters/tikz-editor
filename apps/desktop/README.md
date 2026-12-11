@@ -22,11 +22,11 @@ and runs the existing desktop WebDriver scenarios using a matching Microsoft Edg
 Driver. Signing credentials are only used by the separate release workflows.
 
 On Linux, CI installs the `.deb` and runs the desktop suite against the installed
-binary. Its final scenario opens a fresh session with the real desktop bridge,
-discards changes through the native prompt after clicking the tab close button,
-then repeats the flow through File → Quit and checks that the process exits.
-`TIKZ_DESKTOP_E2E_NATIVE_CLOSE=1` enables this scenario under X11 with a D-Bus
-session, Python's AT-SPI bindings, and `xdotool`.
+binary. A separate run with a fresh profile uses the real desktop bridge. It
+checks Cancel and Don’t Save in the editor's native GTK prompt after clicking the
+tab close button, then discards changes through File → Quit and checks that the
+process exits. `TIKZ_DESKTOP_E2E_NATIVE_CLOSE=1` selects this scenario under X11
+with a D-Bus session, Python's AT-SPI bindings, and `xdotool`.
 
 For local Windows e2e runs, install `tauri-driver` and put `msedgedriver.exe` in
 PATH, or set `NATIVE_WEBDRIVER_PATH` to its full path. Its version must match the

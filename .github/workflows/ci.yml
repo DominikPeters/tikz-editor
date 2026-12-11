@@ -307,6 +307,11 @@ jobs:
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' npm run test:desktop:e2e
         env:
           TIKZ_DESKTOP_E2E_APP_PATH: /usr/bin/tikz-editor
+          LC_ALL: C.UTF-8
+      - name: Test native Linux tab close and quit in a fresh session
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' npm run test:desktop:e2e
+        env:
+          TIKZ_DESKTOP_E2E_APP_PATH: /usr/bin/tikz-editor
           TIKZ_DESKTOP_E2E_NATIVE_CLOSE: "1"
           LC_ALL: C.UTF-8
       - uses: actions/upload-artifact@v4

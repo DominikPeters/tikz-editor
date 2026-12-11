@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
@@ -70,30 +69,30 @@ def click_menu_item(node):
     subprocess.run(["xdotool", "mousemove", str(x), str(y), "click", "1"], check=True)
 
 
-def discard(desktop):
-    zenity_path = shutil.which("zenity")
-    if zenity_path is None:
-        raise RuntimeError("The installed package did not make Zenity available on PATH")
-    zenity = wait_for("the native Unsaved Changes dialog", lambda: application(desktop, zenity_path))
-    button = wait_for("Don’t Save in the native dialog", lambda: find(
-        zenity, lambda node: showing_name(node, "Don’t Save") and node.get_role() == Atspi.Role.PUSH_BUTTON
+def choose(editor, label):
+    def locate_dialog():
+        return find(editor, lambda node: showing_name(node, "Unsaved Changes"))
+
+    dialog = wait_for("the editor’s native Unsaved Changes dialog", locate_dialog)
+    button = wait_for(f"{label} in the native dialog", lambda: find(
+        dialog, lambda node: showing_name(node, label) and node.get_role() == Atspi.Role.PUSH_BUTTON
     ))
     actions = button.get_action_iface()
     if not actions.do_action(0):
-        raise RuntimeError("Could not activate the native Don’t Save button")
+        raise RuntimeError(f"Could not activate the native {label} button")
+    if label == "Cancel":
+        wait_for("the native dialog to close", lambda: True if locate_dialog() is None else None)
 
 
 def main():
     desktop = Atspi.get_desktop(0)
     command = sys.argv[1]
-    if command == "discard":
-        discard(desktop)
-        return
-
     executable = Path(sys.argv[2]).resolve(strict=True)
     editor = wait_for("the installed editor in the accessibility tree", lambda: application(desktop, executable))
     if command == "pid":
         print(editor.get_process_id())
+    elif command == "choose":
+        choose(editor, sys.argv[3])
     elif command == "quit":
         menu_bar = wait_for("the native menu bar", lambda: find(editor, lambda node: node.get_role() == Atspi.Role.MENU_BAR))
         file_menu = wait_for("the native File menu", lambda: find(menu_bar, lambda node: showing_name(node, "File")))

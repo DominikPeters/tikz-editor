@@ -505,6 +505,7 @@ fn panic_to_string(panic_payload: Box<dyn std::any::Any + Send>) -> String {
     "unknown panic".to_string()
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn map_unsaved_changes_dialog_result(result: rfd::MessageDialogResult) -> &'static str {
     match result {
         rfd::MessageDialogResult::Custom(label) => {
@@ -2697,6 +2698,7 @@ fn desktop_export_file(
     Ok(true)
 }
 
+#[cfg(not(target_os = "linux"))]
 #[tauri::command]
 async fn desktop_confirm_unsaved_changes(message: String) -> Result<String, String> {
     use rfd::{AsyncMessageDialog, MessageButtons, MessageLevel};
@@ -2714,6 +2716,55 @@ async fn desktop_confirm_unsaved_changes(message: String) -> Result<String, Stri
         .await;
 
     Ok(map_unsaved_changes_dialog_result(result).to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn desktop_confirm_unsaved_changes(
+    window: tauri::WebviewWindow,
+    message: String,
+) -> Result<String, String> {
+    use gtk::{prelude::*, MessageDialog, MessageType, ResponseType};
+
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    // rfd's Linux message dialog treats a missing Zenity executable as Cancel.
+    window
+        .run_on_main_thread(move || {
+            let parent = match parent.gtk_window() {
+                Ok(parent) => parent,
+                Err(error) => {
+                    let _ = send.send(Err(error.to_string()));
+                    return;
+                }
+            };
+            let dialog = MessageDialog::builder()
+                .transient_for(&parent)
+                .modal(true)
+                .destroy_with_parent(true)
+                .message_type(MessageType::Warning)
+                .title("Unsaved Changes")
+                .text("Unsaved Changes")
+                .secondary_text(message)
+                .build();
+            dialog.add_buttons(&[
+                ("Don\u{2019}t Save", ResponseType::No),
+                ("Cancel", ResponseType::Cancel),
+                ("Save", ResponseType::Yes),
+            ]);
+            dialog.set_default_response(ResponseType::Cancel);
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let decision = match dialog.run_future().await {
+                    ResponseType::Yes => "save",
+                    ResponseType::No => "discard",
+                    _ => "cancel",
+                };
+                dialog.close();
+                let _ = send.send(Ok(decision.to_string()));
+            });
+        })
+        .map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
