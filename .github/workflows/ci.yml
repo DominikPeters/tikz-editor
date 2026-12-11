@@ -183,14 +183,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e:ci
+      # Measure the large table without concurrent browser tests on the runner.
+      - name: Check large pgfplots table performance in isolation
+        run: npm run test:e2e:ci -- --grep @large-pgfplots-table --workers=1 --repeat-each=3
+        env:
+          PLAYWRIGHT_OUTPUT_DIR: ${{ runner.temp }}/web-performance-results
+      - run: npm run test:e2e:ci -- --grep-invert @large-pgfplots-table
         env:
           PLAYWRIGHT_OUTPUT_DIR: ${{ runner.temp }}/web-results
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: web-failure-${{ github.run_id }}
-          path: ${{ runner.temp }}/web-results
+          path: |
+            ${{ runner.temp }}/web-results
+            ${{ runner.temp }}/web-performance-results
           if-no-files-found: ignore
 
   landing:

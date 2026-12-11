@@ -177,7 +177,7 @@ test("Edit Data reads and edits a picture on the second Beamer frame", async ({ 
   await settled(page);
 });
 
-test("a 20,000-row table opens and commits without freezing", async ({ page }) => {
+test("a 20,000-row table opens and commits without freezing", { tag: "@large-pgfplots-table" }, async ({ page }) => {
   const rows = Array.from({ length: 20000 }, (_, index) => `    ${String(index)} ${String((index * 7) % 13)}`).join("\n");
   const big = doc(`\\begin{axis}\n  \\addplot table {\n    x y\n${rows}\n  };\n\\end{axis}`);
   await setSource(page, big);
