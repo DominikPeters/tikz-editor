@@ -71,7 +71,11 @@ def click_menu_item(node):
 
 def choose(editor, label):
     def locate_dialog():
-        return find(editor, lambda node: showing_name(node, "Unsaved Changes"))
+        return find(editor, lambda node: node.get_role() == Atspi.Role.ALERT and (
+            showing_name(node, "Unsaved Changes") or find(node, lambda child: (
+                child.get_role() == Atspi.Role.LABEL and showing_name(child, "Unsaved Changes")
+            )) is not None
+        ))
 
     dialog = wait_for("the editor’s native Unsaved Changes dialog", locate_dialog)
     button = wait_for(f"{label} in the native dialog", lambda: find(

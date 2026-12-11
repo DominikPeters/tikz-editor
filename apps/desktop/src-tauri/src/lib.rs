@@ -2742,11 +2742,11 @@ async fn desktop_confirm_unsaved_changes(
                 .transient_for(&parent)
                 .modal(true)
                 .destroy_with_parent(true)
-                .message_type(MessageType::Warning)
                 .title("Unsaved Changes")
                 .text("Unsaved Changes")
                 .secondary_text(message)
                 .build();
+            dialog.set_message_type(MessageType::Warning);
             dialog.add_buttons(&[
                 ("Don\u{2019}t Save", ResponseType::No),
                 ("Cancel", ResponseType::Cancel),
