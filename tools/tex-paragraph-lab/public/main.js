@@ -50,6 +50,20 @@ function readOptions() {
   };
 }
 
+function showError(output, message) {
+  const error = document.createElement("div");
+  error.className = "render-error";
+  error.textContent = message;
+  output.replaceChildren(error);
+}
+
+function showImage(output, svg, label) {
+  const image = new Image();
+  image.alt = label;
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  output.replaceChildren(image);
+}
+
 function renderOurs(options) {
   const result = layoutSimpleTexParagraph(options.text, {
     paragraphId: "lab:ours",
@@ -63,13 +77,13 @@ function renderOurs(options) {
 
   if (!result.supported || !result.report) {
     setStatus(oursStatus, "fallback", "error");
-    oursOutput.innerHTML = `<div class="render-error">${escapeHtml(result.fallbackReason ?? "Unsupported input.")}</div>`;
+    showError(oursOutput, result.fallbackReason ?? "Unsupported input.");
     oursLines.textContent = "";
     return;
   }
 
   setStatus(oursStatus, `${result.report.lines.length} lines`, "ok");
-  oursOutput.innerHTML = renderResultSvg(result);
+  showImage(oursOutput, renderResultSvg(result), "Editor paragraph");
   oursLines.textContent = formatLines(result.report.lines.map((line) => ({
     text: line.segments.map((segment) => segment.text ?? "").join("").trimEnd(),
     xStart: line.xStart,
@@ -90,19 +104,19 @@ async function renderOracle(options, sequence) {
     }
     if (!result.ok) {
       setStatus(texStatus, "error", "error");
-      texOutput.innerHTML = `<div class="render-error">${escapeHtml(result.error ?? "TeX failed.")}\n\n${escapeHtml(result.logTail ?? "")}</div>`;
+      showError(texOutput, `${result.error ?? "TeX failed."}\n\n${result.logTail ?? ""}`);
       texLines.textContent = formatOracleLines(result.lineTexts ?? [], result.visualRows ?? []);
       return;
     }
     setStatus(texStatus, `${result.lineTexts.length} lines`, "ok");
-    texOutput.innerHTML = result.svg;
+    showImage(texOutput, result.svg, "TeX paragraph");
     texLines.textContent = formatOracleLines(result.lineTexts, result.visualRows ?? []);
   } catch (error) {
     if (sequence !== oracleSequence) {
       return;
     }
     setStatus(texStatus, "error", "error");
-    texOutput.innerHTML = `<div class="render-error">${escapeHtml(error instanceof Error ? error.message : String(error))}</div>`;
+    showError(texOutput, error instanceof Error ? error.message : String(error));
     texLines.textContent = "";
   }
 }
@@ -186,8 +200,8 @@ function renderPlaceholderItem(positionedItem, width) {
   const reason = positionedItem.item?.reason ?? "Unsupported TeX content.";
   return [
     `<g class="placeholder" transform="translate(${formatPt(x)} ${formatPt(y)})">`,
-    `<rect x="0" y="0" width="${formatPt(itemWidth)}" height="${formatPt(height)}" rx="1.5" />`,
-    `<text x="4" y="${formatPt(Math.min(height - 2, 8))}">${escapeHtml(reason)}</text>`,
+    `<rect x="0" y="0" width="${formatPt(itemWidth)}" height="${formatPt(height)}" rx="1.5" fill="#fff4ed" stroke="#d92d20" stroke-width="0.4" />`,
+    `<text fill="#912018" font-family="monospace" font-size="4" x="4" y="${formatPt(Math.min(height - 2, 8))}">${escapeHtml(reason)}</text>`,
     `</g>`,
   ].join("");
 }

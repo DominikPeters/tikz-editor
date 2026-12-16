@@ -30,9 +30,6 @@ function makeDesktopBridge(overrides: Partial<DesktopBridge> = {}): DesktopBridg
     onWindowCloseRequest: async () => () => undefined,
     showContextMenu: async () => undefined,
     onContextMenuCommand: async () => () => undefined,
-    checkLatexAvailable: async () => ({ available: false, details: "test bridge" }),
-    compileTikz: async () => "<svg />",
-    readLastCompileLog: async () => "",
     compileLatexPdf: async () => ({ pdfBase64: "", marks: "", log: "", hadErrors: false }),
     ...overrides
   };

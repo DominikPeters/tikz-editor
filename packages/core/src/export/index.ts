@@ -27,6 +27,7 @@ export type { SvgExportArtifact, CreateSvgExportArtifactOptions } from "./svg.js
 
 export {
   createStandaloneLatexExportArtifact,
+  prepareStandalonePicture,
   createMinimalTikzSourceArtifact,
   normalizeStandaloneLatexExportFileName,
   STANDALONE_LATEX_EXPORT_MIME_TYPE,

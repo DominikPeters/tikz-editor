@@ -111,7 +111,6 @@ export function EquationModal({ mode, initialLatex = "", onClose, onConfirm, onV
       return;
     }
 
-    host.innerHTML = "";
     const field = document.createElement("math-field");
     if (!isMathFieldElement(field)) throw new Error("MathLive did not register its equation field");
     field.className = css.mathField ?? "";
@@ -121,7 +120,7 @@ export function EquationModal({ mode, initialLatex = "", onClose, onConfirm, onV
       setValue(field.value);
     };
     field.addEventListener("input", onInput);
-    host.appendChild(field);
+    host.replaceChildren(field);
     field.focus();
     mathFieldRef.current = field;
 

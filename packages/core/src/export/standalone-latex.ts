@@ -472,7 +472,14 @@ function analyzeMinimalFigureDependencies(
     const definition = statementDefinition(statement, options.source);
     if (definition) definitionByStatement.set(statement, definition);
   }
-  const usedDefinitions = new Set([...definitionByStatement].filter(([statement]) => usedIds.has(statement.id)).map(([, definition]) => definition));
+  const usedDefinitions = new Set<ContextDefinition>();
+  for (const [statement, definition] of definitionByStatement) {
+    // A path with a macro endpoint may produce no scene element. Without a
+    // style chain, preserve in-scope settings, including implicit every path styles.
+    const needsStyleContext = semanticResult.scene.elements.length === 0
+      && (statement.kind === "TikzSet" || statement.kind === "TikzStyle" || statement.kind === "Pgfkeys");
+    if (usedIds.has(statement.id) || needsStyleContext) usedDefinitions.add(definition);
+  }
   const definitions = [
     ...definitionByStatement.values(),
     ...scanTextDefinitions(options.source, pictureSpan.from, otherFigureSpans)
@@ -546,9 +553,10 @@ export function createMinimalTikzSourceArtifact(
   };
 }
 
-export function createStandaloneLatexExportArtifact(
-  options: CreateStandaloneLatexExportArtifactOptions
-): StandaloneLatexExportArtifact {
+/** The selected picture and its dependencies, for compilers that supply their own document wrapper. */
+export function prepareStandalonePicture(
+  options: Pick<CreateStandaloneLatexExportArtifactOptions, "source" | "activeFigureId" | "overlayStep" | "documentLengths">
+): { preamble: string[]; body: string; complete: boolean; diagnostics: StandaloneExportDiagnostic[] } {
   const ref = parseDocumentRootId(options.activeFigureId ?? "");
   let source = options.source;
   if (ref?.kind === "beamer-frame-tikz" && !ref.layer) {
@@ -564,36 +572,42 @@ export function createStandaloneLatexExportArtifact(
     }
   }
   const analysis = analyzeMinimalFigureDependencies({ ...options, source });
-  const definitionChunks = analysis.definitionChunks;
+  const preamble: string[] = [];
+  if (analysis.requiredLibraries.length > 0) {
+    preamble.push(`\\usetikzlibrary{${analysis.requiredLibraries.join(",")}}`);
+  }
+  if (analysis.pgfplots) {
+    preamble.push(...pgfplotsPackageLines(analysis.pgfplots));
+  }
+  // Definitions go in the preamble: in the body, the spaces between them would widen the standalone page.
+  const lengthLines = documentLengthLines(analysis.figureSource, options.documentLengths);
+  preamble.push(...analysis.definitionChunks, ...lengthLines.preamble);
+  return {
+    preamble,
+    body: [...lengthLines.body, analysis.figureSource].join("\n"),
+    complete: analysis.complete,
+    diagnostics: analysis.diagnostics
+  };
+}
+
+export function createStandaloneLatexExportArtifact(
+  options: CreateStandaloneLatexExportArtifactOptions
+): StandaloneLatexExportArtifact {
+  const picture = prepareStandalonePicture(options);
   const classOptions = normalizeDocumentClassOptions(options.documentClassOptions);
   const classOptionsText = classOptions.length > 0 ? `[${classOptions.join(",")}]` : "";
-  const requiredLibraries = analysis.requiredLibraries;
-
   const lines: string[] = [];
   lines.push(`\\documentclass${classOptionsText}{standalone}`);
   lines.push("\\usepackage{tikz}");
-  if (requiredLibraries.length > 0) {
-    lines.push(`\\usetikzlibrary{${requiredLibraries.join(",")}}`);
-  }
-  if (analysis.pgfplots) {
-    lines.push(...pgfplotsPackageLines(analysis.pgfplots));
-  }
-  // Definitions go in the preamble: in the body, the spaces between them would widen the standalone page.
-  lines.push(...definitionChunks);
-  const lengthLines = documentLengthLines(analysis.figureSource, options.documentLengths);
-  lines.push(...lengthLines.preamble);
-  lines.push("\\begin{document}");
-  lines.push(...lengthLines.body);
-  lines.push(analysis.figureSource);
-  lines.push("\\end{document}");
-  const diagnosticsComment = renderDiagnosticsCommentBlock(analysis.diagnostics);
+  lines.push(...picture.preamble, "\\begin{document}", picture.body, "\\end{document}");
+  const diagnosticsComment = renderDiagnosticsCommentBlock(picture.diagnostics);
   const text = `${diagnosticsComment}${lines.join("\n")}\n`;
 
   return {
     fileName: normalizeStandaloneLatexExportFileName(options.fileName),
     mimeType: STANDALONE_LATEX_EXPORT_MIME_TYPE,
     text,
-    complete: analysis.complete,
-    diagnostics: analysis.diagnostics
+    complete: picture.complete,
+    diagnostics: picture.diagnostics
   };
 }

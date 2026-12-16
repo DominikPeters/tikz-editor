@@ -54,6 +54,23 @@ describe("standalone latex export helpers", () => {
     expect(artifact.text).toContain(String.raw`\draw (0,0) -- \edgeend;`);
   });
 
+  it("keeps inherited styles when a macro supplies the path endpoint", () => {
+    const source = String.raw`\def\endpoint{(2,1)}
+\colorlet{tone}{blue}
+\tikzset{base line/.style={draw=tone}}
+\tikzset{accent line/.style={base line}}
+\tikzset{every path/.style={line width=2pt}}
+\begin{tikzpicture}
+  \draw[accent line] (0,0) -- \endpoint;
+\end{tikzpicture}`;
+    const { text } = createStandaloneLatexExportArtifact({ source, activeFigureId: "figure:0" });
+
+    expect(text).toContain("\\colorlet{tone}{blue}");
+    expect(text).toContain("\\tikzset{base line/.style={draw=tone}}");
+    expect(text).toContain("\\tikzset{accent line/.style={base line}}");
+    expect(text).toContain("\\tikzset{every path/.style={line width=2pt}}");
+  });
+
   it("includes transitive macro aliases and command definitions used by the active figure", () => {
     const source = String.raw`\def\base{(1,0)}
 \let\edgeend\base

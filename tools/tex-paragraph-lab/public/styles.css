@@ -135,21 +135,8 @@ h1 {
   background-size: 20px 20px;
 }
 
-.render-surface svg {
+.render-surface img {
   display: block;
-  overflow: visible;
-}
-
-.placeholder rect {
-  fill: #fff4ed;
-  stroke: #d92d20;
-  stroke-width: 0.4;
-}
-
-.placeholder text {
-  fill: #912018;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 4px;
 }
 
 .render-error {
