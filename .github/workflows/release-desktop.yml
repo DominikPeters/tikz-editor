@@ -47,7 +47,7 @@ jobs:
                 tag_name: tag,
                 target_commitish: context.sha,
                 name: `TikZ Editor v${version}`,
-                body: 'See the assets to download this version and install.\n\n[Code signing policy](https://tikz.dev/editor/#code-signing-policy)',
+                body: 'See the assets to download this version and install.',
                 draft: true,
                 prerelease: false,
               }));

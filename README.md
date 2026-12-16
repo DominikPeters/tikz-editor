@@ -31,8 +31,6 @@ Available for macOS, Windows, and Linux with additional features:
 
 Download from [tikz.dev/editor](https://tikz.dev/editor).
 
-[Code signing policy](https://tikz.dev/editor/#code-signing-policy)
-
 ## Supported TikZ Features
 
 The editor supports a wide range of TikZ constructs:
