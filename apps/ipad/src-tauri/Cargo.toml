@@ -1,6 +1,6 @@
 [package]
 name = "tikz-editor-ipad"
-version = "1.4.0"
+version = "1.4.1"
 description = "TikZ Editor for iPad"
 authors = ["Dominik Peters"]
 license = "MIT"
