@@ -33,7 +33,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{
@@ -236,7 +236,6 @@ mod macos_activation {
 }
 
 const MAX_RECENT_FILES: usize = 10;
-const LATEX_COMMAND_TIMEOUT_SECS: u64 = 20;
 const ARXIV_SOURCE_DOWNLOAD_TIMEOUT_SECS: u64 = 60;
 const ARXIV_SOURCE_MAX_ARCHIVE_BYTES: u64 = 80 * 1024 * 1024;
 const ARXIV_SOURCE_MAX_TEXT_BYTES: u64 = 30 * 1024 * 1024;
@@ -247,7 +246,6 @@ const CONTEXT_MENU_EVENT_PREFIX: &str = "ctx::";
 const DESKTOP_OPEN_REQUESTS_CHANGED_EVENT: &str = "desktop-open-requests-changed";
 const DESKTOP_LINKED_FILE_CHANGED_EVENT: &str = "desktop-linked-file-changed";
 const DESKTOP_LOCAL_ASSET_CHANGED_EVENT: &str = "desktop-local-asset-changed";
-static NEXT_LATEX_COMPILE_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(target_os = "macos")]
 const DESKTOP_SVG_CLIPBOARD_FORMATS: [&str; 2] =
     ["public.svg-image", "com.microsoft.image-svg-xml"];
@@ -299,12 +297,6 @@ struct LinkedFileWatchRegistration {
 struct LocalAssetWatchState {
     watcher: Mutex<Option<RecommendedWatcher>>,
     watched_paths: Arc<Mutex<HashSet<PathBuf>>>,
-}
-
-#[derive(Clone, Serialize)]
-struct LatexAvailabilityStatus {
-    available: bool,
-    details: String,
 }
 
 #[derive(Serialize)]
@@ -1595,36 +1587,8 @@ async fn desktop_install_codex(method: String, app: AppHandle) -> Result<String,
     }
 }
 
-#[tauri::command]
-fn desktop_check_latex_available(app: AppHandle) -> LatexAvailabilityStatus {
-    let latex_path = find_executable("latex", Some(&app));
-    let dvisvgm_path = find_executable("dvisvgm", Some(&app));
-    let available = latex_path.is_some() && dvisvgm_path.is_some();
-    let latex_cmd = latex_path
-        .as_ref()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| "latex".to_string());
-    let dvisvgm_cmd = dvisvgm_path
-        .as_ref()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| "dvisvgm".to_string());
-    let working_dir = latex_compile_working_dir();
-    let details = format!(
-        "latex: {latex_cmd}\ndvisvgm: {dvisvgm_cmd}\nworking_dir: {}\nPATH={}\ncompile_timeout_secs={}\n\nCommands used by the app:\ncd \"{}\"\n\"{latex_cmd}\" -interaction=batchmode -file-line-error -halt-on-error input.tex\n\"{dvisvgm_cmd}\" --page=1 --bbox=min --exact --font-format=woff2 -o output.svg input.dvi",
-        working_dir.to_string_lossy(),
-        env::var("PATH").unwrap_or_else(|_| "<unavailable>".to_string()),
-        LATEX_COMMAND_TIMEOUT_SECS,
-        working_dir.to_string_lossy(),
-    );
-    LatexAvailabilityStatus { available, details }
-}
-
 fn latex_compile_working_dir() -> PathBuf {
     env::temp_dir().join("tikz-editor-native-compile")
-}
-
-fn last_latex_compile_dir() -> PathBuf {
-    latex_compile_working_dir().join("last")
 }
 
 fn resolve_latex_compile_cwd(source_directory: Option<&str>) -> Option<PathBuf> {
@@ -1640,249 +1604,11 @@ fn resolve_latex_compile_cwd(source_directory: Option<&str>) -> Option<PathBuf> 
     Some(path.canonicalize().unwrap_or(path))
 }
 
-fn create_latex_compile_working_dir() -> Result<PathBuf, String> {
-    let base = latex_compile_working_dir();
-    fs::create_dir_all(&base).map_err(|e| {
-        format!(
-            "Failed to create working dir {}: {e}",
-            base.to_string_lossy()
-        )
-    })?;
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_millis();
-    let id = NEXT_LATEX_COMPILE_ID.fetch_add(1, Ordering::Relaxed);
-    let working_dir = base.join(format!("run-{millis}-{id}"));
-    fs::create_dir_all(&working_dir).map_err(|e| {
-        format!(
-            "Failed to create working dir {}: {e}",
-            working_dir.to_string_lossy()
-        )
-    })?;
-    Ok(working_dir)
-}
-
-fn publish_last_latex_compile_log(working_dir: &Path) {
-    let last_dir = last_latex_compile_dir();
-    if fs::create_dir_all(&last_dir).is_err() {
-        return;
-    }
-    let source = working_dir.join("input.log");
-    let target = last_dir.join("input.log");
-    if source.exists() {
-        let _ = fs::copy(source, target);
-    } else {
-        let _ = fs::write(target, "");
-    }
-}
-
-fn clear_last_latex_compile_log() {
-    let last_dir = last_latex_compile_dir();
-    if fs::create_dir_all(&last_dir).is_ok() {
-        let _ = fs::write(last_dir.join("input.log"), "");
-    }
-}
-
 fn read_text_if_exists(path: &Path) -> String {
     if !path.exists() {
         return String::new();
     }
     fs::read_to_string(path).unwrap_or_default()
-}
-
-fn embed_local_svg_image_refs(svg: &str, search_dirs: &[&Path]) -> String {
-    let with_xlink_refs = replace_svg_href_attribute(svg, "xlink:href", search_dirs);
-    replace_svg_href_attribute(&with_xlink_refs, "href", search_dirs)
-}
-
-fn replace_svg_href_attribute(svg: &str, attr_name: &str, search_dirs: &[&Path]) -> String {
-    let mut out = String::with_capacity(svg.len());
-    let mut cursor = 0;
-
-    while let Some(relative_attr_start) = svg[cursor..].find(attr_name) {
-        let attr_start = cursor + relative_attr_start;
-        let attr_end = attr_start + attr_name.len();
-        if !is_svg_attribute_name_boundary(svg, attr_start, attr_name.len()) {
-            out.push_str(&svg[cursor..attr_end]);
-            cursor = attr_end;
-            continue;
-        }
-
-        let mut scan = skip_ascii_whitespace(svg, attr_end);
-        if !svg[scan..].starts_with('=') {
-            out.push_str(&svg[cursor..attr_end]);
-            cursor = attr_end;
-            continue;
-        }
-
-        scan += 1;
-        scan = skip_ascii_whitespace(svg, scan);
-        let Some(quote_byte) = svg.as_bytes().get(scan).copied() else {
-            out.push_str(&svg[cursor..attr_end]);
-            cursor = attr_end;
-            continue;
-        };
-        if quote_byte != b'\'' && quote_byte != b'"' {
-            out.push_str(&svg[cursor..attr_end]);
-            cursor = attr_end;
-            continue;
-        }
-
-        let quote = quote_byte as char;
-        let value_start = scan + 1;
-        let Some(relative_value_end) = svg[value_start..].find(quote) else {
-            out.push_str(&svg[cursor..]);
-            return out;
-        };
-        let value_end = value_start + relative_value_end;
-        let value = &svg[value_start..value_end];
-
-        out.push_str(&svg[cursor..value_start]);
-        if let Some(data_uri) = data_uri_for_svg_image_href(value, search_dirs) {
-            out.push_str(&data_uri);
-        } else {
-            out.push_str(value);
-        }
-        cursor = value_end;
-    }
-
-    out.push_str(&svg[cursor..]);
-    out
-}
-
-fn skip_ascii_whitespace(input: &str, mut index: usize) -> usize {
-    while input
-        .as_bytes()
-        .get(index)
-        .is_some_and(|byte| byte.is_ascii_whitespace())
-    {
-        index += 1;
-    }
-    index
-}
-
-fn is_svg_attribute_name_boundary(input: &str, start: usize, len: usize) -> bool {
-    let before = input[..start].chars().next_back();
-    let after = input[start + len..].chars().next();
-    !before.is_some_and(is_svg_attribute_name_char)
-        && !after.is_some_and(is_svg_attribute_name_char)
-}
-
-fn is_svg_attribute_name_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, ':' | '_' | '-' | '.')
-}
-
-fn data_uri_for_svg_image_href(href: &str, search_dirs: &[&Path]) -> Option<String> {
-    let path = resolve_svg_image_href_path(href, search_dirs)?;
-    let mime_type = image_mime_type_for_path(&path)?;
-    let bytes = fs::read(&path).ok()?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Some(format!("data:{mime_type};base64,{encoded}"))
-}
-
-fn resolve_svg_image_href_path(href: &str, search_dirs: &[&Path]) -> Option<PathBuf> {
-    let trimmed = href.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("data:") {
-        return None;
-    }
-
-    if let Ok(url) = Url::parse(trimmed) {
-        return if url.scheme() == "file" {
-            url.to_file_path().ok().filter(|path| path.is_file())
-        } else {
-            None
-        };
-    }
-
-    if has_url_scheme(trimmed) {
-        return None;
-    }
-
-    let path_value = trimmed
-        .split_once('#')
-        .map(|(path, _)| path)
-        .unwrap_or(trimmed)
-        .split_once('?')
-        .map(|(path, _)| path)
-        .unwrap_or(trimmed);
-    let decoded_path = decode_svg_href_path(path_value);
-    let path = PathBuf::from(decoded_path);
-    if path.is_absolute() {
-        return path.is_file().then_some(path);
-    }
-
-    search_dirs
-        .iter()
-        .map(|directory| directory.join(&path))
-        .find(|candidate| candidate.is_file())
-}
-
-fn has_url_scheme(value: &str) -> bool {
-    let Some(colon_index) = value.find(':') else {
-        return false;
-    };
-    if value[..colon_index]
-        .chars()
-        .any(|ch| matches!(ch, '/' | '\\' | '?' | '#'))
-    {
-        return false;
-    }
-    let mut chars = value[..colon_index].chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    first.is_ascii_alphabetic()
-        && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
-}
-
-fn decode_svg_href_path(value: &str) -> String {
-    let unescaped = value
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">");
-    let bytes = unescaped.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(high), Some(low)) =
-                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
-            {
-                decoded.push((high << 4) | low);
-                index += 3;
-                continue;
-            }
-        }
-        decoded.push(bytes[index]);
-        index += 1;
-    }
-
-    String::from_utf8(decoded).unwrap_or(unescaped)
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn image_mime_type_for_path(path: &Path) -> Option<&'static str> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    match extension.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "svg" => Some("image/svg+xml"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        _ => None,
-    }
 }
 
 fn format_command_failure(
@@ -2016,140 +1742,6 @@ async fn run_shell_command(
         stdout,
         stderr,
     })
-}
-
-#[tauri::command]
-async fn desktop_compile_tikz(
-    latex_document: String,
-    source_directory: Option<String>,
-    app: AppHandle,
-) -> Result<String, String> {
-    let working_dir = create_latex_compile_working_dir()?;
-    let compile_cwd = resolve_latex_compile_cwd(source_directory.as_deref())
-        .unwrap_or_else(|| working_dir.clone());
-    clear_last_latex_compile_log();
-    let tex_path = working_dir.join("input.tex");
-    fs::write(&tex_path, &latex_document).map_err(|e| {
-        format!(
-            "Failed to write .tex in {}: {e}",
-            working_dir.to_string_lossy()
-        )
-    })?;
-
-    // Run latex. Keep outputs in the temp directory, but use the source
-    // directory as cwd when available so relative graphics/input paths resolve
-    // the same way they do for the linked .tex file.
-    let output_directory_arg = format!("-output-directory={}", working_dir.to_string_lossy());
-    let tex_path_arg = tex_path.to_string_lossy().to_string();
-    let latex_result = run_shell_command(
-        &app,
-        "latex",
-        &[
-            "-interaction=batchmode".to_string(),
-            "-file-line-error".to_string(),
-            "-halt-on-error".to_string(),
-            output_directory_arg,
-            tex_path_arg,
-        ],
-        &compile_cwd,
-        LATEX_COMMAND_TIMEOUT_SECS,
-        &[],
-    )
-    .await?;
-
-    if latex_result.status_code != Some(0) {
-        let latex_log_path = working_dir.join("input.log");
-        let message = format_command_failure(
-            "latex",
-            latex_result.status_code,
-            &latex_result.stdout,
-            &latex_result.stderr,
-            Some(&latex_log_path),
-            &working_dir,
-        );
-        publish_last_latex_compile_log(&working_dir);
-        let _ = fs::remove_dir_all(&working_dir);
-        return Err(message);
-    }
-
-    let dvi_path = working_dir.join("input.dvi");
-    if !dvi_path.exists() {
-        let latex_log_path = working_dir.join("input.log");
-        let log = read_text_if_exists(&latex_log_path);
-        let mut message = format!(
-            "latex succeeded but DVI was not produced.\nworking_dir: {}",
-            working_dir.to_string_lossy()
-        );
-        if !log.trim().is_empty() {
-            message.push_str("\n\n--- latex log ---\n");
-            message.push_str(&log);
-        }
-        publish_last_latex_compile_log(&working_dir);
-        let _ = fs::remove_dir_all(&working_dir);
-        return Err(message);
-    }
-
-    // Run dvisvgm
-    let svg_path = working_dir.join("output.svg");
-    let svg_path_arg = svg_path.to_string_lossy().to_string();
-    let dvi_path_arg = dvi_path.to_string_lossy().to_string();
-    let dvisvgm_result = run_shell_command(
-        &app,
-        "dvisvgm",
-        &[
-            "--page=1".to_string(),
-            "--bbox=min".to_string(),
-            "--exact".to_string(),
-            "--font-format=woff2".to_string(),
-            "-o".to_string(),
-            svg_path_arg,
-            dvi_path_arg,
-        ],
-        &compile_cwd,
-        LATEX_COMMAND_TIMEOUT_SECS,
-        &[],
-    )
-    .await?;
-
-    if dvisvgm_result.status_code != Some(0) {
-        let message = format_command_failure(
-            "dvisvgm",
-            dvisvgm_result.status_code,
-            &dvisvgm_result.stdout,
-            &dvisvgm_result.stderr,
-            None,
-            &working_dir,
-        );
-        publish_last_latex_compile_log(&working_dir);
-        let _ = fs::remove_dir_all(&working_dir);
-        return Err(message);
-    }
-
-    if !svg_path.exists() {
-        let message = format!(
-            "dvisvgm succeeded but SVG was not produced.\nworking_dir: {}",
-            working_dir.to_string_lossy()
-        );
-        publish_last_latex_compile_log(&working_dir);
-        let _ = fs::remove_dir_all(&working_dir);
-        return Err(message);
-    }
-
-    let svg = fs::read_to_string(&svg_path).map_err(|e| format!("Failed to read SVG: {e}"))?;
-    let svg = embed_local_svg_image_refs(&svg, &[compile_cwd.as_path(), working_dir.as_path()]);
-    publish_last_latex_compile_log(&working_dir);
-    let _ = fs::remove_dir_all(&working_dir);
-    Ok(svg)
-}
-
-#[tauri::command]
-fn desktop_read_last_compile_log() -> Result<String, String> {
-    let log_path = last_latex_compile_dir().join("input.log");
-    if !log_path.exists() {
-        return Ok(String::new());
-    }
-    fs::read_to_string(&log_path)
-        .map_err(|e| format!("Failed to read {}: {e}", log_path.to_string_lossy()))
 }
 
 #[tauri::command]
@@ -3426,10 +3018,7 @@ pub fn run() {
             desktop_check_codex_status,
             desktop_show_about_panel,
             desktop_install_codex,
-            desktop_check_latex_available,
-            desktop_compile_tikz,
             latex_pdf::desktop_compile_latex_pdf,
-            desktop_read_last_compile_log,
             desktop_open_text,
             desktop_open_binary,
             desktop_fetch_arxiv_source,
@@ -3792,15 +3381,13 @@ mod tests {
 
     use super::{
         associated_source_line, changed_watched_paths_for_event, collect_associated_file_paths,
-        collect_associated_file_paths_from_urls, embed_local_svg_image_refs,
+        collect_associated_file_paths_from_urls,
         has_supported_association_extension, map_unsaved_changes_dialog_result,
         validate_external_url,
     };
     use rfd::MessageDialogResult;
     use std::collections::HashSet;
-    use std::fs;
     use std::path::{Path, PathBuf};
-    use std::time::{SystemTime, UNIX_EPOCH};
     use url::Url;
 
     #[test]
@@ -3927,29 +3514,5 @@ mod tests {
                 PathBuf::from("/tmp/project/b.tex")
             ])
         );
-    }
-
-    #[test]
-    fn embeds_relative_svg_image_hrefs_as_data_uris() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "tikz-editor-svg-embed-{}-{nanos}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("ballot-paper.jpeg"), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
-
-        let svg = r#"<svg><image xlink:href="ballot-paper.jpeg"/><image href='missing.png'/><image href="https://example.com/a.png"/><image href="data:image/png;base64,abc"/></svg>"#;
-        let embedded = embed_local_svg_image_refs(svg, &[dir.as_path()]);
-
-        assert!(embedded.contains(r#"xlink:href="data:image/jpeg;base64,/9j/2Q==""#));
-        assert!(embedded.contains("href='missing.png'"));
-        assert!(embedded.contains(r#"href="https://example.com/a.png""#));
-        assert!(embedded.contains(r#"href="data:image/png;base64,abc""#));
-
-        fs::remove_dir_all(dir).unwrap();
     }
 }

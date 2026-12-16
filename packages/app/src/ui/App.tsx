@@ -397,6 +397,8 @@ function EditorApp() {
     activeRootId: string | null;
     fileRef: DocumentFileRef | null;
     overlayStep: number;
+    documentLengths: typeof snapshot.pictureDocumentLengths;
+    buildKey: string;
   } | null>(null);
   const [compiledSlide, setCompiledSlide] = useState<{
     source: string;
@@ -537,14 +539,18 @@ function EditorApp() {
   const handleOpenPngExportCommand = useCallback((svgResult: EmitSvgResult) => {
     setPngExportSvgResult(svgResult);
   }, []);
+  const documentBuildKey = activeDocumentFileRef?.provider === "desktop-fs" && activeDocumentFileRef.path
+    ? activeDocumentFileRef.path : activeDocumentId;
   const handleShowCompiledPictureCommand = useCallback(() => {
     setCompiledPictureSource({
       source,
       activeRootId,
       fileRef: activeDocumentFileRef,
-      overlayStep: activeDeckStep ?? 1
+      overlayStep: activeDeckStep ?? 1,
+      documentLengths: snapshot.pictureDocumentLengths,
+      buildKey: JSON.stringify([documentBuildKey, activeRootId])
     });
-  }, [activeDeckStep, activeDocumentFileRef, activeRootId, source]);
+  }, [activeDeckStep, activeDocumentFileRef, activeRootId, documentBuildKey, snapshot.pictureDocumentLengths, source]);
   const handleShowCompiledSlideCommand = useCallback(() => {
     const root = parseDocumentRootId(activeRootId ?? "");
     setCompiledSlide({
@@ -552,9 +558,9 @@ function EditorApp() {
       frameIndex: root?.kind === "beamer-frame" ? root.index : root?.kind === "beamer-frame-tikz" ? root.frameIndex : null,
       step: activeDeckStep ?? 1,
       fileRef: activeDocumentFileRef,
-      buildKey: activeDocumentFileRef?.provider === "desktop-fs" && activeDocumentFileRef.path ? activeDocumentFileRef.path : activeDocumentId
+      buildKey: documentBuildKey
     });
-  }, [activeDeckStep, activeDocumentFileRef, activeDocumentId, activeRootId, source]);
+  }, [activeDeckStep, activeDocumentFileRef, activeRootId, documentBuildKey, source]);
   const handleOpenSettingsCommand = useCallback(() => {
     setShowSettingsModal(true);
   }, []);
@@ -611,7 +617,7 @@ function EditorApp() {
     onOpenSvgExport: handleOpenSvgExportCommand,
     onOpenPngExport: handleOpenPngExportCommand,
     ...(platform.latex || platform.tikzJax !== false ? { onShowCompiledPicture: handleShowCompiledPictureCommand } : {}),
-    ...(platform.latex?.compileToPdf ? { onShowCompiledSlide: handleShowCompiledSlideCommand } : {}),
+    ...(platform.latex ? { onShowCompiledSlide: handleShowCompiledSlideCommand } : {}),
     onOpenSettings: handleOpenSettingsCommand,
     onCheckForUpdates: handleCheckForUpdatesCommand,
     updateCheckBusy: updateCheckBusy || updateModalPhase.status === "installing",
@@ -2279,10 +2285,13 @@ function EditorApp() {
             activeRootId={compiledPictureSource.activeRootId}
             documentFileRef={compiledPictureSource.fileRef}
             overlayStep={compiledPictureSource.overlayStep}
+            documentLengths={compiledPictureSource.documentLengths}
             onClose={() => { setCompiledPictureSource(null); }}
             {...(platform.latex === undefined ? {} : { latex: platform.latex })}
             showOpenInNewTab={!platform.id.startsWith("desktop")}
-            showLogToggle={platform.id.startsWith("desktop")}
+            buildKey={compiledPictureSource.buildKey}
+            allowFallback={platform.tikzJax !== false}
+            {...(platform.files?.exportFile ? { exportFile: platform.files.exportFile } : {})}
           />
         </Suspense>
       ) : null}

@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openPdfDocument, rasterizePdfAsset } from "../packages/app/src/pdf-asset-rasterizer";
+import { openPdfDocument, rasterizePdfAsset, warmPdfViewer } from "../packages/app/src/pdf-asset-rasterizer";
 
-const { getDocument } = vi.hoisted(() => ({ getDocument: vi.fn() }));
-vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({ getDocument, GlobalWorkerOptions: {} }));
+const { getDocument, workerStarted } = vi.hoisted(() => ({ getDocument: vi.fn(), workerStarted: vi.fn() }));
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+  getDocument, GlobalWorkerOptions: {},
+  PDFWorker: class {
+    promise = Promise.resolve();
+    constructor() { workerStarted(); }
+  }
+}));
 
 beforeEach(() => {
   getDocument.mockReset();
@@ -11,6 +17,24 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("PDF resource ownership", () => {
+  it("keeps one viewer worker across document lifetimes and copies the original bytes", async () => {
+    vi.stubGlobal("document", {});
+    const bytes = new Uint8Array([1, 2, 3]);
+    const destroy = vi.fn();
+    getDocument.mockReturnValue({ promise: Promise.resolve({ loadingTask: { destroy } }) });
+    warmPdfViewer();
+    await vi.waitFor(() => expect(workerStarted).toHaveBeenCalledOnce());
+    const first = await openPdfDocument(bytes);
+    await first.loadingTask.destroy();
+    await openPdfDocument(bytes);
+    const [a, b] = getDocument.mock.calls.map(([options]) => options);
+    expect(a.worker).toBeDefined();
+    expect(b.worker).toBe(a.worker);
+    expect(workerStarted).toHaveBeenCalledOnce();
+    expect(a.data).not.toBe(bytes);
+    expect(a.data).toEqual(bytes);
+  });
+
   it.each(["open", "rasterize"])("destroys a failed loading task in %s", async (operation) => {
     vi.stubGlobal("document", {});
     const error = new Error("Invalid PDF document");

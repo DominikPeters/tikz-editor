@@ -62,14 +62,8 @@ describe("default desktop bridge", () => {
 
   it("owns About, theme, and LaTeX native operations", async () => {
     mocks.invoke.mockImplementation(async (command: string) => {
-      if (command === "desktop_check_latex_available") {
-        return { available: true, details: "latex + dvisvgm" };
-      }
-      if (command === "desktop_compile_tikz") {
-        return "<svg />";
-      }
-      if (command === "desktop_read_last_compile_log") {
-        return "compile log";
+      if (command === "desktop_compile_latex_pdf") {
+        return { pdfBase64: "JVBERg==", marks: "", log: "compile log", hadErrors: false };
       }
       return undefined;
     });
@@ -77,19 +71,16 @@ describe("default desktop bridge", () => {
 
     await bridge.showAboutPanel();
     await bridge.setTheme("dark");
-    await expect(bridge.checkLatexAvailable()).resolves.toEqual({
-      available: true,
-      details: "latex + dvisvgm"
+    const latexDocument = "\\documentclass{standalone}";
+    const options = { engine: "pdflatex", buildKey: "document", picture: true } as const;
+    await expect(bridge.compileLatexPdf(latexDocument, options)).resolves.toEqual({
+      pdfBase64: "JVBERg==", marks: "", log: "compile log", hadErrors: false
     });
-    await expect(bridge.compileTikz("\\documentclass{standalone}")).resolves.toBe("<svg />");
-    await expect(bridge.readLastCompileLog()).resolves.toBe("compile log");
 
     expect(mocks.setTheme).toHaveBeenCalledWith("dark");
     expect(mocks.invoke.mock.calls).toEqual([
       ["desktop_show_about_panel", undefined],
-      ["desktop_check_latex_available", undefined],
-      ["desktop_compile_tikz", { latexDocument: "\\documentclass{standalone}", sourceDirectory: null }],
-      ["desktop_read_last_compile_log", undefined]
+      ["desktop_compile_latex_pdf", { latexDocument, ...options, sourceDirectory: null }]
     ]);
   });
 

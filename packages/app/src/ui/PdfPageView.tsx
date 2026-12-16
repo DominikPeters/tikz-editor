@@ -107,7 +107,8 @@ function renderPage(pdf: PdfDocument, number: number, box: Box, className: strin
       canvas.style.width = `${canvas.width / box.pixelRatio}px`;
       canvas.style.height = `${canvas.height / box.pixelRatio}px`;
       if (className) canvas.className = className;
-      const canvasContext = canvas.getContext("2d");
+      // WebKit can leave accelerated PDF canvases blank or mis-transform paths.
+      const canvasContext = canvas.getContext("2d", { willReadFrequently: true });
       if (!canvasContext) throw new Error("PDF rendering requires a 2D canvas context.");
       const task = pdfPage.render({ canvas, canvasContext, viewport });
       cancelTask = () => { task.cancel(); };

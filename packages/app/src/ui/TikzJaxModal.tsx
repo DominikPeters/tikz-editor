@@ -1,356 +1,192 @@
-import { useEffect, useRef, useState } from "react";
-import { Modal } from "./Modal";
-import type { PlatformLatex } from "../platform/types";
+import { useEffect, useState } from "react";
+import { formatDocumentRootId } from "@tikz-editor/core/document/root-id";
+import { createStandaloneLatexExportArtifact, prepareStandalonePicture, type CreateStandaloneLatexExportArtifactOptions } from "@tikz-editor/core/export/index";
+import { warmPdfViewer } from "../pdf-asset-rasterizer";
+import type { LatexPdfCompileResult, PlatformFileApi, PlatformLatex } from "../platform/types";
 import type { DocumentFileRef } from "../store/types";
-import { createStandaloneLatexExportArtifact } from "@tikz-editor/core/export/index";
+import { Modal } from "./Modal";
+import { PdfPageView } from "./PdfPageView";
+import { sourceDirectoryFromFileRef, useCompiledPdf } from "./useCompiledPdf";
+import { compiledPictureUrl, compileWithTikzJax, openPictureTab, svgContainsScript } from "./compiled-picture";
 import css from "./TikzJaxModal.module.css";
 
-const TIKZJAX_FONTS_CSS = "https://cdn.jsdelivr.net/npm/@drgrice1/tikzjax@1.0.0-beta24/dist/fonts.css";
-const TIKZJAX_JS = "https://cdn.jsdelivr.net/npm/@drgrice1/tikzjax@1.0.0-beta24/dist/tikzjax.js";
-const NATIVE_COMPILE_TIMEOUT_MS = 22000;
+const TIKZJAX_TIMEOUT_MS = 60000;
 
+type Preview =
+  | { phase: "compiling" }
+  | { phase: "error"; message: string }
+  | { phase: "pdf"; compiled: LatexPdfCompileResult }
+  | { phase: "svg"; url: string; loaded: boolean; hasScript: boolean };
 
-type LibState = "idle" | "loading" | "loaded" | "error";
-
-let _libState: LibState = "idle";
-let _libPromise: Promise<void> | null = null;
-
-function ensureTikzJaxLoaded(): Promise<void> {
-  if (_libState === "loaded") return Promise.resolve();
-  if (_libPromise) return _libPromise;
-
-  _libState = "loading";
-  _libPromise = new Promise<void>((resolve, reject) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = TIKZJAX_FONTS_CSS;
-    document.head.appendChild(link);
-
-    const script = document.createElement("script");
-    script.src = TIKZJAX_JS;
-    script.onload = () => {
-      _libState = "loaded";
-      resolve();
-    };
-    script.onerror = () => {
-      _libState = "idle";
-      _libPromise = null;
-      reject(new Error("Failed to load TikZJax from CDN"));
-    };
-    document.head.appendChild(script);
-  });
-
-  return _libPromise;
-}
-
-function latexSourceDirectoryFromFileRef(fileRef: DocumentFileRef | null | undefined): string | null {
-  if (fileRef?.provider !== "desktop-fs" || typeof fileRef.path !== "string") {
-    return null;
+function previewStatus(preview: Preview, native: boolean, pdfReady: boolean, renderError: string | null) {
+  switch (preview.phase) {
+    case "compiling":
+      return native ? "Compiling with pdfLaTeX…" : "Compiling with TikZJax…";
+    case "error":
+      if (!native) return "Could not display the compiled picture.";
+      return /Failed to spawn/u.test(preview.message)
+        ? "pdfLaTeX not found. Install MacTeX or TeX Live to compile pictures."
+        : "Native LaTeX compile failed.";
+    case "svg":
+      return preview.loaded ? null : "Loading image…";
+    case "pdf":
+      if (renderError) return "Can’t display the PDF. " + renderError;
+      if (!pdfReady) return "Loading PDF…";
+      return preview.compiled.hadErrors ? "pdfLaTeX reported errors. See the log." : null;
   }
-  const path = fileRef.path.trim();
-  if (!path) {
-    return null;
-  }
-  const separatorIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separatorIndex > 0 ? path.slice(0, separatorIndex) : null;
 }
-
-type Phase =
-  | "checking-native"
-  | "compiling-native"
-  | "native-error"
-  | "loading-lib"
-  | "lib-error"
-  | "rendering"
-  | "done";
 
 type TikzJaxModalProps = {
   source: string;
   activeRootId: string | null;
   documentFileRef?: DocumentFileRef | null;
+  buildKey: string;
   overlayStep?: number;
+  documentLengths?: CreateStandaloneLatexExportArtifactOptions["documentLengths"];
   onClose: () => void;
   latex?: PlatformLatex;
+  exportFile?: PlatformFileApi["exportFile"];
   showOpenInNewTab?: boolean;
-  showLogToggle?: boolean;
+  allowFallback?: boolean;
 };
 
 export function TikzJaxModal({
   source,
   activeRootId,
   documentFileRef = null,
+  buildKey,
   overlayStep = 1,
+  documentLengths,
   onClose,
   latex,
+  exportFile,
   showOpenInNewTab = true,
-  showLogToggle = false
+  allowFallback = true
 }: TikzJaxModalProps) {
-  const [phase, setPhase] = useState<Phase>(latex ? "checking-native" : "loading-lib");
-  const [nativeError, setNativeError] = useState<string | null>(null);
-  const [nativeLog, setNativeLog] = useState<string>("");
-  const [showLogView, setShowLogView] = useState(false);
-  const outputRef = useRef<HTMLDivElement | null>(null);
-  const svgMarkupRef = useRef<string | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const [preview, setPreview] = useState<Preview>({ phase: "compiling" });
+  const [showLog, setShowLog] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const native = fallback ? undefined : latex;
+  const compiled = preview.phase === "pdf" ? preview.compiled : null;
+  const { pdf, renderError, onRenderError } = useCompiledPdf(compiled?.pdf);
 
-  const renderSvgIntoOutput = (svg: string): void => {
-    svgMarkupRef.current = svg;
-    const output = outputRef.current;
-    if (!output) {
-      return;
-    }
-    output.innerHTML = svg;
-    const svgEl = output.querySelector("svg");
-    if (svgEl) {
-      svgEl.removeAttribute("width");
-      svgEl.removeAttribute("height");
-    }
-  };
-
-  // Try native LaTeX compilation if available
   useEffect(() => {
-    if (!latex) {
-      setPhase("loading-lib");
-      return;
-    }
-    let cancelled = false;
-    let pollId: number | null = null;
-    svgMarkupRef.current = null;
-    setShowLogView(false);
-    setNativeError(null);
-    setNativeLog("Probing native LaTeX toolchain...");
-    latex.checkAvailable().then((status) => {
-      if (cancelled) return;
-      const details = `Native LaTeX probe:\n${status.details}`;
-      if (!status.available) {
-        setNativeError("Native LaTeX is not available in this app environment.");
-        setNativeLog(details);
-        setPhase("native-error");
-        return;
-      }
-      const prefix = `${details}\n\nStarting compilation...`;
-      setNativeLog(prefix);
-      setPhase("compiling-native");
-      const latexDocument = createStandaloneLatexExportArtifact({
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timeout: number | undefined;
+    setPreview({ phase: "compiling" });
+    setShowLog(false);
+    setSaveError(null);
+    const compile = async (): Promise<Preview> => {
+      const selection = {
         source,
-        activeFigureId: activeRootId,
+        activeFigureId: activeRootId ?? formatDocumentRootId({ kind: "tikz-figure", index: 0 }),
         overlayStep,
-        documentClassOptions: ["dvisvgm", "border=2pt"]
-      }).text;
-      const readLastCompileLog = latex.readLastCompileLog;
-      if (typeof readLastCompileLog === "function") {
-        pollId = window.setInterval(() => {
-          void readLastCompileLog().then((logText) => {
-            if (cancelled) {
-              return;
-            }
-            if (!logText) {
-              return;
-            }
-            setNativeLog(`${prefix}\n\n--- input.log ---\n${logText}`);
-          }).catch(() => {
-            // Ignore log polling failures; compile result path remains authoritative.
-          });
-        }, 120);
+        ...(documentLengths ? { documentLengths } : {})
+      };
+      if (native) {
+        const document = createStandaloneLatexExportArtifact({ ...selection, documentClassOptions: ["border=2pt"] });
+        warmPdfViewer();
+        const result = await native.compileToPdf(document.text, {
+          engine: "pdflatex",
+          picture: true,
+          sourceDirectory: sourceDirectoryFromFileRef(documentFileRef),
+          buildKey
+        });
+        return { phase: "pdf", compiled: result };
       }
-      const compilePromise = latex.compileTikzToSvg(latexDocument, {
-        sourceDirectory: latexSourceDirectoryFromFileRef(documentFileRef)
-      });
-      const timeoutPromise = new Promise<string>((_resolve, reject) => {
-        const timeoutId = window.setTimeout(() => {
-          reject(new Error(`Native compile did not return within ${NATIVE_COMPILE_TIMEOUT_MS}ms.`));
-        }, NATIVE_COMPILE_TIMEOUT_MS);
-        void compilePromise.finally(() => { window.clearTimeout(timeoutId); });
-      });
-      return Promise.race([compilePromise, timeoutPromise]).then((svg) => {
-        if (cancelled) return;
-        setShowLogView(false);
-        if (pollId != null) {
-          window.clearInterval(pollId);
-        }
-        renderSvgIntoOutput(svg);
-        setPhase("done");
-      });
-    }).catch((error: unknown) => {
-      if (cancelled) return;
-      if (pollId != null) {
-        window.clearInterval(pollId);
-      }
-      const message = String(error);
-      setNativeError(message);
-      setNativeLog(message);
-      setPhase("native-error");
-    });
+      timeout = window.setTimeout(() => {
+        controller.abort();
+        setPreview({ phase: "error", message: "TikZJax compilation timed out." });
+      }, TIKZJAX_TIMEOUT_MS);
+      const svg = await compileWithTikzJax(prepareStandalonePicture(selection), signal);
+      return { phase: "svg", url: await compiledPictureUrl(svg), loaded: false, hasScript: svgContainsScript(svg) };
+    };
+    void compile().then((result) => {
+      if (!signal.aborted) setPreview(result);
+    }, (error: unknown) => {
+      if (!signal.aborted) setPreview({ phase: "error", message: error instanceof Error ? error.message : String(error) });
+    }).finally(() => { window.clearTimeout(timeout); });
     return () => {
-      cancelled = true;
-      if (pollId != null) {
-        window.clearInterval(pollId);
-      }
+      controller.abort();
+      window.clearTimeout(timeout);
     };
-  }, [activeRootId, documentFileRef, latex, overlayStep, source]);
+  }, [activeRootId, buildKey, documentFileRef, documentLengths, native, overlayStep, source]);
 
-  // TikZJax fallback path
-  useEffect(() => {
-    if (phase !== "loading-lib") return;
-    ensureTikzJaxLoaded().then(
-      () => { setPhase("rendering"); },
-      () => { setPhase("lib-error"); }
-    );
-  }, [phase]);
-
-  // Trigger TikZJax rendering once the library is ready
-  useEffect(() => {
-    if (phase !== "rendering") return;
-    const output = outputRef.current;
-    if (!output) return;
-
-    output.innerHTML = "";
-
-    const tikzScript = document.createElement("script");
-    tikzScript.type = "text/tikz";
-    tikzScript.textContent = source;
-
-    const container = document.createElement("div");
-    container.appendChild(tikzScript);
-    output.appendChild(container);
-
-    const onFinished = (e: Event) => {
-      if (output.contains(e.target instanceof Node ? e.target : null)) {
-        const svg = output.querySelector("svg");
-        if (svg) {
-          svg.removeAttribute("width");
-          svg.removeAttribute("height");
-        }
-        setPhase("done");
-        document.removeEventListener("tikzjax-load-finished", onFinished);
-      }
-    };
-    document.addEventListener("tikzjax-load-finished", onFinished);
-
-    return () => {
-      document.removeEventListener("tikzjax-load-finished", onFinished);
-    };
-  }, [phase, source]);
-
-  // Show progress/errors inside the same output panel while native compile is running/failing.
-  useEffect(() => {
-    const output = outputRef.current;
-    if (!output) return;
-    if (phase === "done" || phase === "rendering" || phase === "loading-lib") return;
-    const pre = document.createElement("pre");
-    pre.className = css.outputLog ?? "";
-    pre.textContent = nativeLog.length > 0 ? nativeLog : nativeError !== null && nativeError.length > 0 ? nativeError : "No diagnostic output.";
-    output.innerHTML = "";
-    output.appendChild(pre);
-    pre.scrollTop = pre.scrollHeight;
-  }, [nativeError, nativeLog, phase]);
-
-  useEffect(() => {
-    if (phase !== "done") return;
-    const output = outputRef.current;
-    if (!output) return;
-    if (showLogView) {
-      const pre = document.createElement("pre");
-      pre.className = css.outputLog ?? "";
-      pre.textContent = nativeLog || "No diagnostic output.";
-      output.innerHTML = "";
-      output.appendChild(pre);
-      pre.scrollTop = pre.scrollHeight;
-      return;
-    }
-    const svg = svgMarkupRef.current;
-    if (svg) {
-      renderSvgIntoOutput(svg);
-    }
-  }, [nativeLog, phase, showLogView]);
-
-  const statusText =
-    phase === "checking-native" ? "Checking LaTeX availability…" :
-    phase === "compiling-native" ? "Compiling with LaTeX…" :
-    phase === "loading-lib" ? "Loading TikZJax…" :
-    phase === "lib-error" ? "Failed to load TikZJax from CDN." :
-    phase === "native-error" ? "Native LaTeX compile failed." :
-    phase === "rendering" ? "Compiling…" :
-    null;
-
+  const statusText = previewStatus(preview, !!native, !!pdf, renderError);
+  const imageUrl = preview.phase === "svg" && preview.loaded ? preview.url : null;
   const downloadSvg = () => {
-    const svg = outputRef.current?.querySelector("svg");
-    if (!svg) return;
-    const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
-    const url = URL.createObjectURL(blob);
+    if (!imageUrl) return;
     const a = document.createElement("a");
-    a.href = url;
+    a.href = imageUrl;
     a.download = "tikz.svg";
     a.click();
-    URL.revokeObjectURL(url);
   };
-
-  const openInNewTab = () => {
-    const svg = outputRef.current?.querySelector("svg");
-    if (!svg) return;
-    const html = `<!DOCTYPE html>
-<html><head>
-<meta charset="utf-8">
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff}svg{width:auto;height:auto;max-width:90vw;max-height:90vh}</style>
-</head><body>${svg.outerHTML}</body></html>`;
-    const blob = new Blob([html], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+  const savePdf = async () => {
+    if (!compiled || !exportFile) return;
+    setSaveError(null);
+    try {
+      await exportFile([new Uint8Array(compiled.pdf)], { fileName: "tikz.pdf", mimeType: "application/pdf" });
+    } catch (error) {
+      setSaveError(`Could not save PDF: ${String(error)}`);
+    }
   };
 
   return (
-    <Modal
-      variant="panel"
-      onClose={onClose}
-      labelledBy="tikzjax-title"
-      draggable
-      resizable
-      closeOnBackdrop
-      initialWidth={760}
-      initialHeight={560}
-      className={css.dialog ?? ""}
-    >
-      <Modal.Header
-        title="Compiled Picture"
-        titleId="tikzjax-title"
-        draggable
-        showCloseButton
-        onClose={onClose}
-        closeAriaLabel="Close compiled picture"
-      />
-
-      {statusText ? (
-        <div className={css.statusBar} data-select="text">{statusText}</div>
-      ) : null}
-
-      {phase === "native-error" ? (
+    <Modal variant="panel" onClose={onClose} labelledBy="tikzjax-title" draggable resizable closeOnBackdrop
+      initialWidth={760} initialHeight={560} className={css.dialog ?? ""}>
+      <Modal.Header title="Compiled Picture" titleId="tikzjax-title" draggable showCloseButton
+        onClose={onClose} closeAriaLabel="Close compiled picture" />
+      {statusText ? <div className={css.statusBar} data-select="text" role="status">{statusText}</div> : null}
+      {saveError ? <div className={css.statusBar} role="alert">{saveError}</div> : null}
+      {native && allowFallback && (preview.phase === "error" || renderError) ? (
         <div className={css.fallbackRow}>
-          <Modal.SecondaryButton onClick={() => { setPhase("loading-lib"); }}>
+          <Modal.SecondaryButton onClick={() => { setFallback(true); }}>
             Continue with TikZJax Fallback
           </Modal.SecondaryButton>
         </div>
       ) : null}
-
       <Modal.Body padding="none">
-        <div className={css.output} ref={outputRef} />
+        <div className={css.output}>
+          {preview.phase === "error" ? <pre className={css.outputLog}>{preview.message}</pre>
+            : showLog && compiled ? <pre className={css.outputLog}>{compiled.log}</pre>
+            : compiled && pdf && !renderError ? (
+              <PdfPageView pdf={pdf} page={1} label="Compiled picture" className={css.pdfView ?? ""} onError={onRenderError} />
+            ) : preview.phase === "svg" ? (
+              <img className={css.picture} alt="Compiled picture" src={preview.url} draggable={false}
+                onLoad={() => { setPreview({ ...preview, loaded: true }); }}
+                onError={() => { setPreview({ phase: "error", message: "The compiler output could not be decoded as an SVG image." }); }}
+              />
+            ) : null}
+        </div>
       </Modal.Body>
-
+      {preview.phase === "svg" && preview.loaded && preview.hasScript ? (
+        <div className={css.statusBar}>
+          This SVG can run scripts when opened. Only open it if you trust the source.
+        </div>
+      ) : null}
       <Modal.Footer align="between">
         <div className={css.footerLeft}>
-          {showLogToggle && phase === "done" && nativeLog.trim().length > 0 ? (
-            <Modal.GhostButton onClick={() => { setShowLogView((prev) => !prev); }}>
-              {showLogView ? "Show Image" : "Show Log"}
+          {compiled?.log ? (
+            <Modal.GhostButton onClick={() => { setShowLog((prev) => !prev); }}>
+              {showLog ? "Show Image" : "Show Log"}
             </Modal.GhostButton>
           ) : null}
         </div>
         <div className={css.footerRight}>
-          {showOpenInNewTab ? (
-            <Modal.SecondaryButton disabled={phase !== "done"} onClick={openInNewTab}>
-              Open in New Tab
-            </Modal.SecondaryButton>
-          ) : null}
-          <Modal.PrimaryButton disabled={phase !== "done"} onClick={downloadSvg}>
-            Download SVG
-          </Modal.PrimaryButton>
+          {native ? exportFile && (
+            <Modal.PrimaryButton disabled={!compiled} onClick={() => { void savePdf(); }}>Save PDF…</Modal.PrimaryButton>
+          ) : (
+            <>
+              {showOpenInNewTab ? (
+                <Modal.SecondaryButton disabled={!imageUrl} onClick={() => { if (imageUrl) openPictureTab(imageUrl); }}>
+                  Open in New Tab
+                </Modal.SecondaryButton>
+              ) : null}
+              <Modal.PrimaryButton disabled={!imageUrl} onClick={downloadSvg}>Download SVG</Modal.PrimaryButton>
+            </>
+          )}
         </div>
       </Modal.Footer>
     </Modal>

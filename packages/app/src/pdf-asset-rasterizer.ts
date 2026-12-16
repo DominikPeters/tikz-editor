@@ -68,6 +68,31 @@ async function rasterizePdfWithPdfJs(request: PdfAssetRasterizeRequest): Promise
 
 export type PdfDocument = PdfJs.PDFDocumentProxy;
 
+// A viewer worker lives with the editor window. Passing it explicitly keeps
+// pdf.js from tearing it down when the user closes a single preview.
+let viewerWorker: PdfJs.PDFWorker | undefined;
+
+async function getViewerWorker(pdfjs: PdfJsModule) {
+  await configurePdfJsWorker(pdfjs);
+  if (pdfWorkerMode === "fake-worker") return null;
+  const worker = viewerWorker ??= new pdfjs.PDFWorker();
+  try {
+    await worker.promise;
+    return worker;
+  } catch (error) {
+    if (worker === viewerWorker) {
+      viewerWorker = undefined;
+      worker.destroy();
+    }
+    throw error;
+  }
+}
+
+/** Overlap viewer startup with TeX. Opening the document handles errors and fallback. */
+export function warmPdfViewer(): void {
+  void import("pdfjs-dist/legacy/build/pdf.mjs").then(getViewerWorker).catch(() => {});
+}
+
 /**
  * Opens a PDF to render several of its pages onto canvases, as a viewer
  * does: one parse for all of them. The caller destroys it.
@@ -79,10 +104,11 @@ export async function openPdfDocument(bytes: Uint8Array): Promise<PdfDocument> {
   }
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const open = async (): Promise<PdfDocument> => {
-    await configurePdfJsWorker(pdfjs);
+    const worker = await getViewerWorker(pdfjs);
     // pdf.js hands its data to the worker, so it gets a copy.
     const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(bytes),
+      ...(worker ? { worker } : {}),
       isOffscreenCanvasSupported: false,
       useWorkerFetch: false,
       ownerDocument,
@@ -90,8 +116,7 @@ export async function openPdfDocument(bytes: Uint8Array): Promise<PdfDocument> {
     try {
       return await loadingTask.promise;
     } catch (error) {
-      // No proxy is returned to the caller on failure, so the task still owns
-      // its worker and any partially decoded document.
+      // No proxy is returned on failure, so release the partial document here.
       await loadingTask.destroy();
       throw error;
     }

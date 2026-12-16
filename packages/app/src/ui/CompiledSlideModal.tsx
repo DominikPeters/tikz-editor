@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { beamerCompiledPages, createBeamerCompileDocument, type BeamerCompiledPages, type BeamerTexEngine } from "@tikz-editor/core/beamer/index";
 import { Modal } from "./Modal";
-import { openPdfDocument, type PdfDocument } from "../pdf-asset-rasterizer";
+import { sourceDirectoryFromFileRef, useCompiledPdf } from "./useCompiledPdf";
 import type { LatexPdfCompileResult, PlatformFileApi, PlatformLatex } from "../platform/types";
 import type { DocumentFileRef } from "../store/types";
 import { PdfPageView } from "./PdfPageView";
@@ -38,14 +38,11 @@ export function CompiledSlideModal({ source, frameIndex, step, documentFileRef, 
   const job = useMemo(() => createBeamerCompileDocument(source), [source]);
   const [state, setState] = useState<State>({ phase: "compiling" });
   const [page, setPage] = useState(1);
-  const [pdf, setPdf] = useState<PdfDocument | null>(null);
-  const [renderError, setRenderError] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     const compileToPdf = latex.compileToPdf;
-    if (!compileToPdf) return;
     let cancelled = false;
     const started = performance.now();
     const timer = window.setInterval(() => { setElapsed(Math.floor((performance.now() - started) / 1000)); }, 1000);
@@ -70,28 +67,7 @@ export function CompiledSlideModal({ source, frameIndex, step, documentFileRef, 
   }, [buildKey, documentFileRef, frameIndex, job, latex, step]);
 
   const compiled = state.phase === "done" ? state.compiled : null;
-  // One parse of the PDF serves every page the dialog shows.
-  useEffect(() => {
-    if (!compiled) return;
-    let cancelled = false;
-    let opened: PdfDocument | null = null;
-    openPdfDocument(compiled.pdf).then((document) => {
-      if (cancelled) {
-        void document.loadingTask.destroy();
-        return;
-      }
-      opened = document;
-      setPdf(document);
-    }, (error: unknown) => {
-      if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error));
-    });
-    return () => {
-      cancelled = true;
-      setPdf(null);
-      if (opened) void opened.loadingTask.destroy();
-    };
-  }, [compiled]);
-  const onRenderError = useCallback((message: string) => { setRenderError(message); }, []);
+  const { pdf, renderError, onRenderError } = useCompiledPdf(compiled?.pdf);
 
   const pageCount = compiled ? Math.max(compiled.pages.pageCount, 1) : 0;
   const go = (delta: number) => { setPage((current) => Math.min(Math.max(current + delta, 1), pageCount)); };
@@ -160,12 +136,6 @@ function pageLabel(pages: BeamerCompiledPages, page: number): string {
   const builds = pages.framePages.get(frame) ?? [];
   const build = builds.indexOf(page);
   return build >= 0 && builds.length > 1 ? `Slide ${frame + 1} · build ${build + 1} of ${builds.length}` : `Slide ${frame + 1}`;
-}
-
-function sourceDirectoryFromFileRef(fileRef: DocumentFileRef | null): string | null {
-  const path = fileRef?.provider === "desktop-fs" && typeof fileRef.path === "string" ? fileRef.path.trim() : "";
-  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separator > 0 ? path.slice(0, separator) : null;
 }
 
 function pdfFileName(fileRef: DocumentFileRef | null): string {

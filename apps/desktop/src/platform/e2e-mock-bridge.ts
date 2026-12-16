@@ -161,9 +161,6 @@ export function installDeterministicBridgeInPage(): void {
     onWindowCloseRequest: () => Promise.resolve(noOp),
     showContextMenu: () => Promise.resolve(),
     onContextMenuCommand: () => Promise.resolve(noOp),
-    checkLatexAvailable: () => Promise.resolve({ available: true, details: "desktop e2e mock" }),
-    compileTikz: () => Promise.resolve("<svg />"),
-    readLastCompileLog: () => Promise.resolve(""),
     compileLatexPdf: () => Promise.reject(new Error("desktop e2e mock: no TeX"))
   } satisfies DesktopBridge;
 

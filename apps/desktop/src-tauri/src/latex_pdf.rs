@@ -1,4 +1,4 @@
-//! Whole-document PDF compiles (Beamer decks), latexmk-style: a build
+//! PDF compiles (Beamer decks and standalone pictures), latexmk-style: a build
 //! directory kept per document, LaTeX rerun until its cross-references
 //! settle, BibTeX or Biber when the document asks for one, and no compile
 //! at all when neither the document nor any file it read has changed.
@@ -38,9 +38,9 @@ pub struct LatexPdfPayload {
     had_errors: bool,
 }
 
-fn build_dir_for(build_key: &str) -> PathBuf {
+fn build_dir_for(build_key: &str, picture: bool) -> PathBuf {
     latex_compile_working_dir()
-        .join("pdf")
+        .join(if picture { "picture" } else { "pdf" })
         .join(hash_text_for_revision(build_key))
 }
 
@@ -54,13 +54,15 @@ pub async fn desktop_compile_latex_pdf(
     engine: String,
     source_directory: Option<String>,
     build_key: String,
+    picture: Option<bool>,
     app: AppHandle,
 ) -> Result<LatexPdfPayload, String> {
     if !ENGINES.contains(&engine.as_str()) {
         return Err(format!("Unknown TeX engine: {engine}"));
     }
     let _guard = COMPILE_LOCK.lock().await;
-    let build_dir = build_dir_for(&build_key);
+    let picture = picture.unwrap_or(false);
+    let build_dir = build_dir_for(&build_key, picture);
     fs::create_dir_all(&build_dir).map_err(|e| {
         format!(
             "Failed to create build dir {}: {e}",
@@ -74,6 +76,7 @@ pub async fn desktop_compile_latex_pdf(
         &engine,
         source_dir.as_deref(),
         &build_dir,
+        picture,
     )
     .await
 }
@@ -111,6 +114,7 @@ async fn compile(
     engine: &str,
     source_dir: Option<&Path>,
     build_dir: &Path,
+    picture: bool,
 ) -> Result<LatexPdfPayload, String> {
     let compile_cwd = source_dir.unwrap_or(build_dir);
     let job = |extension: &str| build_dir.join(format!("{JOB}.{extension}"));
@@ -130,13 +134,21 @@ async fn compile(
         )
     })?;
 
-    let args = vec![
+    let mut args = vec![
         "-interaction=batchmode".to_string(),
         "-file-line-error".to_string(),
         "-recorder".to_string(),
         format!("-output-directory={}", build_dir.to_string_lossy()),
         job("tex").to_string_lossy().to_string(),
     ];
+    // Pictures retain the short timeout and stop on the first error. A missing
+    // graphic must not become a cached PDF with an empty placeholder.
+    let timeout = if picture {
+        args.insert(0, "-halt-on-error".to_string());
+        20
+    } else {
+        COMPILE_TIMEOUT_SECS
+    };
     let first = !job("aux").exists();
     let mut notes = String::new();
     let mut had_errors;
@@ -145,10 +157,10 @@ async fn compile(
         let _ = fs::remove_file(job("pdf"));
         let _ = fs::remove_file(job("marks"));
         let result = runner
-            .run(engine, &args, compile_cwd, COMPILE_TIMEOUT_SECS, &[])
+            .run(engine, &args, compile_cwd, timeout, &[])
             .await?;
         runs += 1;
-        if !job("pdf").exists() {
+        if !job("pdf").exists() || (picture && result.status_code != Some(0)) {
             return Err(format_command_failure(
                 engine,
                 result.status_code,
@@ -163,6 +175,14 @@ async fn compile(
             break;
         }
         let log = read_text_if_exists(&job("log"));
+        // Standalone pictures have no deck navigation or bibliography.
+        // Only rerun when TeX asks for another pass (e.g. for labels).
+        if picture {
+            if runs < MAX_TEX_RUNS && asks_rerun(&log) {
+                continue;
+            }
+            break;
+        }
         let mut rerun = (first && runs == 1) || asks_rerun(&log);
         let bibliography = run_bibliography(runner, build_dir, source_dir).await;
         rerun |= bibliography.bbl_changed;
@@ -536,6 +556,43 @@ mod tests {
     }
 
     #[test]
+    fn picture_and_slide_caches_are_separate() {
+        assert_ne!(build_dir_for("doc", true), build_dir_for("doc", false));
+    }
+
+    #[test]
+    fn standalone_picture_tracks_relative_graphics_and_recovers_from_missing_files() {
+        if !tex_tests() {
+            return;
+        }
+        let source = tempfile::tempdir().unwrap();
+        let build = tempfile::tempdir().unwrap();
+        let runner = ProcessRunner(Default::default());
+        let document = r"\documentclass[border=2pt]{standalone}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}\node {\includegraphics{figure.png}};\end{tikzpicture}
+\end{document}";
+        let run = || tauri::async_runtime::block_on(compile(
+            &runner, document, "pdflatex", Some(source.path()), build.path(), true,
+        ));
+        let graphic = source.path().join("figure.png");
+        assert!(run().is_err());
+        assert_eq!(runner.take(), ["pdflatex"]);
+        fs::write(&graphic, include_bytes!("../icons/32x32.png")).unwrap();
+        let first = run().unwrap();
+        assert!(!first.had_errors, "{}", first.log);
+        assert_eq!(runner.take(), ["pdflatex"]);
+        assert_eq!(run().unwrap().pdf_base64, first.pdf_base64);
+        assert!(runner.take().is_empty());
+        fs::write(&graphic, include_bytes!("../icons/128x128.png")).unwrap();
+        assert_ne!(run().unwrap().pdf_base64, first.pdf_base64);
+        assert_eq!(runner.take(), ["pdflatex"]);
+        fs::remove_file(&graphic).unwrap();
+        assert!(run().is_err());
+    }
+
+    #[test]
     fn compiles_once_then_only_for_changes_running_bibtex_when_citations_or_bib_files_change() {
         if !tex_tests() {
             return;
@@ -559,6 +616,7 @@ mod tests {
                 "pdflatex",
                 Some(&source),
                 &build,
+                false,
             ))
         };
 
@@ -621,6 +679,7 @@ mod tests {
             "pdflatex",
             Some(&source),
             &build,
+            false,
         ))
         .unwrap();
         assert!(!payload.had_errors, "{}", payload.log);

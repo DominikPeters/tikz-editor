@@ -116,13 +116,10 @@ function makeMockBridge() {
           }
         };
       },
-      checkLatexAvailable: async () => ({ available: true, details: "mock-latex" }),
-      compileTikz: async (latexDocument) => {
+      compileLatexPdf: async (latexDocument) => {
         latexDocuments.push(latexDocument);
-        return "<svg data-mock-latex=\"true\" />";
+        return { pdfBase64: "JVBERg==", marks: "", log: "mock compile log", hadErrors: false };
       },
-      readLastCompileLog: async () => "mock compile log",
-      compileLatexPdf: async () => ({ pdfBase64: "", marks: "", log: "mock compile log", hadErrors: false }),
       checkForUpdate: async () => updateAvailable
         ? {
             version: "0.2.0",
@@ -674,13 +671,11 @@ describe("desktop shell flows", () => {
     });
 
     await platform.window?.setTheme?.("dark");
-    await expect(platform.latex?.checkAvailable?.()).resolves.toEqual({
-      available: true,
-      details: "mock-latex"
+    await expect(platform.latex?.compileToPdf("\\documentclass{standalone}", {
+      engine: "pdflatex", buildKey: "doc", picture: true
+    })).resolves.toEqual({
+      pdf: new Uint8Array([37, 80, 68, 70]), marks: "", log: "mock compile log", hadErrors: false
     });
-    await expect(platform.latex?.compileTikzToSvg?.("\\documentclass{standalone}"))
-      .resolves.toContain("data-mock-latex");
-    await expect(platform.latex?.readLastCompileLog?.()).resolves.toBe("mock compile log");
 
     expect(mock.themeChanges).toEqual(["dark"]);
     expect(mock.latexDocuments).toEqual(["\\documentclass{standalone}"]);
