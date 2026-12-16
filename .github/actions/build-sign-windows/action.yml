@@ -107,7 +107,7 @@ runs:
         if-no-files-found: error
 
     - name: Sign application executable
-      uses: signpath/github-action-submit-signing-request@v2
+      uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
       with:
         api-token: ${{ inputs.api-token }}
         organization-id: ${{ inputs.organization-id }}
@@ -184,7 +184,7 @@ runs:
         if-no-files-found: error
 
     - name: Sign Windows installers and portable executable
-      uses: signpath/github-action-submit-signing-request@v2
+      uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
       with:
         api-token: ${{ inputs.api-token }}
         organization-id: ${{ inputs.organization-id }}
