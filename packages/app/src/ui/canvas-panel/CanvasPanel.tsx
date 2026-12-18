@@ -57,7 +57,9 @@ import { createTexNodeTextEngine } from "@tikz-editor/core/text/tex-node-text-en
 import { createTextLayoutContext, getTextLayoutReportProvider } from "@tikz-editor/core/text/layout-context";
 import type { NodeTextEngine,NodeTextLayoutKind } from "@tikz-editor/core/text/types";
 import { useShallow } from "zustand/react/shallow";
-import type { AppMenuCommandId } from "../../app-menu";
+import { APP_MENU_COMMAND_IDS, type AppMenuCommandId } from "../../app-menu";
+import relativeCss from "./RelativeChildPanel.module.css";
+import { RelativeChildPanel, type RelativeNodeChoice } from "./RelativeChildPanel";
 import { buildCanvasContextMenuDefinition } from "../../context-menu";
 import { buildEditParseOptions } from "../../edit-parse-options";
 import { getActiveEditorPlatform } from "../../platform/current";
@@ -470,6 +472,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     freehandSmoothingPx,
     bucketFillColor,
     selectedAddShape,
+    selectedAddMatrixPreset,
     selectedAddMatrixRows,
     selectedAddMatrixColumns,
     creationStrokeColor,
@@ -515,6 +518,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     freehandSmoothingPx: s.freehandSmoothingPx,
     bucketFillColor: s.bucketFillColor,
     selectedAddShape: s.selectedAddShape,
+    selectedAddMatrixPreset: s.selectedAddMatrixPreset,
     selectedAddMatrixRows: s.selectedAddMatrixRows,
     selectedAddMatrixColumns: s.selectedAddMatrixColumns,
     creationStrokeColor: s.creationStrokeColor,
@@ -3284,7 +3288,31 @@ export const CanvasPanel = memo(function CanvasPanel({
   );
 
   // A shape's Overlays commands act on the selection; the app's own bindings for them are placeholders.
-  const canvasMenuBindings = useMemo(() => ({ ...commandRuntime.bindings, ...SHAPE_OVERLAY_COMMANDS }), [commandRuntime.bindings]);
+  const [relativeParent, setRelativeParent] = useState<{ id: string; documentId: string; rootId: string | null } | null>(null);
+  const [relativePreviewId, setRelativePreviewId] = useState<string | null>(null);
+  const relativeNodeChoices = useMemo(() => {
+    const choices = new Map<string, RelativeNodeChoice>();
+    for (const target of nodeAnchorTargets) {
+      if (!target.nodeSourceId || target.freeCoordinate) continue;
+      const option = choices.get(target.nodeSourceId) ?? { id: target.nodeSourceId, name: target.nodeName, anchors: [] };
+      option.anchors.push(target);
+      choices.set(option.id, option);
+    }
+    return choices;
+  }, [nodeAnchorTargets]);
+  const relativeParentChoice = relativeParent?.documentId === activeDocumentId && relativeParent.rootId === activeRootId
+    ? relativeNodeChoices.get(relativeParent.id) : undefined;
+  const addRelativeChildBinding = {
+    enabled: selectedElementIds.size === 1 && [...selectedElementIds].some(id => relativeNodeChoices.has(id)),
+    run: () => {
+      const id = [...selectedElementIds][0];
+      if (!id || !relativeNodeChoices.has(id)) return;
+      setRelativePreviewId(null);
+      setRelativeParent({ id, documentId: activeDocumentId, rootId: activeRootId });
+    }
+  };
+  const canvasMenuBindings = { ...commandRuntime.bindings, ...SHAPE_OVERLAY_COMMANDS,
+    [APP_MENU_COMMAND_IDS.NODE_ADD_RELATIVE_CHILD]: addRelativeChildBinding };
   const { openCanvasContextMenuAt } = useCanvasContextMenuController({
     state: contextMenus,
     platform,
@@ -3371,6 +3399,7 @@ export const CanvasPanel = memo(function CanvasPanel({
     applyActionWithFeedback,
     pendingAddedSelectionRef,
     dispatch,
+    selectedAddMatrixPreset,
     selectedAddMatrixRows,
     selectedAddMatrixColumns,
     creationStrokeColor,
@@ -3846,6 +3875,17 @@ export const CanvasPanel = memo(function CanvasPanel({
   const guideHitStrokeWidth = 12 / Math.max(canvasTransform.scale, 1e-3);
   const snapStrokeWidth = 1 / Math.max(canvasTransform.scale, 1e-3);
   const snapCrossSize = 3 / Math.max(canvasTransform.scale, 1e-3);
+  const freeAnchorPointer = useRef<{ pointerId: number; x: number; y: number; source: string; documentId: string; start: WorldPoint } | null>(null);
+  const [freeAnchorPreview, setFreeAnchorPreview] = useState<{ handleId: string; world: WorldPoint } | null>(null);
+  const activeFreeAnchorHandleId = useEditorStore(state => state.activeHandleId);
+  const freeAnchorMarkers = useMemo(() => {
+    const handles = new Map(snapshot.editHandles.map(handle => [handle.id, handle]));
+    return (snapshot.semanticResult?.nodeAnchorTargets ?? []).flatMap(anchor => {
+      if (!anchor.freeCoordinate) return [];
+      const handle = anchor.coordinateHandleId ? handles.get(anchor.coordinateHandleId) : undefined;
+      return [{ anchor, handle }];
+    });
+  }, [snapshot.editHandles, snapshot.semanticResult?.nodeAnchorTargets]);
   const snapSourceNames = useMemo(() => {
     const names = new Map<string, string>();
     for (const target of snapshot.semanticResult?.nodeAnchorTargets ?? []) {
@@ -3859,6 +3899,8 @@ export const CanvasPanel = memo(function CanvasPanel({
 
   return (
     <>
+      <div className={relativeCss.canvasLayout}>
+      <div className={relativeCss.canvasColumn}>
       <CanvasPanelView
         beamerLinks={deckActiveFrame && !textEditingSession && toolMode === "select" && snapshot.source === source
           ? deckActiveFrame.layout.paragraphs.flatMap((paragraph) => (paragraph.links ?? []).map((link) => ({
@@ -3989,7 +4031,69 @@ export const CanvasPanel = memo(function CanvasPanel({
           index={deckObjectIndex} selected={deckSelectedObject} scale={canvasTransform.scale}
           svgRef={interactionSvgRef} closeText={closeTextEditingSession} />}
         topOverlay={deckActiveFrame && !snapshot.overlayLayer ? null
-          : <TikzImageCropOverlay svgRef={interactionSvgRef} scale={canvasTransform.scale} viewBox={svgResult?.viewBox ?? null} />}
+          : <>
+              <TikzImageCropOverlay svgRef={interactionSvgRef} scale={canvasTransform.scale} viewBox={svgResult?.viewBox ?? null} />
+              {relativeParentChoice && relativePreviewId ? (() => {
+                const bounds = sourceBoundsSvg.get(relativePreviewId);
+                return bounds ? <rect x={bounds.minX} y={bounds.minY} width={bounds.maxX - bounds.minX}
+                  height={bounds.maxY - bounds.minY} fill="none" stroke="#0e7490" strokeWidth={2 * handleStrokeWidth}
+                  pointerEvents="none" data-testid="relative-child-highlight" /> : null;
+              })() : null}
+              {toolMode === "select" && !pendingNodePositionTargetPick && svgResult ? freeAnchorMarkers.map(({ anchor, handle }) => {
+                const world = freeAnchorPreview && freeAnchorPreview.handleId === handle?.id ? freeAnchorPreview.world : anchor.world;
+                const p = worldToSvgPoint(world, svgResult.viewBox);
+                const selected = handle?.id === activeFreeAnchorHandleId;
+                const label = `${anchor.nodeName} (${(world.x / PT_PER_CM).toFixed(3)}, ${(world.y / PT_PER_CM).toFixed(3)}) cm`;
+                return <g key={anchor.nodeName}>
+                  <circle cx={p.x} cy={p.y} r={handleHalfSize * 1.3} strokeWidth={handleStrokeWidth}
+                    fill={selected ? "#0e7490" : "white"} stroke="#0e7490"
+                    style={{ pointerEvents: handle ? "all" : "none", cursor: handle ? "move" : "default" }}
+                    role={handle ? "button" : undefined} aria-label={label} aria-pressed={handle ? selected : undefined}
+                    data-testid="free-anchor-marker"
+                    onClick={event => { event.stopPropagation(); }}
+                    onPointerDown={handle ? event => {
+                      if (event.button !== 0) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      viewportRef.current?.focus({ preventScroll: true });
+                      dispatch({ type: "SELECT", id: handle.sourceRef.sourceId, additive: false });
+                      dispatch({ type: "SET_ACTIVE_HANDLE", handleId: handle.id });
+                      const start = resolveWorldFromViewportClient(clientPoint(px(event.clientX), px(event.clientY)));
+                      if (!start) return;
+                      freeAnchorPointer.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, source, documentId: activeDocumentId, start };
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    } : undefined}
+                    onPointerMove={handle ? event => {
+                      const gesture = freeAnchorPointer.current;
+                      if (gesture?.pointerId !== event.pointerId || gesture.source !== source || gesture.documentId !== activeDocumentId) return;
+                      event.stopPropagation();
+                      const point = resolveWorldFromViewportClient(clientPoint(px(event.clientX), px(event.clientY)));
+                      if (point) setFreeAnchorPreview({ handleId: handle.id, world: makeWorldPoint(
+                        pt(anchor.world.x + point.x - gesture.start.x), pt(anchor.world.y + point.y - gesture.start.y)
+                      ) });
+                    } : undefined}
+                    onLostPointerCapture={() => { freeAnchorPointer.current = null; setFreeAnchorPreview(null); }}
+                    onPointerUp={handle ? event => {
+                      const gesture = freeAnchorPointer.current;
+                      if (gesture?.pointerId !== event.pointerId) return;
+                      event.stopPropagation();
+                      freeAnchorPointer.current = null;
+                      setFreeAnchorPreview(null);
+                      const state = useEditorStore.getState();
+                      if (gesture.source !== state.source || gesture.documentId !== state.activeDocumentId ||
+                          Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 3) return;
+                      const point = resolveWorldFromViewportClient(clientPoint(px(event.clientX), px(event.clientY)));
+                      if (point) applyActionWithFeedback({ kind: "moveHandle", handleId: handle.id, newWorld: makeWorldPoint(
+                        pt(anchor.world.x + point.x - gesture.start.x), pt(anchor.world.y + point.y - gesture.start.y)
+                      ) });
+                    } : undefined}>
+                    <title>{label}</title>
+                  </circle>
+                  {selected ? <text x={p.x + 2 * handleHalfSize} y={p.y - handleHalfSize}
+                    fontSize={3 * handleHalfSize} fill="#0e7490" pointerEvents="none">{label}</text> : null}
+                </g>;
+              }) : null}
+            </>}
         deckBuildSelectionRects={deckBuildSelectionRects}
         stepTags={stepTagList.length ? { tags: stepTagList, all: overlaysPanelShown,
           hover: toolMode === "select" && activeCanvasDragKind == null && !textEditingSession } : null}
@@ -4019,7 +4123,8 @@ export const CanvasPanel = memo(function CanvasPanel({
         onContextMenuClose={() => { setContextMenuState(null); }}
         onContextMenuCommandRun={(commandId: AppMenuCommandId, origin: CommandOrigin) => {
           const shapeOverlay = SHAPE_OVERLAY_COMMANDS[commandId];
-          if (shapeOverlay) void shapeOverlay.run(origin);
+          if (commandId === APP_MENU_COMMAND_IDS.NODE_ADD_RELATIVE_CHILD) addRelativeChildBinding.run();
+          else if (shapeOverlay) void shapeOverlay.run(origin);
           else commandRuntime.runCommand(commandId, origin);
           setContextMenuState(null);
         }}
@@ -4056,6 +4161,22 @@ export const CanvasPanel = memo(function CanvasPanel({
         themePreviewUrl={themePreviewUrl}
         RULER_SIZE={RULER_SIZE}
       />
+      </div>
+      {relativeParentChoice ? <RelativeChildPanel key={`${activeDocumentId}:${relativeParentChoice.id}`} parent={relativeParentChoice}
+        choices={[...relativeNodeChoices.values()].filter(choice => choice.id !== relativeParentChoice.id)}
+        onPreview={setRelativePreviewId}
+        onClose={() => { setRelativePreviewId(null); setRelativeParent(null); }}
+        onApply={({ childId, anchor, dxPt, dyPt, text }) => {
+          const target = relativeParentChoice.anchors.find(candidate => candidate.anchor === anchor);
+          if (!target || snapshot.source !== source) return "The canvas is updating. Try again after rendering.";
+          const parent = { nodeName: target.nodeName, nodeSourceId: relativeParentChoice.id, anchor };
+          const result = applyActionWithFeedback(childId ? {
+            kind: "positionNodeRelativeTo", nodeId: childId, targetNodeName: parent.nodeName,
+            targetNodeSourceId: parent.nodeSourceId, offset: { anchor, dxPt, dyPt }
+          } : { kind: "addRelativeNode", parent, at: target.world, dxPt, dyPt, text });
+          return result.sourceChanged ? null : "Binding could not be changed. An existing child must be declared after the parent.";
+        }} /> : null}
+      </div>
       {deckOverlayMenu.menu}
       {equationModalTarget ? (
         <Suspense fallback={null}>

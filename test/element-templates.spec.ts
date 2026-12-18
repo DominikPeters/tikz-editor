@@ -15,6 +15,25 @@ import { fragment } from "./fragment-helpers.js";
 const cm = (value: number) => value * PT_PER_CM;
 
 describe("element templates", () => {
+  it("generates named, independently rendered scientific matrix cells", async () => {
+    const snippet = generateElementSource(
+      { kind: "matrix", name: "R", rows: 6, columns: 6, preset: "upper-triangular" },
+      wp(0, 0), identityPoints
+    );
+    expect(snippet).toContain("(R) at (0,0)");
+    expect(snippet).toContain("|[fill=orange!85!yellow]| {}");
+    expect(snippet).toContain("\\cdots");
+    expect(snippet).toContain("\\ddots");
+    const source = ["\\begin{tikzpicture}", snippet, "\\end{tikzpicture}"].join("\n");
+    const rendered = await renderTikzToSvg(source);
+    expect(rendered.svg.svg).toContain("<svg");
+    const cells = rendered.semantic.scene.elements.flatMap((element) => element.matrixCell ? [element.matrixCell.cellSourceId] : []);
+    expect(new Set(cells).size).toBe(36);
+    expect(rendered.semantic.nodeAnchorTargets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ nodeName: "R-1-1" }),
+      expect.objectContaining({ nodeName: "R-6-6" })
+    ]));
+  });
   it("generates a node snippet at a world-space position", () => {
     const snippet = generateElementSource(
       { kind: "node", text: "Hello" },

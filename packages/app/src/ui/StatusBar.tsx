@@ -414,6 +414,7 @@ function resolveToolCreateModifierHint(toolMode: ToolMode, keys: ModifierKeyLabe
     case "addLine":
     case "addCircle":
     case "addArrow":
+    case "addCoordinate":
     case "addBezier":
       return snapHint;
   }

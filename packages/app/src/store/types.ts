@@ -11,6 +11,7 @@ import type {
   AssistantTurnStatus
 } from "../platform/types";
 import type { DocumentKind } from "@tikz-editor/core/document/kind";
+import type { ScientificMatrixPreset } from "@tikz-editor/core/edit/scientific-matrix";
 import type { CanvasViewPreferences } from "./canvas-view-preferences";
 
 export type ToolMode =
@@ -28,6 +29,7 @@ export type ToolMode =
   | "addEllipse"
   | "addCircle"
   | "addArrow"
+  | "addCoordinate"
   | "addBezier";
 export type CanvasDragKind = "element" | "resize" | "rotate" | "handle" | "pan" | "marquee" | "tool-create";
 export type CanvasAid = "grid" | "rulers" | "guides" | "transparencyGrid" | "documentBounds";
@@ -259,6 +261,7 @@ export type WorkspaceEphemeralState = {
   freehandSmoothingPx: number;
   bucketFillColor: string;
   selectedAddShape: Exclude<NodeShapePresetId, "custom">;
+  selectedAddMatrixPreset: ScientificMatrixPreset | null;
   selectedAddMatrixRows: number;
   selectedAddMatrixColumns: number;
   creationStrokeColor: string;
@@ -366,6 +369,7 @@ export type EditorState = {
   freehandSmoothingPx: number;
   bucketFillColor: string;
   selectedAddShape: Exclude<NodeShapePresetId, "custom">;
+  selectedAddMatrixPreset: ScientificMatrixPreset | null;
   selectedAddMatrixRows: number;
   selectedAddMatrixColumns: number;
   creationStrokeColor: string;
@@ -551,7 +555,7 @@ export type EditorAction =
   | { type: "SET_FREEHAND_SMOOTHING"; value: number }
   | { type: "SET_BUCKET_FILL_COLOR"; value: string }
   | { type: "SET_ADD_SHAPE_PRESET"; value: Exclude<NodeShapePresetId, "custom"> }
-  | { type: "SET_ADD_MATRIX_PRESET"; rows: number; columns: number }
+  | { type: "SET_ADD_MATRIX_PRESET"; rows: number; columns: number; preset?: ScientificMatrixPreset }
   | { type: "SET_CREATION_STROKE_COLOR"; value: string }
   | { type: "SET_CREATION_FILL_COLOR"; value: string }
   | { type: "SET_ACTIVE_INSPECTOR_EDIT"; documentId: string | null }

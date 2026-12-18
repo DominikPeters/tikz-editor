@@ -15,6 +15,7 @@ import {
   ChartIcon,
   type ToolPopupKind
 } from "./tool-config";
+import { SCIENTIFIC_MATRIX_PRESETS, type ScientificMatrixPreset } from "@tikz-editor/core/edit/scientific-matrix";
 import { CHART_KINDS } from "@tikz-editor/core/edit/pgfplots/chart-kinds";
 import { CHART_KIND_COMMAND_IDS } from "../app-menu/chart-menu";
 import type { AppMenuCommandId } from "../app-menu";
@@ -71,8 +72,9 @@ export function Toolbar({ updateChip = null, onPresentationOptions, onRunCommand
   const [openPopupMode, setOpenPopupMode] = useState<ToolMode | null>(null);
   const [chartPopupOpen, setChartPopupOpen] = useState(false);
   const [bucketPopupClosePending, setBucketPopupClosePending] = useState(false);
+  const [matrixStyle, setMatrixStyle] = useState<ScientificMatrixPreset | "plain">("plain");
   const [matrixHoverSize, setMatrixHoverSize] = useState<{ rows: number; columns: number } | null>(null);
-  const matrixPreviewRows = matrixHoverSize?.rows ?? selectedAddMatrixRows;
+  const matrixPreviewRows = matrixStyle === "row-vector" ? 1 : matrixHoverSize?.rows ?? selectedAddMatrixRows;
   const matrixPreviewColumns = matrixHoverSize?.columns ?? selectedAddMatrixColumns;
   const isDesktop = getActiveEditorPlatform().id.startsWith("desktop");
   const isMacDesktop = isDesktop && isMacLikePlatform();
@@ -156,11 +158,24 @@ export function Toolbar({ updateChip = null, onPresentationOptions, onRunCommand
     }
     {
       const maxColumns = 10;
-      const maxRows = 8;
+      const maxRows = matrixStyle === "row-vector" ? 1 : 8;
       const isSelected = (row: number, column: number): boolean =>
         row <= matrixPreviewRows && column <= matrixPreviewColumns;
       return (
         <ToolbarPopupSection title={`Insert Matrix (${matrixPreviewColumns} x ${matrixPreviewRows})`}>
+          <label>
+            Style{" "}
+            <select
+              aria-label="Matrix style"
+              value={matrixStyle}
+              onChange={(event) => {
+                setMatrixStyle(SCIENTIFIC_MATRIX_PRESETS.find((preset) => preset.id === event.target.value)?.id ?? "plain");
+              }}
+            >
+              <option value="plain">Plain</option>
+              {SCIENTIFIC_MATRIX_PRESETS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
           <div
             className={popupCss.matrixPicker}
             data-testid="toolbar-matrix-picker-grid"
@@ -179,7 +194,10 @@ export function Toolbar({ updateChip = null, onPresentationOptions, onRunCommand
                     onMouseEnter={() => { setMatrixHoverSize({ rows: row, columns: column }); }}
                     onFocus={() => { setMatrixHoverSize({ rows: row, columns: column }); }}
                     onClick={() => {
-                      dispatch({ type: "SET_ADD_MATRIX_PRESET", rows: row, columns: column });
+                      dispatch({
+                        type: "SET_ADD_MATRIX_PRESET", rows: matrixStyle === "row-vector" ? 1 : row, columns: column,
+                        ...(matrixStyle === "plain" ? {} : { preset: matrixStyle })
+                      });
                       dispatch({ type: "SET_TOOL_MODE", mode: "addMatrix" });
                       setMatrixHoverSize(null);
                       setOpenPopupMode(null);

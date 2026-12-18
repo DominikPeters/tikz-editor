@@ -167,6 +167,11 @@ export function canvasLength(value: Pt, unit: Exclude<CanvasLengthUnit, "em" | "
   return optionValue(`${formatNumber(value / PT_PER_UNIT[unit], { fractionDigits })}${unit}`);
 }
 
+/** A relative vector written in the picture's local TeX point axes. */
+export function localPointOffset(dx: Pt, dy: Pt): TikzFragment {
+  return asFragment(`(${canvasLength(dx).text},${canvasLength(dy).text})`);
+}
+
 /** A plain ratio or fraction: `pos=`, opacity, `looseness`. */
 export function ratio(value: number, fractionDigits = 3): OptionValue {
   return optionValue(formatNumber(value, { fractionDigits }));

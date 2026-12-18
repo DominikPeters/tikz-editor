@@ -144,15 +144,33 @@ function shortenEndpointCommands(commands: ScenePathCommand[], start: number, en
     };
   };
   const segments = commandsToSegments(commands);
-  const tail = segments.length > 0 ? segments[segments.length - 1] : undefined;
+  let tail = segments.at(-1);
+  // An aligned orthogonal connector can emit an extra zero-length line.
+  // Shorten the last visible leg, without changing fully degenerate paths.
+  if (tail?.kind === "L" && tail.length <= EPSILON) {
+    let visibleTail = segments.length - 1;
+    while (visibleTail >= 0) {
+      const segment = requireArrayValue(segments, visibleTail);
+      if (segment.kind !== "L" || segment.length > EPSILON) break;
+      visibleTail--;
+    }
+    if (visibleTail >= 0 && (segments[visibleTail]?.length ?? 0) > EPSILON) {
+      commands.length -= segments.length - 1 - visibleTail;
+      tail = segments[visibleTail];
+    }
+  }
+  const endCommand = requireArrayValue(commands, commands.length - 1);
+  if (endCommand.kind === "Z") {
+    return { commands, appliedStartShortening: 0, appliedEndShortening: 0, originalLength };
+  }
   const endReferences = tail?.kind === "C" ? [tail.command.c2, tail.command.c1, tail.from] : tail ? [tail.from] : [];
-  const endFrameForward = frame(last.to, endReferences, requestedEnd, false);
-  if (last.kind !== "M" && requestedEnd !== 0) {
+  const endFrameForward = frame(endCommand.to, endReferences, requestedEnd, false);
+  if (endCommand.kind !== "M" && requestedEnd !== 0) {
     // PGF normalizes a zero vector upward for line-at-distance, while its
     // arrow transform independently points upward at the original point.
-    const degenerate = !endReferences.some(point => Math.hypot(point.x - last.to.x, point.y - last.to.y) > EPSILON);
-    last.to = degenerate
-      ? worldPoint(pt(last.to.x), pt(last.to.y + requestedEnd))
+    const degenerate = !endReferences.some(point => Math.hypot(point.x - endCommand.to.x, point.y - endCommand.to.y) > EPSILON);
+    endCommand.to = degenerate
+      ? worldPoint(pt(endCommand.to.x), pt(endCommand.to.y + requestedEnd))
       : endFrameForward.point;
   }
   const afterEndSegments = commandsToSegments(commands);

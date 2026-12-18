@@ -227,14 +227,15 @@ const TOOL_COPY: Record<ToolPreviewMode, { name?: string; description: ReactNode
   }
 };
 
-const TOOL_CATALOG = TOOL_BUTTONS.map((button) => {
-  const mode: ToolPreviewMode = button.mode;
-  return {
+const TOOL_CATALOG = TOOL_BUTTONS.flatMap((button) => {
+  const mode = button.mode;
+  if (mode === "addCoordinate") return [];
+  return [{
     ...button,
     name: TOOL_COPY[mode].name ?? button.label,
     description: TOOL_COPY[mode].description,
     preview: LANDING_TOOL_SVGS[mode]
-  };
+  }];
 });
 
 const FEATURE_GROUPS = [

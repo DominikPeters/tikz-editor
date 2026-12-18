@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { clientPoint as makeClientPoint, worldPoint, pt, px } from "@tikz-editor/core/coords/index";
 import { buildSnapContext, pointerSnapLines, resolveSnapSettings, snapToolPointer, type SnapGuideInput, type SnapLine, type SnapSettingsPatch } from "@tikz-editor/core/edit/snapping";
+import type { ScientificMatrixPreset } from "@tikz-editor/core/edit/scientific-matrix";
 import type { NodeAnchorTarget } from "@tikz-editor/core/semantic/types";
 import type { ClientPoint, WorldBounds, WorldPoint } from "../coords/types";
 import { clientToViewport } from "../coords/convert";
@@ -75,6 +76,7 @@ export type UseCanvasToolInteractionsArgs = {
   applyActionWithFeedback: ApplyActionWithFeedbackFn;
   pendingAddedSelectionRef: MutableRefObject<PendingAddedSelection | null>;
   dispatch: CanvasDispatch;
+  selectedAddMatrixPreset: ScientificMatrixPreset | null;
   selectedAddMatrixRows: number;
   selectedAddMatrixColumns: number;
   creationStrokeColor: string;
@@ -129,6 +131,7 @@ export function useCanvasToolInteractions(args: UseCanvasToolInteractionsArgs) {
     applyActionWithFeedback,
     pendingAddedSelectionRef,
     dispatch,
+    selectedAddMatrixPreset,
     selectedAddMatrixRows,
     selectedAddMatrixColumns,
     creationStrokeColor,
@@ -354,6 +357,19 @@ export function useCanvasToolInteractions(args: UseCanvasToolInteractionsArgs) {
         setToolCursorWorld(resolvedStart);
         event.preventDefault();
 
+        if (toolMode === "addCoordinate") {
+          event.stopPropagation();
+          const result = applyActionWithFeedback({ kind: "addElement", template: { kind: "coordinate" }, at: resolvedStart });
+          if (result.sourceChanged) {
+            suppressNextBackgroundClickRef.current = true;
+            dispatch({ type: "SET_TOOL_MODE", mode: "select" });
+            setToolCursorWorld(null);
+            setSnapLines([]);
+            setDragTooltip(null);
+          }
+          return;
+        }
+
         if (toolMode === "addFreehand") {
           const nextFreehandDraft = createFreehandToolDraft(resolvedStart, canvasTransform.scale);
           setPathDraft(null);
@@ -563,7 +579,8 @@ export function useCanvasToolInteractions(args: UseCanvasToolInteractionsArgs) {
                   kind: "matrix",
                   rows: selectedAddMatrixRows,
                   columns: selectedAddMatrixColumns,
-                  matrixKind: "nodes"
+                  matrixKind: "nodes",
+                  ...(selectedAddMatrixPreset ? { preset: selectedAddMatrixPreset } : {})
                 }
               : { kind: "node", strokeColor: creationStrokeColor },
             at: nodeAt
@@ -665,6 +682,7 @@ export function useCanvasToolInteractions(args: UseCanvasToolInteractionsArgs) {
       queueSelectionForAddedElement,
       setDragState,
       setNodeAnchorOverlay,
+      selectedAddMatrixPreset,
       selectedAddMatrixRows,
       selectedAddMatrixColumns,
       snapshot.source,

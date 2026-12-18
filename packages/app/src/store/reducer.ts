@@ -74,6 +74,7 @@ function initialUiState(canvasViewPreferences: CanvasViewPreferences): Workspace
     freehandSmoothingPx: DEFAULT_FREEHAND_SMOOTHING_PX,
     bucketFillColor: DEFAULT_BUCKET_FILL_COLOR,
     selectedAddShape: DEFAULT_ADD_SHAPE_PRESET,
+    selectedAddMatrixPreset: null,
     selectedAddMatrixRows: DEFAULT_ADD_MATRIX_ROWS,
     selectedAddMatrixColumns: DEFAULT_ADD_MATRIX_COLUMNS,
     creationStrokeColor: DEFAULT_CREATION_STROKE_COLOR,
@@ -1492,11 +1493,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case "SET_ADD_MATRIX_PRESET": {
       const rows = Math.max(1, Math.floor(action.rows));
       const columns = Math.max(1, Math.floor(action.columns));
-      if (ui.selectedAddMatrixRows === rows && ui.selectedAddMatrixColumns === columns) {
+      const preset = action.preset ?? null;
+      if (ui.selectedAddMatrixRows === rows && ui.selectedAddMatrixColumns === columns && ui.selectedAddMatrixPreset === preset) {
         return state;
       }
       ui = {
         ...ui,
+        selectedAddMatrixPreset: preset,
         selectedAddMatrixRows: rows,
         selectedAddMatrixColumns: columns
       };

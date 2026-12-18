@@ -1003,6 +1003,13 @@ export function collectNodeAnchorTargets(context: SemanticContext): NodeAnchorTa
       addTarget(entry.anchor, entry.world);
     }
   }
+  for (const [name, world] of context.namedCoordinates) {
+    if (name !== "current page" && !name.includes(".") && !context.namedNodeGeometries.get(name)) {
+      const coordinateHandleId = context.namedCoordinateRewriteHandles.get(name);
+      targets.push({ nodeName: name, anchor: "center", world, tier: "basic", freeCoordinate: true,
+        ...(coordinateHandleId === undefined ? {} : { coordinateHandleId }) });
+    }
+  }
 
   return targets;
 }

@@ -968,6 +968,7 @@ export function createEditorCommandRuntime(input: RuntimeInput): EditorCommandRu
       enabled: canAddAdornment && onAddNodeAdornment != null,
       run: () => onAddNodeAdornment?.("pin")
     },
+    [APP_MENU_COMMAND_IDS.NODE_ADD_RELATIVE_CHILD]: { enabled: false, run: () => {} },
     [APP_MENU_COMMAND_IDS.NODE_POSITION_RELATIVE_TO]: {
       enabled: nodePositioningAction === "position-relative" && onPositionNodeRelativeTo != null,
       run: () => onPositionNodeRelativeTo?.()

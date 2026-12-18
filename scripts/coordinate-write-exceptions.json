@@ -1,6 +1,14 @@
 [
   {
     "rule": "F2",
+    "symbol": "sourceSlice",
+    "file": "apps/web/src/local-bridge.ts",
+    "declaration": "run.patches.replacement",
+    "count": 1,
+    "expression": "sourceSlice(source, newSpan)"
+  },
+  {
+    "rule": "F2",
     "symbol": "editedSlice",
     "file": "packages/app/src/edit-execution.ts",
     "declaration": "executeDocumentEdit.replacement",
@@ -1084,7 +1092,7 @@
     "symbol": "userText",
     "file": "packages/core/src/edit/element-templates.ts",
     "declaration": "generateElementSource",
-    "count": 3,
+    "count": 5,
     "expression": "userText(template.shape, \"inspector-value\")"
   },
   {
@@ -1110,6 +1118,14 @@
     "declaration": "insertElementIntoSource",
     "count": 1,
     "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
+    "file": "packages/core/src/edit/element-templates.ts",
+    "declaration": "relativePlacementCoordinate.target",
+    "count": 1,
+    "expression": "userText(`${relativeTo.nodeName}.${relativeTo.anchor ?? \"center\"}`, \"node-reference\")"
   },
   {
     "rule": "F2",
@@ -1378,10 +1394,42 @@
   {
     "rule": "F2",
     "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/chart-type.ts",
+    "declaration": "applyChangeChartTypeAction.replacements.fragment",
+    "count": 1,
+    "expression": "userText(edit.text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/group-inspector.ts",
+    "declaration": "applyGroupPlotSetProperty.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
     "file": "packages/core/src/edit/pgfplots/inspector.ts",
     "declaration": "applyPgfplotsSetProperty.fragment",
     "count": 1,
     "expression": "userText(text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/inspector.ts",
+    "declaration": "applyPgfplotsSetProperty.newSource",
+    "count": 1,
+    "expression": "unchangedSource(source)"
+  },
+  {
+    "rule": "F2",
+    "symbol": "unchangedSource",
+    "file": "packages/core/src/edit/pgfplots/inspector.ts",
+    "declaration": "applyPlotMark.newSource",
+    "count": 2,
+    "expression": "unchangedSource(source)"
   },
   {
     "rule": "F2",
@@ -1490,6 +1538,14 @@
   {
     "rule": "F2",
     "symbol": "userText",
+    "file": "packages/core/src/edit/pgfplots/plot-data.ts",
+    "declaration": "applyEditPlotDataAction.replacements.fragment",
+    "count": 1,
+    "expression": "userText(edit.text, \"inspector-value\")"
+  },
+  {
+    "rule": "F2",
+    "symbol": "userText",
     "file": "packages/core/src/edit/pgfplots/templates.ts",
     "declaration": "ensurePgfplotsSetup",
     "count": 2,
@@ -1502,38 +1558,6 @@
     "declaration": "pgfplotsPreambleInsertions.text",
     "count": 1,
     "expression": "userText(text, \"pasted-tikz\")"
-  },
-  {
-    "rule": "F2",
-    "symbol": "userText",
-    "file": "packages/core/src/edit/pgfplots/chart-type.ts",
-    "declaration": "applyChangeChartTypeAction.replacements.fragment",
-    "count": 1,
-    "expression": "userText(edit.text, \"inspector-value\")"
-  },
-  {
-    "rule": "F2",
-    "symbol": "userText",
-    "file": "packages/core/src/edit/pgfplots/plot-data.ts",
-    "declaration": "applyEditPlotDataAction.replacements.fragment",
-    "count": 1,
-    "expression": "userText(edit.text, \"inspector-value\")"
-  },
-  {
-    "rule": "F2",
-    "symbol": "unchangedSource",
-    "file": "packages/core/src/edit/pgfplots/inspector.ts",
-    "declaration": "applyPgfplotsSetProperty.newSource",
-    "count": 1,
-    "expression": "unchangedSource(source)"
-  },
-  {
-    "rule": "F2",
-    "symbol": "unchangedSource",
-    "file": "packages/core/src/edit/pgfplots/inspector.ts",
-    "declaration": "applyPlotMark.newSource",
-    "count": 2,
-    "expression": "unchangedSource(source)"
   },
   {
     "rule": "F2",
@@ -1614,13 +1638,5 @@
     "declaration": "deriveSingleSourcePatch.replacement",
     "count": 1,
     "expression": "sourceSlice(next, { from: prefix, to: nextSuffix })"
-  },
-  {
-    "rule": "F2",
-    "symbol": "unchangedSource",
-    "file": "packages/core/src/edit/pgfplots/group-inspector.ts",
-    "declaration": "applyGroupPlotSetProperty.newSource",
-    "count": 1,
-    "expression": "unchangedSource(source)"
   }
 ]

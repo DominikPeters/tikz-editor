@@ -1,3 +1,4 @@
+import { relativePlacementCoordinate, validRelativePlacement, type RelativePlacement } from "../element-templates.js";
 import { EMPTY_FRAGMENT, layout, sliceFragment, tikz, type EditedSource, type TikzFragment } from "../fragment.js";
 import { requireArrayValue } from "../../utils/collections.js";
 import type { EditGeometrySession } from "../geometry-session.js";
@@ -25,6 +26,7 @@ export type PositionNodeRelativeToAction = {
   nodeId: string;
   targetNodeName: string;
   targetNodeSourceId: string;
+  offset?: Omit<RelativePlacement, "nodeName">;
   /** Keep the node where it is instead of snapping to a cardinal direction. */
   bypassSnapping?: boolean;
 };
@@ -114,6 +116,17 @@ export function preflightPositionNodeRelativeToAction(
   }
   if ((targetResolution.nodeRef.node.name ?? "").trim() !== action.targetNodeName.trim()) {
     return unsupportedPreflight("Relative positioning target name no longer matches the source.");
+  }
+
+  if (action.offset) {
+    const explicit = { ...action.offset, nodeName: action.targetNodeName };
+    if (!validRelativePlacement(explicit)) return unsupportedPreflight("Invalid anchor or offset.");
+    const rewritten = rewriteNodePlacementSource({ source, nodeRef: nodeResolution.nodeRef,
+      target: nodeResolution.propertyTarget, placementEntry: null,
+      insertAbsoluteAt: relativePlacementCoordinate(explicit), removeInlineAt: false });
+    if (!rewritten) return unsupportedPreflight("Relative positioning would not change the source.");
+    return { result: { kind: "success", newSource: rewritten.source, patches: rewritten.patches,
+      selectedSourceIds: [action.nodeId], changedSourceIds: [action.nodeId] }, preview: null };
   }
 
   const parsed = parseTikzForEdit(source, parseOptions);

@@ -5,6 +5,15 @@ import type { ToolMode } from "../store/types";
 // ── Custom Tool Icons ─────────────────────────────────────────────────────────
 // All icons use a consistent 20x20 viewBox with 1.5px stroke width
 
+function CoordinateIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <circle cx="10" cy="10" r="3" />
+      <path d="M10 3v4m0 6v4M3 10h4m6 0h4" />
+    </svg>
+  );
+}
+
 function SelectIcon({ size = 20 }: { size?: number }) {
   return (
     <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -188,6 +197,7 @@ export const TOOL_BUTTONS: readonly ToolButtonDef[] = [
   { mode: "addMatrix",  label: "Matrix",   title: "Matrix",                      icon: MatrixIcon,   popupKind: "matrix-picker" },
   { mode: "addLine",    label: "Line",     title: "Line (L)",     shortcut: "l", icon: LineIcon,     separatorBefore: true },
   { mode: "addArrow",   label: "Arrow",    title: "Arrow (A)",    shortcut: "a", icon: ArrowIcon },
+  { mode: "addCoordinate", label: "Free Anchor", title: "Named Free Anchor", icon: CoordinateIcon },
   { mode: "addBezier",  label: "Bezier",   title: "Bezier (B)",   shortcut: "b", icon: BezierIcon },
   { mode: "addPath",    label: "Path",     title: "Path (P)",     shortcut: "p", icon: PathIcon },
   { mode: "addFreehand", label: "Freehand", title: "Freehand (F)", shortcut: "f", icon: FreehandIcon },
@@ -267,6 +277,7 @@ export const TOOL_HINTS: Partial<Record<ToolMode, string>> = {
   addBezier: "Two drags: endpoints then curve",
   addLine: "Drag to set length and angle",
   addArrow: "Drag to set length and angle",
+  addCoordinate: "Click to place a named coordinate",
   addShape: "Drag to set size",
   addMatrix: "Pick rows/columns, then click to place",
   addNode: "Click to place text",
