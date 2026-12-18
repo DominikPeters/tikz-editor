@@ -19,6 +19,8 @@ export type BeamerParagraphBodyNode = {
   id: string;
   span: Span;
   alignment?: "left" | "center" | "right";
+  /** A separated list or block will end the paragraph resumed by a final display. */
+  commitTrailingDisplay?: boolean;
 };
 
 export type BeamerTitlePageBodyNode = {

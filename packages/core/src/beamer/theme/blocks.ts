@@ -145,14 +145,14 @@ export function planBeamerBlockTemplate(
           // an empty vbox establishes a fresh 13.6pt baseline after
           // \vskip-.25ex.
           titleBodyGapPt: defaultColored
-            ? 2 * titleColorSepPt - 0.5
+            ? titleTopSepPt + titleColorSepPt - 0.5
             : 1,
           bodyFirstBaselineSkipPt:
             context.theme.fonts["block-body"].lineHeightPt,
           // For a colored body the `.75ex` opening color separation and
           // template's `\vskip-.75ex` cancel before the empty vbox.
           bodyInitialVSkipEx: defaultColored ? 0 : -0.25,
-          flowBoxHeight: defaultColored ? "natural" : "title-ascent",
+          flowBoxHeight: defaultColored ? "title-background" : "title-ascent",
           flowEndingDepth: defaultColored ? "zero" : "body-last-line",
           bodyBottomRaisePt: 0,
           boxBottomSkipPt: bodyColorSepPt,

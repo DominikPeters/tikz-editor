@@ -216,7 +216,8 @@ export function parseBeamerFrameBody(
       index = endIndex;
       continue;
     }
-    pushTextNode(source, { from: cursor, to: token.span.from }, frame.id, children);
+    pushTextNode(source, { from: cursor, to: token.span.from }, frame.id, children,
+      !tikzNode && token.name !== "columns");
     children.push(
       tikzNode ??
       (token.name === "columns"
@@ -1192,13 +1193,18 @@ function parseColumnFlow(
     }
     const end = requireArrayValue(tokens, endIndex);
     let span = { from: token.span.from, to: end.span.to };
-    // Keep a list's surrounding formatting group in the text frontend.
-    // Splitting off its closing brace paints it as a literal paragraph and
-    // changes the reference baseline of bottom-aligned columns.
+    // Keep enclosing groups and alignment environments intact. Splitting
+    // off their delimiters paints them as literal text in adjacent paragraphs.
     let ancestor = context.syntax.tree.resolveInner(token.span.from + 1, 1);
     while (ancestor.parent) {
       ancestor = ancestor.parent;
       if (ancestor.from < bodySpan.from) break;
+      if (ancestor.name === "Environment" && ancestor.to <= bodySpan.to) {
+        const name = context.syntax.environmentBoundaryByStart.get(ancestor.from)?.name;
+        if (name === "center" || name === "flushleft" || name === "flushright") {
+          span = { from: ancestor.from, to: ancestor.to };
+        }
+      }
       if (ancestor.name === "Group" && ancestor.from < token.span.from && ancestor.to <= bodySpan.to &&
           !overlays.commands.some(command => command.branches.some(branch => branch.span.from === ancestor.from && branch.span.to === ancestor.to))) {
         span = { from: ancestor.from, to: ancestor.to };
@@ -1245,7 +1251,8 @@ function parseColumnFlow(
       source,
       { from: cursor, to: entry.span.from },
       `${frameId}:column:${columnIndex}`,
-      result
+      result,
+      entry.node.kind === "block" || entry.node.kind === "list" || entry.node.kind === "theorem"
     );
     result.push(entry.node);
     cursor = entry.span.to;
@@ -1320,7 +1327,8 @@ function pushTextNode(
   source: string,
   span: Span,
   ownerId: string,
-  target: { length: number; push(node: BeamerParagraphBodyNode): unknown }
+  target: { length: number; push(node: BeamerParagraphBodyNode): unknown },
+  beforeVerticalEnvironment = false
 ): void {
   const trimmed = trimSpan(source, span);
   if (trimmed.to <= trimmed.from) {
@@ -1330,6 +1338,8 @@ function pushTextNode(
     kind: "paragraph",
     id: `${ownerId}:paragraph:${target.length}`,
     span: trimmed,
+    ...(beforeVerticalEnvironment && !/\n\s*\n/u.test(source.slice(trimmed.to, span.to))
+      ? { commitTrailingDisplay: true } : {}),
   });
 }
 

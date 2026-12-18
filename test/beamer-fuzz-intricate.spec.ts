@@ -35,6 +35,16 @@ describe("recursive Beamer document grammar", () => {
       expect(entry.fixture.paintColors![0].visible.at(-1)).toBe(false);
     }
   });
+  it("keeps the low seed bits when adding case offsets near the safe integer limit", () => {
+    const sources = (seed: number) => generateBeamerFuzzCases({ seed, cases: 7, profile: "intricate" })
+      .map(entry => entry.source);
+    const largest = Number.MAX_SAFE_INTEGER;
+    const cases = sources(largest);
+    expect(cases).toEqual(sources(0xffff_ffff));
+    const adjacent = sources(largest - 1);
+    expect(cases.every((source, i) => source !== adjacent[i])).toBe(true);
+  });
+
   it("makes the default broad workload expand beyond its small controls", () => {
     const cases = generateBeamerFuzzCases({ cases: 64 });
     expect(cases.slice(0, 33).every(entry => !entry.fixture.choices.grammar)).toBe(true);

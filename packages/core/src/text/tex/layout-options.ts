@@ -68,6 +68,9 @@ export interface TexListMarkerProfile {
 export interface TexListLayoutProfile {
   /** Class-owned list dimensions are assigned before later font changes. */
   readonly dimensionFontSizePt?: number;
+  /** Lists that select the first-level registers despite structural nesting. */
+  readonly firstLevelListStarts?: ReadonlySet<number>;
+  readonly enumerateDepthOffset?: number;
   readonly fontDepthOffset?: number;
   /** Beamer loads enumerate.sty's literal mini templates. */
   readonly enumerateMiniTemplates?: boolean;
@@ -90,6 +93,8 @@ export interface TexListLayoutProfile {
   readonly groupItemBodies?: boolean;
   /** LaTeX suppresses the first list's opening glue in a fresh minipage. */
   readonly suppressInitialTopsep?: boolean;
+  /** Lists consuming a label from an enclosing box take the noparlist path. */
+  readonly transferredLabelStarts?: ReadonlySet<number>;
   readonly leftMarginEmByDepth: readonly number[];
   /**
    * Beamer's description lists: the labels sit in a column this wide

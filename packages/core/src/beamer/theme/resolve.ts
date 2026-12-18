@@ -7,7 +7,7 @@ import type { BeamerDocumentModel, BeamerThemeKind } from "../types.js";
 import { createBeamerTexTextFontProfile } from "./font.js";
 import { beamerClassFontSize, beamerNamedFontSize } from "./font-sizes.js";
 import { scanBeamerFontDeclarations, applyBeamerFontRoleDeclaration } from "./font-declarations.js";
-import { scanBeamerNavigationTemplates } from "./template-declarations.js";
+import { scanBeamerTemplates } from "./template-declarations.js";
 import { applyBeamerColorDeclaration, beamerColorRgbToCss, diagnoseBeamerColorDeclarations, resolveBeamerColorExpressionRgb, scanBeamerColorDeclarations, type BeamerColorRgb } from "./color-declarations.js";
 import type {
   BeamerThemeColor,
@@ -84,11 +84,15 @@ export function resolveBeamerTheme(
     .filter((use) => use.name.length > 0 && !document.preamble.macroDefinitions.some(definition => definition.span.from <= use.source.span.from && definition.span.to >= use.source.span.to));
 
   const colorEvents = scanBeamerColorDeclarations(document);
-  const events = [...uses.map(use => ({ kind: "theme-use" as const, span: use.source.span, use })), ...colorEvents, ...scanBeamerNavigationTemplates(document), ...scanBeamerFontDeclarations(document)]
+  const events = [...uses.map(use => ({ kind: "theme-use" as const, span: use.source.span, use })), ...colorEvents, ...scanBeamerTemplates(document), ...scanBeamerFontDeclarations(document)]
     .sort((left, right) => left.span.from - right.span.from);
   for (const event of events) {
     if (event.kind === "font-declaration") {
       applyBeamerFontRoleDeclaration(state, event, String(state.options["class-font-size"]));
+      continue;
+    }
+    if (event.kind === "block-template") {
+      state.templates.block = DEFAULT_REF(event.templateId);
       continue;
     }
     if (event.kind === "navigation-template") {

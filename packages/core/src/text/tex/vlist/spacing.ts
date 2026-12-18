@@ -11,6 +11,7 @@ import {
   parseSimpleTexInlineNodes,
   type SimpleTexInlineNode,
   type SimpleTexListContext,
+  type SimpleTexClosingScope,
 } from "../ir.js";
 import type { TexMathTextPart } from "../math/ir.js";
 import type {
@@ -33,6 +34,7 @@ import type {
   TexVBoxItem,
   TexVListDocument,
   TexVListItem,
+  TexVListLayout,
   TexVListParagraphBoxMeasurement,
 } from "./types.js";
 
@@ -122,6 +124,7 @@ interface SimpleTexParagraphVerticalSkipState {
   previousEmittedQuotationDepth: number;
   previousEmittedTrivlistScopes: readonly TexTrivlistScopeRole[];
   previousEmittedListContext: SimpleTexListContext | undefined;
+  outerListContext?: SimpleTexListContext;
   previousEmittedContentKind: "paragraph" | "display" | undefined;
   readonly quotePartopsepByDepth: Map<number, boolean>;
   readonly trivlistTopsepByScope: Map<TexTrivlistScopeRole, TexLength>;
@@ -205,11 +208,17 @@ function planSimpleTexParagraphVerticalSkipsInto(
           // A transferred label takes @donoparitem's path. With opening
           // topsep suppressed, its outerparskip - parskip can be negative.
           const minimum = item.role.pendingListBoundaries?.some(label => label.inherited) ? -Number(parskip) : 0;
-          skips[skips.length - 1] = { ...skip, listSize: texLength(Math.max(minimum, skip.listSize - parskip)),
-            size: texLength(Math.max(minimum, skip.size - parskip)), vlistPath: path };
+          // Only the list's paragraph skip is deferred. Preserve any
+          // alignment or quote boundary before the external box.
+          const listSize = texLength(Math.max(minimum, skip.listSize - parskip));
+          skips[skips.length - 1] = { ...skip, listSize,
+            size: texLength(skip.size - skip.listSize + listSize), vlistPath: path };
           state.externalPendingParskip = Number(parskip);
         }
       }
+      // Only immediately adjacent glue participates in addvspace. Even
+      // a box within the same item supersedes the preceding block's skip.
+      state.externalAfterSkip = 0;
       continue;
     }
     if (item.kind === "glue" && item.origin?.kind === "external-flow-after") {
@@ -231,7 +240,7 @@ function planSimpleTexParagraphVerticalSkipsInto(
       // A display outside a just-closed center/flush environment still owns
       // that environment's closing glue before its leading empty line.
       const previousList = state.previousEmittedListContext;
-      const previousProfile = listProfileForContext(listProfile, previousList);
+      const previousProfile = listProfileForContext(listProfileForContext(listProfile, state.outerListContext), previousList);
       const closingProfile = previousProfile && previousList ? { ...previousProfile,
         trivlistTopsepPt: previousProfile.liveListTopsepPt ?? texProfileDepthValue(previousProfile.topsepPtByDepth, previousList.depth),
         trivlistPartopsepPt: 0,
@@ -243,12 +252,9 @@ function planSimpleTexParagraphVerticalSkipsInto(
       const boundarySkip = texLength(Math.max(closingSkip, closingListSkip));
       if (boundarySkip > 0) skips.push({ blockIndex: -4_000_000 - (item.sourceSpan?.start ?? 0), vlistPath: path, segmentIndex: 0,
         quoteSize: texLength(0), listSize: texLength(Math.max(0, closingListSkip - closingSkip)), trivlistSize: closingSkip, size: boundarySkip });
-      if (item.kind === "display-math" || item.kind === "display-alignment") {
-        state.previousEmittedTrivlistScopes = trivlistScopes;
-        if (!listRole) state.previousEmittedListContext = undefined;
-        state.previousEmittedContentKind = "display";
-        continue;
-      }
+      // A display can be the parent's first material after a nested
+      // list ends. Record the new scope before a resumed paragraph
+      // consumes the same closing boundary a second time.
       state.previousEmittedQuoteDepth = quoteDepth;
       state.previousEmittedQuotationDepth = 0;
       state.previousEmittedTrivlistScopes = trivlistScopes;
@@ -265,6 +271,10 @@ function planSimpleTexParagraphVerticalSkipsInto(
             showLabel: false,
           }
         : undefined;
+      if (item.kind === "display-math" || item.kind === "display-alignment") {
+        state.previousEmittedContentKind = "display";
+        continue;
+      }
       rememberListItemsAtDepth(state, scope);
       state.previousEmittedContentKind = "paragraph";
       state.emittedParagraphCount += 1;
@@ -277,7 +287,7 @@ function planSimpleTexParagraphVerticalSkipsInto(
     const paragraph = item.paragraph;
     const scope = paragraphScopeFromVListAncestors(item, ancestors, state);
     const resolvedListProfile = listProfileForContext(
-      listProfileForContext(listProfile, state.previousEmittedListContext),
+      listProfileForContext(listProfileForContext(listProfile, state.outerListContext), state.previousEmittedListContext),
       scope.listContext
     );
     const hasPreviousEmittedParagraph = state.emittedParagraphCount > 0;
@@ -298,15 +308,39 @@ function planSimpleTexParagraphVerticalSkipsInto(
     });
     let parentTransitionFlex: { stretch: TexLength; shrink: TexLength } | undefined;
     let listVerticalSkipBefore: TexLength;
+    const previousList = state.previousEmittedListContext;
+    const previousOuter = previousList?.depth === 1 ? previousList : state.outerListContext;
+    const newOuterList = paragraph.ancestorListLabels?.find(label => !label.inherited &&
+      label.depth === previousOuter?.depth && label.listStart !== previousOuter.listStart);
     if (suppressInitialTopsep) listVerticalSkipBefore = texLength(0);
-    else if (followsDisplay) listVerticalSkipBefore = state.previousEmittedListContext && scope.listContext &&
-      state.previousEmittedListContext.listStart !== scope.listContext.listStart &&
-      state.previousEmittedListContext.depth === scope.listContext.depth && !parentTransition &&
-      !paragraph.ancestorListLabels?.some(label => !label.inherited)
-      ? texArticleOutsideListBoundarySkip(startsListInVerticalMode, font, resolvedListProfile, scope.listContext.depth)
-      : state.previousEmittedListContext && scope.listContext && state.previousEmittedListContext.itemIndex !== scope.listContext.itemIndex
-        ? texArticleListParagraphSkip(scope.listContext.depth, font, resolvedListProfile) : texLength(0);
-    else if (parentTransition) {
+    else if (previousList && previousOuter && newOuterList) {
+      // The new list's first item starts with another list. Its pending
+      // label belongs to a sibling of the previous list, not a child.
+      listVerticalSkipBefore = texArticleListVerticalSkipBefore(
+        state, previousOuter, newOuterList, hasPreviousEmittedParagraph, startsListInVerticalMode,
+        exitsTrivlistScope, font, listProfileForContext(resolvedListProfile, newOuterList));
+    } else if (previousList && paragraph.ancestorListLabels?.some(label =>
+      !label.inherited && label.depth === previousList.depth &&
+      label.listStart === previousList.listStart && label.itemIndex === previousList.itemIndex)) {
+      // External material can leave the parent label pending. The nested
+      // list still starts in that item, so LaTeX omits the opening topsep.
+      listVerticalSkipBefore = texLength(0);
+    } else if (followsDisplay && parentTransition) {
+      listVerticalSkipBefore = texArticleListParagraphSkip(parentTransition.depth, font, resolvedListProfile);
+    } else if (followsDisplay && previousList && scope.listContext && scope.listContext.depth > previousList.depth &&
+        !paragraph.ancestorListLabels?.length) {
+      listVerticalSkipBefore = texArticleNestedListBoundarySkip(previousList.depth, scope.listContext.depth, font, resolvedListProfile);
+    } else if (followsDisplay) {
+      const current = scope.listContext;
+      if (current && current.kind !== "bibliography" &&
+          (!previousList || previousList.listStart !== current.listStart && previousList.depth === current.depth) &&
+          !paragraph.ancestorListLabels?.some(label => !label.inherited)) {
+        listVerticalSkipBefore = texArticleOutsideListBoundarySkip(startsListInVerticalMode, font, resolvedListProfile, current.depth);
+      } else {
+        listVerticalSkipBefore = previousList && current && previousList.itemIndex !== current.itemIndex
+          ? texArticleListParagraphSkip(current.depth, font, resolvedListProfile) : texLength(0);
+      }
+    } else if (parentTransition) {
       const parentProfile = listProfileForContext(listProfile, parentTransition);
       const previous = state.previousEmittedListContext;
       const closing = previous && previous.depth > parentTransition.depth
@@ -380,12 +414,21 @@ function planSimpleTexParagraphVerticalSkipsInto(
           font
         );
     const enteringTrivlist = scope.trivlistScopes.some(role => !state.previousEmittedTrivlistScopes.includes(role));
-    const activeList = scope.listContext ?? (enteringTrivlist ? undefined : state.previousEmittedListContext);
+    // An alignment wrapping a list captures its topsep before the list
+    // changes the registers. The two openings use addvspace.
+    const roles = ancestors.length ? ancestors : paragraph.scopePath ?? [];
+    const alignment = scope.trivlistScopes.at(-1);
+    const list = lastVListAncestorRole(roles, "list");
+    const wrapsList = enteringTrivlist && alignment && list && roles.indexOf(list) > roles.indexOf(alignment);
+    if (wrapsList && scope.listContext) state.noParListDepths.add(scope.listContext.depth);
+    const activeList = wrapsList ? undefined : scope.listContext ?? (enteringTrivlist ? undefined : state.previousEmittedListContext);
     const trivlistProfile = listProfile && activeList ? { ...listProfile,
       trivlistTopsepPt: listProfile.liveListTopsepPt ?? texProfileDepthValue(resolvedListProfile?.topsepPtByDepth ?? listProfile.topsepPtByDepth, activeList.depth),
       trivlistPartopsepPt: 0,
     } : listProfile;
-    let trivlistVerticalSkipBefore = followsDisplay || suppressInitialTopsep
+    // After a display, a new list boundary already accounts for the
+    // vertical skip. Plain text still needs the closing alignment skip.
+    let trivlistVerticalSkipBefore = (followsDisplay && !enteringTrivlist && listVerticalSkipBefore > 0) || suppressInitialTopsep
       ? texLength(0)
       : texArticleTrivlistVerticalSkipBefore(
           state,
@@ -399,9 +442,14 @@ function planSimpleTexParagraphVerticalSkipsInto(
       trivlistVerticalSkipBefore = texLength(Math.max(0, trivlistVerticalSkipBefore - externalAfterSkip));
     }
 
+    if (exitsTrivlistScope && previousList && scope.listContext && previousList.depth > scope.listContext.depth &&
+        scope.listContext.showLabel && trivlistVerticalSkipBefore > 0) {
+      listVerticalSkipBefore = texLength(Math.max(0, texArticleListItemBoundarySkip(scope.listContext.depth, font, resolvedListProfile) - trivlistVerticalSkipBefore));
+    }
     // Adjacent list and alignment environments share addvspace's last skip.
     if (!state.hasInterveningPenalty &&
-        state.previousEmittedListContext && !scope.listContext &&
+        (wrapsList || state.previousEmittedListContext && (!scope.listContext ||
+          (enteringTrivlist && scope.listContext.depth < state.previousEmittedListContext.depth))) &&
         trivlistVerticalSkipBefore > 0) {
       listVerticalSkipBefore = texLength(Math.max(0, listVerticalSkipBefore - trivlistVerticalSkipBefore));
     }
@@ -429,6 +477,12 @@ function planSimpleTexParagraphVerticalSkipsInto(
     state.previousEmittedQuoteDepth = scope.quoteDepth;
     state.previousEmittedQuotationDepth = scope.quotationDepth;
     state.previousEmittedTrivlistScopes = scope.trivlistScopes;
+    // The first-level list captures its size-dependent registers on entry.
+    // Retain them even when the final paragraph is in a deeper list.
+    const outerList = scope.listContext?.depth === 1 ? scope.listContext :
+      paragraph.ancestorListLabels?.find(label => !label.inherited && label.depth === 1);
+    if (outerList) state.outerListContext = outerList;
+    else if (!scope.listContext) delete state.outerListContext;
     state.previousEmittedListContext = scope.listContext;
     rememberListItemsAtDepth(state, ancestors.length ? ancestors : item.paragraph.scopePath ?? []);
     for (const ancestor of paragraph.ancestorListLabels ?? []) if (!ancestor.inherited) state.lastListItemsByDepth.set(ancestor.depth, { listStart: ancestor.listStart, itemIndex: ancestor.itemIndex });
@@ -673,7 +727,8 @@ function materializeDisplayMathVerticalGlueInItems(
       continue;
     }
     if (item.kind === "display-math") {
-      if ((index === 0 || item.startsAfterExplicitPar) && profile.leadingDisplay) {
+      const leadingLine = (index === 0 || item.startsAfterExplicitPar) && profile.leadingDisplay;
+      if (leadingLine) {
         items.push(leadingDisplayEmptyLineGlue(item, profile, index > 0));
         items.push(displayEmptyLineHBox(item, "before-display"));
       }
@@ -681,7 +736,9 @@ function materializeDisplayMathVerticalGlueInItems(
         item,
         "above",
         profile,
-        (index === 0 || item.startsAfterExplicitPar) && profile.leadingDisplay ? "short" : undefined,
+        // Consecutive displays have an empty pre-display line, but TeX
+        // does not ship another line unless a new paragraph was started.
+        leadingLine || endsWithDisplay(items) ? "short" : undefined,
         font
       ));
       items.push(item);
@@ -707,6 +764,17 @@ function materializeDisplayMathVerticalGlueInItems(
     items.push(item);
   }
   return items;
+}
+
+function endsWithDisplay(items: readonly TexVListItem[]): boolean {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item?.kind === "vbox" && !isMaterialTexVBoxItem(item)) return endsWithDisplay(item.items);
+    if (item?.kind !== "glue") return false;
+    if (item.origin?.kind === "trivlist-boundary") continue;
+    return item.origin?.kind === "display-math-boundary" && item.origin.side === "below";
+  }
+  return false;
 }
 
 function displayMathProfileForItem(
@@ -748,7 +816,7 @@ function displayMathBoundaryGlueItem(
   const displayLeftEdge = texLength(roundTexPt(
     Math.max(0, (item.targetWidth - materialWidth) / 2)
   ));
-  const alignment = item.scopePath?.filter(role => role.kind === "trivlist").at(-1)?.alignment;
+  const alignment = item.preDisplayAlignment ?? item.scopePath?.filter(role => role.kind === "trivlist").at(-1)?.alignment;
   if (variant === "short" && (alignment === "center" || alignment === "ragged-left")) variant = "normal";
   // Even a zero-width line has TeX's two-quad pre-display allowance. A wide
   // equation in a narrow column can therefore require the normal skips.
@@ -851,6 +919,16 @@ export function resolveDisplayMathVerticalGlueInVList(
   };
 }
 
+// Only now is the display's normal or short skip known. Structural scopes
+// share the enclosing vertical list, so addvspace sees through them.
+function mergeDisplayBoundary(previous: TexVListItem | undefined, boundary: TexVListItem | undefined) {
+  if (boundary?.kind !== "glue" || boundary.origin?.kind !== "trivlist-boundary") return;
+  while (previous?.kind === "vbox" && !isMaterialTexVBoxItem(previous)) previous = previous.items.at(-1);
+  if (previous?.kind === "glue" && previous.origin?.kind === "display-math-boundary" && previous.origin.side === "below") {
+    return { ...boundary, size: texLength(Math.max(0, boundary.size - previous.size)) };
+  }
+}
+
 function resolveDisplayMathVerticalGlueInItems(
   sourceItems: readonly TexVListItem[],
   paragraphMeasurements: ReadonlyMap<string, TexVListParagraphBoxMeasurement>,
@@ -940,8 +1018,10 @@ function resolveDisplayMathVerticalGlueInItems(
         paragraphBoundaryInterlineAlreadyInserted = false;
         continue;
       }
+      const opening = item.items[0];
+      const adjusted = mergeDisplayBoundary(items.at(-1), opening);
       const nested = resolveDisplayMathVerticalGlueInItems(
-        item.items,
+        adjusted ? [adjusted, ...item.items.slice(1)] : item.items,
         paragraphMeasurements,
         options,
         path,
@@ -1093,7 +1173,7 @@ function resolveDisplayMathVerticalGlueInItems(
       item.kind === "glue" &&
       isParagraphBoundaryGlueOrigin(item.origin)
     ) {
-      items.push(item);
+      items.push(mergeDisplayBoundary(items.at(-1), item) ?? item);
       plainParagraphInterlinePending = false;
       if (!previousDepthSuppressed && shouldInsertParagraphBoundaryInterlineGlue(sourceItems, index)) {
         const nextParagraph = nextParagraphMeasurement(
@@ -2000,12 +2080,62 @@ function texArticleTrivlistVerticalSkipBefore(
   }
   // An authored penalty separates the closing and opening glue, preventing
   // LaTeX \addvspace from collapsing them across adjacent environments.
-  return texLength(state.hasInterveningPenalty ? exitSize + entrySize : Math.max(exitSize, entrySize));
+  // A change of color inserts a whatsit between the two skips as well.
+  const changesColor = previousScopes.at(-1)?.color !== currentScopes.at(-1)?.color;
+  return texLength(state.hasInterveningPenalty || changesColor ? exitSize + entrySize : Math.max(exitSize, entrySize));
 }
 
-function listProfileForContext(profile: TexListLayoutProfile | undefined, context: SimpleTexListContext | undefined): TexListLayoutProfile | undefined {
+/** Closing glue belongs to the enclosing flow. Keep its presence separate
+ * from the extra advance: even a fully merged skip affects minipage depth. */
+export interface TexClosingGlue {
+  readonly kind: "list" | "trivlist";
+  readonly naturalPt: number;
+  readonly shrinkPt: number;
+  readonly stretchPt: number;
+}
+
+export function resolveTexClosingGlue(
+  scope: SimpleTexClosingScope,
+  profile: TexListLayoutProfile,
+  layout: TexVListLayout
+): TexClosingGlue | undefined {
+  let size: number;
+  let shrink = 0;
+  let stretch = 0;
+  if (scope.kind === "trivlist") {
+    if (scope.noParList) return;
+    size = profile.trivlistTopsepPt ?? 0;
+  } else {
+    // The bibliography environment zeros topsep and partopsep on entry.
+    if (scope.listKind === "bibliography") return;
+    if (scope.sourceStart !== undefined && profile.transferredLabelStarts?.has(scope.sourceStart)) return;
+    const active = listProfileForContext(profile, scope) ?? profile;
+    size = texProfileDepthValue(active.topsepPtByDepth, scope.depth);
+    shrink = texProfileOptionalDepthValue(active.topsepShrinkPtByDepth, scope.depth);
+    stretch = texProfileOptionalDepthValue(active.topsepStretchPtByDepth, scope.depth);
+  }
+  if (size <= 0) return;
+  // addvspace sees the final resolved display or block skip, before any
+  // explicit vertical commands following the environment.
+  const items = layout.boxReport.items;
+  let index = items.length - 1;
+  while (index >= 0 && (items[index]?.glue?.origin?.kind === "explicit-command" || items[index]?.itemKind === "penalty")) index--;
+  const last = items[index];
+  const origin = last?.glue?.origin;
+  const existing = origin?.kind === "external-flow-after" ||
+    (origin?.kind === "display-math-boundary" && origin.side === "below") ? Math.max(0, Number(last?.height)) : 0;
+  const naturalPt = Math.max(0, size - existing);
+  return { kind: scope.kind, naturalPt, shrinkPt: naturalPt ? shrink : 0, stretchPt: naturalPt ? stretch : 0 };
+}
+
+function listProfileForContext(
+  profile: TexListLayoutProfile | undefined,
+  context: Pick<SimpleTexListContext, "depth" | "listStart" | "fontSizePt" | "spacing"> | undefined
+): TexListLayoutProfile | undefined {
   if (!profile || !context) return profile;
-  const size = context.depth === 1 ? profile.sizeOverrides?.find(item => Math.abs(item.fontSizePt - Number(context.fontSizePt)) < .001) : undefined;
+  const firstLevel = context.depth === 1 ||
+    (context.listStart !== undefined && profile.firstLevelListStarts?.has(context.listStart));
+  const size = firstLevel ? profile.sizeOverrides?.find(item => Math.abs(item.fontSizePt - Number(context.fontSizePt)) < .001) : undefined;
   const index = context.depth - 1;
   function replace(values: readonly number[], value: number | undefined): readonly number[];
   function replace(values: readonly number[] | undefined, value: number | undefined): readonly number[] | undefined;
@@ -2091,10 +2221,15 @@ function texArticleListVerticalSkipBefore(
   if (previous.depth === current.depth && previous.listStart !== undefined && current.listStart !== undefined && previous.listStart !== current.listStart) {
     // The closed list's trailing skip and the next list's initial skip are
     // separate boundaries; \@endparenv closes the first paragraph scope.
-    return texLength(
-      texArticleListExitBoundarySkip(state, previous.depth, previous.depth - 1, font, listProfileForContext(profile, previous)) +
-      texArticleOutsideListBoundarySkip(startsListInVerticalMode, font, profile, current.depth)
-    );
+    // If the previous child had no closing topsep, the new child still
+    // opens from its parent and inherits the parent's paragraph skip.
+    const reopensFromParent = current.depth > 1 && state.noParListDepths.has(previous.depth);
+    const closing = texArticleListExitBoundarySkip(state, previous.depth, previous.depth - 1,
+      font, listProfileForContext(profile, previous));
+    const opening = reopensFromParent
+      ? texArticleNestedListBoundarySkip(current.depth - 1, current.depth, font, profile)
+      : texArticleOutsideListBoundarySkip(startsListInVerticalMode, font, profile, current.depth);
+    return texLength(closing + opening);
   }
   if (current.depth > previous.depth) {
     state.listPartopsepByDepth.set(current.depth, startsListInVerticalMode);
@@ -2128,7 +2263,7 @@ function texArticleListVerticalSkipBefore(
       ? texLength(0)
       : texArticleListParagraphSkip(current.depth, font, profile);
   }
-  if (exitsTrivlistScope && current.depth === previous.depth) {
+  if (exitsTrivlistScope && current.depth === previous.depth && !state.previousEmittedTrivlistScopes.at(-1)?.noParList) {
     return texArticleListItemSepSkip(current.depth, font, profile);
   }
   return texArticleListItemBoundarySkip(current.depth, font, profile);

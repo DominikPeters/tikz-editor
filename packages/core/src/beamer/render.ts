@@ -1,6 +1,6 @@
 import { createBeamerAmbientBlockTheme } from "./ambient-block-theme.js";
 import { beamerItemActionCommitsParagraph } from "./item-actions.js";
-import { projectBeamerInlineFlow, beamerBoxesClearingPendingItemLabels } from "./inline-flow.js";
+import { columnFirstLevelLists, projectBeamerInlineFlow, beamerBoxesClearingPendingItemLabels } from "./inline-flow.js";
 import { matchTexSyntaxEnvironments } from "../text/tex/syntax-index.js";
 import type { SimpleTexBoxBlockItem } from "../text/tex/ir.js";
 import type { TexVListItem } from "../text/tex/vlist/types.js";
@@ -80,6 +80,7 @@ import { parseSimpleTexTabularRegisters, parseSimpleTexParagraphIr } from "../te
 import { collectBeamerParagraphSpacing } from "./spacing.js";
 import { resolveBeamerColumnPositions, resolveBeamerColumnWidth } from "./column-dimensions.js";
 import { beamerFrameBodyTransform, beamerFrameShrinkScale, beamerFrameShrinkWidth, crampedBeamerListProfile, resolveBeamerFrameShrink, transformBeamerPoint, transformBeamerRect } from "./frame-shrink.js";
+import { DEFAULT_FRAME_TITLE_SEP_PT } from "./theme/templates.js";
 import { beamerDisplayMathProfile, beamerListSizeOverrides, beamerNamedFontSize, beamerNamedFontSizes, beamerTrivlistSpacing } from "./theme/font-sizes.js";
 import { emitTcolorboxBackground, measureTcolorboxGeometry, parseTcolorboxOptions, projectTcolorboxFontDeclaration, resolveTcolorboxPlan, tcolorboxSurroundingSpacing } from "./tcolorbox.js";
 import { parseBeamerFrameBody } from "./content.js";
@@ -87,14 +88,13 @@ import { beamerRecoveryDiagnostics, collectBeamerEditScopes, collectBeamerRecove
 import { emitEmbeddedTikz } from "./embedded-tikz.js";
 import {
   leadingBeamerTrivlistAdjustment,
+  leadingTrivlistOverlap,
   paragraphEndingMaterialDepth,
   paragraphLastLineDepth,
   paragraphStartingMaterialHeight,
   paragraphStartingBaselineSkip,
   positionPreparedFrameFlow,
   previousDepthBeforeTrailingVerticalSpace,
-  trailingBeamerListSkip,
-  trailingBeamerTrivlistSkip,
 } from "./frame-flow.js";
 import type {
   BeamerBlockBodyNode,
@@ -198,6 +198,13 @@ import type {
 } from "./types.js";
 
 const TEX_POINTS_PER_CM = 72.27 / 2.54;
+
+// TeX rounds the decimal coefficient to 16 fractional bits, then
+// truncates the conversion to scaled points.
+function assignedCentimeters(cm: number): number {
+  return Math.trunc(Math.round(cm * 65_536) * 7227 / 254) / 65_536;
+}
+
 const TEX_POINTS_PER_BP = 72.27 / 72;
 const TOP_ALIGNED_FRAME_SKIP_PT = 0.2 * TEX_POINTS_PER_CM;
 // A root-level `center` is LaTeX's trivlist-based center environment.
@@ -266,7 +273,7 @@ function beamerListLayoutProfile(
     paragraphSkipPt: Number(theme.options["paragraph-skip-pt"] ?? 0),
     selectBodyFontBeforeList: true,
     enumerateMiniTemplates: true,
-    resolveEnumerateText: (counters, depth) => theme.templates.enumerations[depth - 1]?.id.endsWith("/default") ? counters.join(".") + (depth === 1 ? "." : "") : undefined,
+    resolveEnumerateText: (counters, depth) => theme.templates.enumerations[depth - 1]?.id.endsWith("/default") ? counters.join(".") + (counters.length === 1 ? "." : "") : undefined,
     bodyFontSizePtByDepth: [undefined, small.sizePt, footnotesize.sizePt],
     bodyDisplaySkipCommandByDepth: [undefined, "small", "footnotesize"],
     bodyBaselineSkipPtByDepth: [undefined, small.lineHeightPt * Number(theme.options["line-spread"] ?? 1), footnotesize.lineHeightPt * Number(theme.options["line-spread"] ?? 1)],
@@ -661,6 +668,7 @@ async function renderBeamerFrameStep(params: {
   references.frameLayout = { paperHeight: page.page.height, textHeight: page.page.height,
     plain: frame.options?.plain ?? false, metadata };
   const metadataMeasurements: { value: NonNullable<BeamerFrameModel["title"]>; role: BeamerThemeFontRole; width: number }[] = [];
+  const listHeadings = new Map<number, ListHeadingLayout>();
   const planChrome = () => planBeamerFrameChrome({
     document: { ...document, preamble: { ...document.preamble, metadata } },
     frame: chromeFrame,
@@ -681,13 +689,21 @@ async function renderBeamerFrameStep(params: {
       if (/\\begin\s*\{(?:columns|block|alertblock|exampleblock)\}/u.test(value.value) && !metadataMeasurements.some(request => request.value.contentSpan.from === value.contentSpan.from && request.width === width)) metadataMeasurements.push({ value, role, width });
       const projection = projectBeamerOverlayText(createIdentityMappedText(source.slice(value.contentSpan.from, value.contentSpan.to), value.contentSpan.from),
         value.contentSpan, { ...bodyIr.overlays, pauses: [] }, step);
-      const mapped = concatMappedText([createGeneratedMappedText((struts?.start ?? "\\strut") + " {", "Beamer heading strut", value.span),
-        projection.mapped, createGeneratedMappedText("}" + (struts?.end ?? "\\strut"), "Beamer heading strut", value.span)]);
+      const start = struts?.start ?? "\\strut";
+      const end = struts?.end ?? "\\strut";
+      const mapped = withHeadingStruts(projection.mapped, value.span, start, end);
+      const listProfile = headingListProfile(theme, references.crampedLists);
       const font = theme.fonts[role];
       const measured = layoutParagraph({ mapped, sourceSpan: value.contentSpan, paragraphId: `${frame.id}:${role}:measure`, role,
         bounds: { x: 0, y: 0, width, height: 0 }, font, alignment: "left", macroBindings,
-        initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt,
+        listProfile, initialBaselineSkipPt: struts?.baselineSkipPt ?? font.lineHeightPt,
         references: { ...references, renderDiagnostics: [] }, ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width });
+      // A list can put the first painted glyph on a later line. Retain the
+      // measured template struts and profile when painting that heading.
+      if (measured?.layout.vlistLayout.boxReport.items.some(item =>
+        item.role?.kind === "list" || item.role?.kind === "trivlist")) {
+        listHeadings.set(value.contentSpan.from, { start, end, listProfile });
+      }
       return measured ? { firstHeight: paragraphStartingMaterialHeight(measured), extent: paragraphMaterialExtent(measured),
         endingDepth: paragraphEndingMaterialDepth(measured), baselineSkip: paragraphStartingBaselineSkip(measured, font.lineHeightPt),
         xHeight: fontXHeightPt(font) } : null;
@@ -815,7 +831,7 @@ async function renderBeamerFrameStep(params: {
   });
   const continuationCount = continuationPages?.length ?? 1;
   if (continuationIndex > continuationCount) throw new RangeError(`Beamer continuation page ${continuationIndex} is outside the frame's ${continuationCount} pages.`);
-  renderChrome({ chrome, theme, items, paragraphs, modelBuilder, macroBindings, references,
+  renderChrome({ chrome, theme, listHeadings, items, paragraphs, modelBuilder, macroBindings, references,
     ...(params.graphicsResolver !== undefined ? { graphicsResolver: params.graphicsResolver } : {}), paperWidth: page.page.width,
     overlays: bodyIr.overlays, step,
     ...(continuationPages ? { continuationSuffix: beamerContinuationTitleSuffix(document, continuationIndex, continuationCount) } : {}),
@@ -847,7 +863,12 @@ async function renderBeamerFrameStep(params: {
     const shrinkTopSkip = shrink && frame.options?.alignment === "top" ? TOP_ALIGNED_FRAME_SKIP_PT : 0;
     const frameBlockTop = availableContentBounds.y + (continuationPages ? 0 : shrink ? shrinkTopSkip : verticalPacking.topOffset);
     if (shrink) {
-      bodyTransform = beamerFrameBodyTransform(beamerFrameShrinkScale(shrink, rigidPositioned.extent, availableContentBounds.height - shrinkTopSkip),
+      // The geometry API uses continuous dimensions. Beamer divides the
+      // assigned TeX dimensions as integers, so even a few sp can change
+      // the scale of every glyph on a tall frame.
+      const availableHeight = assignedCentimeters(page.page.height / TEX_POINTS_PER_CM) -
+        (page.page.height - availableContentBounds.height) - (shrinkTopSkip ? assignedCentimeters(0.2) : 0);
+      bodyTransform = beamerFrameBodyTransform(beamerFrameShrinkScale(shrink, rigidPositioned.extent, availableHeight),
         { x: availableContentBounds.x, y: frameBlockTop });
     }
     for (const placement of positioned.items) {
@@ -1268,7 +1289,35 @@ export async function renderBeamerFramePages(
   return prepareBeamerDocument(source).renderFramePages(options);
 }
 
+interface ListHeadingLayout {
+  start: string;
+  end: string;
+  listProfile: TexListLayoutProfile;
+}
+
+function withHeadingStruts(mapped: MappedText, span: Span, start: string, end: string): MappedText {
+  return concatMappedText([
+    createGeneratedMappedText(start + " {", "Beamer heading strut", span),
+    mapped,
+    createGeneratedMappedText("}" + end, "Beamer heading strut", span),
+  ]);
+}
+
+function headingListProfile(theme: ResolvedBeamerTheme, cramped = false): TexListLayoutProfile {
+  const profile = beamerListLayoutProfile(theme, cramped);
+  if (theme.templates.frameTitle.id !== "beamer/frame-title/default") return profile;
+  // The default colorbox adds sep to \leftskip. A list resets it and
+  // measures its margin from the colorbox edge.
+  const em = profile.dimensionFontSizePt ?? theme.fonts["normal-text"].sizePt;
+  return {
+    ...profile,
+    leftMarginEmByDepth: profile.leftMarginEmByDepth.map((margin, index) =>
+      index === 0 ? margin - DEFAULT_FRAME_TITLE_SEP_PT / em : margin),
+  };
+}
+
 function renderChrome(params: {
+  listHeadings: ReadonlyMap<number, ListHeadingLayout>;
   chrome: BeamerFrameChromePlan;
   theme: ResolvedBeamerTheme;
   items: BeamerFrameLayoutItem[];
@@ -1344,9 +1393,10 @@ function renderChrome(params: {
     let mapped = primitive.fontRole === "frame-title" && params.continuationSuffix != null
       ? concatMappedText([projection.mapped, createGeneratedMappedText(params.continuationSuffix, "Beamer continuation title", primitive.sourceSpan)])
       : templateMapped;
-    if (isFrameHeading && params.references.inlineFlow?.some(box => primitive.sourceSpan.from <= box.span.from && box.span.to <= primitive.sourceSpan.to)) {
-      mapped = concatMappedText([createGeneratedMappedText("\\strut {", "Beamer structural heading strut", primitive.sourceSpan), mapped,
-        createGeneratedMappedText("}\\strut", "Beamer structural heading strut", primitive.sourceSpan)]);
+    const listHeading = isFrameHeading ? params.listHeadings.get(primitive.sourceSpan.from) : undefined;
+    if (listHeading || (isFrameHeading && params.references.inlineFlow?.some(box =>
+        primitive.sourceSpan.from <= box.span.from && box.span.to <= primitive.sourceSpan.to))) {
+      mapped = withHeadingStruts(mapped, primitive.sourceSpan, listHeading?.start ?? "\\strut", listHeading?.end ?? "\\strut");
     }
     const font = theme.fonts[primitive.fontRole];
     const laid = layoutParagraph({
@@ -1354,6 +1404,7 @@ function renderChrome(params: {
       sourceSpan: primitive.sourceSpan,
       paragraphId: primitive.id,
       role: paragraphRole(primitive.fontRole),
+      ...(listHeading ? { listProfile: listHeading.listProfile } : {}),
       bounds: primitive.bounds,
       font,
       colorResolver: beamerAlertColorResolver(theme),
@@ -1566,6 +1617,7 @@ async function prepareInlineFlow(params: {
 }
 
 async function prepareFrameFlow(params: {
+  suppressInitialTopsep?: boolean;
   source: string;
   children: readonly BeamerFrameBodyNode[];
   textWidth: number;
@@ -1594,7 +1646,9 @@ async function prepareFrameFlow(params: {
     if (params.work) await params.work.checkpoint();
     const nodeTheme = ambientTextTheme(params.theme, params.references.ambientTextAt?.(node.span.from) ?? "");
     const bodyFont = nodeTheme.fonts["normal-text"];
-    const listProfile = beamerListLayoutProfile(nodeTheme, params.references.crampedLists);
+    const profile = beamerListLayoutProfile(nodeTheme, params.references.crampedLists);
+    const listProfile = params.suppressInitialTopsep && result.length === 0
+      ? { ...profile, suppressInitialTopsep: true } : profile;
     const visibility = resolveBeamerOverlaySpanVisibility(
       params.overlays,
       node.span,
@@ -2046,6 +2100,7 @@ function prepareFrameParagraph(params: {
   });
   const paragraph = layoutParagraph({
     mapped: overprintMapped,
+    commitTrailingDisplay: params.node.commitTrailingDisplay === true,
     sourceSpan: params.node.span,
     paragraphId: params.node.id,
     role: "body",
@@ -2066,11 +2121,6 @@ function prepareFrameParagraph(params: {
   }
   const projectedSource = projection.mapped.text;
   const trivlistTopsep = params.listProfile.trivlistTopsepPt ?? 9;
-  const trailingTrivlistSkip = trailingBeamerTrivlistSkip(projectedSource, trivlistTopsep);
-  const trailingListSkip = trailingScopedBeamerListSkip(projection.mapped, params.references, params.bodyFont, paragraph);
-  const trailingListShrink = trailingListSkip > 0
-    ? BEAMER_LIST_LAYOUT_PROFILE.topsepShrinkPtByDepth?.[0] ?? 0
-    : 0;
   const namedSize = activeBeamerNamedSize(projectedSource, params.references.theme);
   return {
     kind: "paragraph",
@@ -2082,20 +2132,12 @@ function prepareFrameParagraph(params: {
     node: params.node,
     paragraph,
     naturalHeight:
-      paragraphMaterialExtent(paragraph) + trailingTrivlistSkip + trailingListSkip,
+      paragraphMaterialExtent(paragraph) + (paragraph.closingGlue?.naturalPt ?? 0),
     boxHeight: paragraphStartingMaterialHeight(paragraph),
     startingBaselineSkip:
       paragraphStartingBaselineSkip(paragraph, namedSize?.lineHeightPt ?? params.bodyFont.lineHeightPt),
-    leadingAdjustment: leadingBeamerTrivlistAdjustment(
-      paragraphSource,
-      paragraph,
-      trivlistTopsep
-    ),
+    leadingAdjustment: leadingBeamerTrivlistAdjustment(paragraph, trivlistTopsep),
     endingDepth: paragraphEndingMaterialDepth(paragraph),
-    trailingListGlue: {
-      naturalPt: trailingListSkip,
-      shrinkPt: trailingListShrink,
-    },
     trailingVerticalSpacePreviousDepth:
       previousDepthBeforeTrailingVerticalSpace(paragraph),
   };
@@ -2181,7 +2223,7 @@ async function shrinkFrameParagraphGlueToAvailableHeight(
       maximumShrink: Math.max(
         0,
         item.naturalHeight - fullyShrunk.naturalHeight
-      ) + item.trailingListGlue.shrinkPt,
+      ) + (item.paragraph.closingGlue?.shrinkPt ?? 0),
       paragraphMaximumShrink: Math.max(
         0,
         item.paragraph.height - rawFullyShrunk.paragraph.height
@@ -2225,7 +2267,7 @@ async function shrinkFrameParagraphGlueToAvailableHeight(
       ...relaid,
       naturalHeight:
         relaid.naturalHeight -
-        relaid.trailingListGlue.shrinkPt * ratio,
+        (relaid.paragraph.closingGlue?.shrinkPt ?? 0) * ratio,
     };
   }
   for (let index = 0; index < fitted.length; index += 1) {
@@ -2381,6 +2423,8 @@ async function prepareBlockWithTheme(params: {
         params.overlays,
         params.step
       );
+  // An empty title still creates the template's title box. It has no
+  // paragraph to measure or paint, but the body must be laid out normally.
   const title = layoutParagraph({
     mapped: titleProjection.mapped,
     sourceSpan: params.node.title.contentSpan,
@@ -2406,7 +2450,9 @@ async function prepareBlockWithTheme(params: {
     textWidth: params.width,
     columnWidth: params.width,
   });
-  if (!title) {
+  if (!title && (params.node.kind !== "block" || hasProjectedContent(
+    params.source, params.node.title.contentSpan, params.overlays, params.step, params.references
+  ))) {
     return null;
   }
   const theoremBodyFont =
@@ -2435,7 +2481,6 @@ async function prepareBlockWithTheme(params: {
         mathFont: params.theme.fonts[plan.bodyFontRole],
         colorResolver: beamerAlertColorResolver(params.theme),
         alignment: "left",
-        disableAutomaticHyphenation: true,
         // Lists inside blocks use the same theme templates (margins,
         // markers) as frame-level lists.
         listProfile: { ...beamerListLayoutProfile(params.theme, params.references.crampedLists), suppressInitialTopsep: plan.style !== "default" },
@@ -2455,6 +2500,7 @@ async function prepareBlockWithTheme(params: {
   let bodyFlow: PreparedBlock["bodyFlow"] = null;
   if (!body && params.node.children.some(child => child.kind !== "paragraph" && child.kind !== "unsupported")) {
     const flow = await prepareFrameFlow({ source: params.source, children: params.node.children,
+      suppressInitialTopsep: plan.style === "rounded",
       textWidth: params.width, paperWidth: params.paperWidth, leftSidebarWidth: params.leftSidebarWidth,
       ...requireDefined(params.references.frameLayout, "Expected the enclosing frame geometry"),
       availableHeight: Number.POSITIVE_INFINITY, diagnostics: params.diagnostics,
@@ -2486,7 +2532,6 @@ async function prepareBlockWithTheme(params: {
             startingBaselineSkip: theoremBodyFont.lineHeightPt,
             leadingAdjustment: 0,
             endingDepth: paragraphEndingMaterialDepth(paragraph),
-            trailingListGlue: { naturalPt: 0, shrinkPt: 0 },
             trailingVerticalSpacePreviousDepth: null,
           });
           continue;
@@ -2519,26 +2564,28 @@ async function prepareBlockWithTheme(params: {
   const firstFlowItem = bodyFlow?.items[0]?.item;
   const firstBody = body ?? (firstFlowItem?.kind === "paragraph" ? firstFlowItem.paragraph : null);
   const terminalBodyFlow = bodyFlow?.items.at(-1)?.item;
-  // Rounded bodies end a minipage, whose terminal unskip removes the last
-  // list/block skip. Intermediate body items retain that glue.
+  const terminalParagraphSkip = terminalBodyFlow?.kind === "paragraph"
+    ? terminalBodyFlow.paragraph.closingGlue?.naturalPt ?? 0 : 0;
+  // A rounded body's minipage removes the last list, alignment or block
+  // skip. Intermediate body items retain that glue.
   const terminalBodySkip = plan.style === "rounded"
-    ? terminalBodyFlow?.kind === "paragraph" ? terminalBodyFlow.trailingListGlue.naturalPt
-      : terminalBodyFlow?.kind === "block" ? terminalBodyFlow.block.plan.geometry.afterSkipPt : 0
+    ? terminalBodyFlow?.kind === "block" ? terminalBodyFlow.block.plan.geometry.afterSkipPt : terminalParagraphSkip
     : 0;
+  const bodyListSkip = plan.style === "default" ? body?.closingGlue?.naturalPt ?? 0 : 0;
   const bodyExtent = body ? (plan.style === "default"
-    ? paragraphMaterialExtent(body) + trailingScopedBeamerListSkip(createIdentityMappedText(params.source.slice(params.node.bodySpan.from, params.node.bodySpan.to), params.node.bodySpan.from), params.references, theoremBodyFont, body)
+    ? paragraphMaterialExtent(body) + bodyListSkip
     : paragraphLineExtent(body)) : (bodyFlow?.extent ?? 0) - terminalBodySkip;
-  const titleLine = title.layout.report.lines[0];
+  const titleLine = title?.layout.report.lines[0];
   // The title template packs its paragraph into a vbox, whose reference is
   // the last baseline. A wrapped title contributes every line to its height.
   // The in-margin template instead uses a vtop referenced by the first line.
-  const titleDepth = plan.style === "inmargin" ? Number(titleLine?.descent ?? 0) : paragraphEndingMaterialDepth(title);
-  const titleAscent = plan.style === "inmargin"
+  const titleDepth = !title ? 0 : plan.style === "inmargin" ? Number(titleLine?.descent ?? 0) : paragraphEndingMaterialDepth(title);
+  const titleAscent = !title ? 0 : plan.style === "inmargin"
     ? Number(titleLine?.ascent ?? firstLineBaselineOffset(title))
     : paragraphMaterialExtent(title) - titleDepth;
   const geometry = plan.geometry;
   if (plan.style === "inmargin") {
-    const titleFirstBaseline = firstLineBaselineOffset(title);
+    const titleFirstBaseline = title ? firstLineBaselineOffset(title) : 0;
     const bodyFirstBaseline = firstBody ? firstLineBaselineOffset(firstBody) : 0;
     const hboxHeight = Math.max(titleFirstBaseline, bodyFirstBaseline);
     const titleTop =
@@ -2546,7 +2593,7 @@ async function prepareBlockWithTheme(params: {
     const bodyParagraphTop =
       geometry.beforeSkipPt + hboxHeight - bodyFirstBaseline;
     const contentBottom = Math.max(
-      titleTop + paragraphLineExtent(title),
+      titleTop + (title ? paragraphLineExtent(title) : 0),
       bodyParagraphTop + bodyExtent
     );
     const naturalHeight =
@@ -2581,18 +2628,22 @@ async function prepareBlockWithTheme(params: {
   const backgroundTop =
     geometry.beforeSkipPt +
     Math.max(0, geometry.outerBleedPt - geometry.roundedTopInsetPt);
-  const titleBackgroundHeight =
+  // beamerbaseboxes.sty gives a zero-width title a 1.5pt carrier and
+  // keeps the -1pt skip but omits the transition and its -0.5pt skip.
+  const emptyRounded = !title && plan.style === "rounded";
+  const titleBackgroundHeight = emptyRounded ? 0 :
     titleAscent +
     Math.max(titleDepth, geometry.titleDepthFloorPt) +
     geometry.titleExtraHeightPt;
   const bodyBackgroundTop =
     backgroundTop +
     titleBackgroundHeight +
-    geometry.transitionHeightPt;
+    (emptyRounded ? geometry.roundedTopInsetPt + geometry.titleDepthFloorPt - 1 : geometry.transitionHeightPt);
   const titleBoxExtent =
     titleAscent + Math.max(titleDepth, geometry.titleDepthFloorPt);
   const firstBodyHeight = firstBody ? paragraphStartingMaterialHeight(firstBody)
-    : firstFlowItem?.kind === "block" ? firstFlowItem.block.flowBoxHeight : undefined;
+    : firstFlowItem?.kind === "block" ? firstFlowItem.block.flowBoxHeight
+    : firstFlowItem?.kind === "columns" ? firstFlowItem.box.height : undefined;
   const firstBodyBaselineSkip = firstBody ? paragraphStartingBaselineSkip(firstBody, theoremBodyFont.lineHeightPt)
     : firstFlowItem?.kind === "block" ? (firstFlowItem.block.theme ?? params.theme).fonts["normal-text"].lineHeightPt : theoremBodyFont.lineHeightPt;
   const bodyBaselineInset =
@@ -2602,7 +2653,11 @@ async function prepareBlockWithTheme(params: {
           : 1) + geometry.bodyInitialVSkipEx * fontXHeightPt(params.theme.fonts[plan.bodyFontRole])
       : geometry.bodyTopPaddingPt;
   const lastFlowItem = bodyFlow?.items.at(-1)?.item;
-  const bodyEndingDepth = body ? paragraphEndingMaterialDepth(body)
+  // A default colorbox ending with vertical glue has zero depth.
+  const endsInGlue = bodyListSkip > 0 || body?.layout.vlistLayout.boxReport.items.at(-1)?.itemKind === "glue" ||
+    lastFlowItem?.kind === "block" && lastFlowItem.block.plan.geometry.afterSkipPt > 0 ||
+    terminalParagraphSkip > 0;
+  const bodyEndingDepth = endsInGlue ? 0 : body ? paragraphEndingMaterialDepth(body)
     : lastFlowItem?.kind === "columns" ? lastFlowItem.box.depth
     : lastFlowItem?.kind === "paragraph" ? paragraphEndingMaterialDepth(lastFlowItem.paragraph)
     : lastFlowItem?.kind === "block" ? lastFlowItem.endingDepth : 0;
@@ -2610,7 +2665,7 @@ async function prepareBlockWithTheme(params: {
   const titleBodyInterline = params.theme.fonts[plan.bodyFontRole].lineHeightPt - (geometry.titleExtraHeightPt > 0 ? 0 : titleDepth) - bodyBoxHeight;
   const titleBodyGap = plan.style === "default" && geometry.flowBoxHeight === "title-ascent"
     ? titleBodyInterline >= 0 ? titleBodyInterline : 1
-    : geometry.titleBodyGapPt;
+    : emptyRounded ? -1 : geometry.titleBodyGapPt;
   const bodyParagraphTop =
     geometry.beforeSkipPt +
     geometry.boxTopSkipPt +
@@ -2649,11 +2704,8 @@ async function prepareBlockWithTheme(params: {
     flowBoxHeight:
       geometry.flowBoxHeight === "title-ascent"
         ? titleAscent + geometry.roundedTopInsetPt
-        : naturalHeight,
-    endingDepth:
-      geometry.flowEndingDepth === "body-last-line"
-        ? body ? paragraphLastLineDepth(body) : bodyEndingDepth
-        : 0,
+        : geometry.flowBoxHeight === "title-background" ? titleBackgroundHeight : naturalHeight,
+    endingDepth: geometry.flowEndingDepth === "body-last-line" ? bodyEndingDepth : 0,
   };
 }
 
@@ -2714,7 +2766,6 @@ async function emitPreparedBlock(params: {
     emitPreparedTcolorbox(params);
     return;
   }
-  if (!block.title) return;
   const geometry = block.plan.geometry;
   const outerBounds = {
     x: params.x - geometry.outerBleedPt,
@@ -2779,42 +2830,45 @@ async function emitPreparedBlock(params: {
     ),
   });
 
-  const titleX = params.x + block.titleXOffset;
-  const titleY = params.y + block.titleTop;
-  if (params.visibility === "hidden") {
-    block.title.layout.visibility = "hidden";
-    block.title.layout.hiddenSourceSpans = [block.node.span];
-  }
-  positionParagraphLayout(
-    block.title.layout,
-    svgPoint(pt(titleX), pt(titleY))
-  );
-  params.paragraphs.push(block.title.layout);
-  params.items.push({
-    id: block.title.layout.paragraphId,
-    kind: "text",
-    sourceSpan: block.title.layout.sourceSpan,
-    bounds: block.title.layout.bounds,
-    parentId: block.node.id,
-    paragraphId: block.title.layout.paragraphId,
-    ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
-  });
-  params.modelBuilder.addPart({
-    basePartId: block.title.layout.paragraphId,
-    sourceId: block.title.layout.paragraphId,
-    elementId: null,
-    markup: overlayVisibilityMarkup(
-      paragraphMarkup(
-        block.title.svgBody,
-        titleX,
-        titleY,
-        titleColor.fg ?? textColor(params.theme, "normal text")
+  const childIds: string[] = [];
+  if (block.title) {
+    const titleX = params.x + block.titleXOffset;
+    const titleY = params.y + block.titleTop;
+    if (params.visibility === "hidden") {
+      block.title.layout.visibility = "hidden";
+      block.title.layout.hiddenSourceSpans = [block.node.span];
+    }
+    positionParagraphLayout(
+      block.title.layout,
+      svgPoint(pt(titleX), pt(titleY))
+    );
+    params.paragraphs.push(block.title.layout);
+    params.items.push({
+      id: block.title.layout.paragraphId,
+      kind: "text",
+      sourceSpan: block.title.layout.sourceSpan,
+      bounds: block.title.layout.bounds,
+      parentId: block.node.id,
+      paragraphId: block.title.layout.paragraphId,
+      ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
+    });
+    params.modelBuilder.addPart({
+      basePartId: block.title.layout.paragraphId,
+      sourceId: block.title.layout.paragraphId,
+      elementId: null,
+      markup: overlayVisibilityMarkup(
+        paragraphMarkup(
+          block.title.svgBody,
+          titleX,
+          titleY,
+          titleColor.fg ?? textColor(params.theme, "normal text")
+        ),
+        params.visibility
       ),
-      params.visibility
-    ),
-  });
+    });
 
-  const childIds = [block.title.layout.paragraphId];
+    childIds.push(block.title.layout.paragraphId);
+  }
   const paragraphCount = block.body ? 1 : (block.bodyFlow?.items.filter(p => p.item.kind === "paragraph").length ?? 0);
   const emitBody = (entry: { paragraph: LaidParagraph; top: number; visibility: "visible" | "hidden" }, bodyIndex: number) => {
     const body = entry.paragraph;
@@ -3091,6 +3145,11 @@ function blockChromeMarkup(params: {
         bottom,
       })
     : "";
+  if (block.plan.style === "rounded" && !block.title) {
+    // Both halves use the body color, with no title shading.
+    return `<g data-beamer-block-template="${block.plan.templateId}">${shadow}` +
+      `<rect x="${fmt(left)}" y="${fmt(top)}" width="${fmt(right - left)}" height="${fmt(bottom - top)}" rx="${fmt(radius)}" fill="${params.bodyFill}" /></g>`;
+  }
   return (
     `<g data-beamer-block-template="${block.plan.templateId}">` +
     `<defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">` +
@@ -3489,11 +3548,21 @@ async function prepareColumnContent(params: {
   const width = resolveBeamerColumnWidth(column.width.value, textWidth, params.paperWidth) ?? textWidth;
   const flow: PreparedColumnFlowItem[] = [];
   const bodyFont = ambientTextTheme(theme, references.ambientTextAt?.(column.bodySpan.from) ?? "").fonts["normal-text"];
-  const listProfile = beamerListLayoutProfile(theme, references.crampedLists);
+  const profile = beamerListLayoutProfile(theme, references.crampedLists);
+  // A column resets list depth, but a leading center/flush environment
+  // still reads the surrounding cramped list's live topsep.
+  const listProfile = profile.liveListTopsepPt !== undefined && references.ambientTextAt?.listDepthAt?.(column.span.from)
+    ? { ...profile, trivlistTopsepPt: profile.liveListTopsepPt } : profile;
   let previousDepth: number | undefined;
 
-  for (const node of column.children) {
+  for (const [index, node] of column.children.entries()) {
     if (params.work) await params.work.checkpoint();
+    const preceding = column.children[index - 1];
+    // After endlist, an immediate display uses the last item's depth.
+    // An explicit paragraph break starts a new empty line instead.
+    const followsList = preceding?.kind === "list" && node.kind === "paragraph" &&
+      !/\n\s*\n/u.test(source.slice(preceding.span.to, node.span.from)) &&
+      !source.startsWith("\\par", node.span.from);
     const prepared = await prepareColumnFlowNode({
       source,
       node,
@@ -3514,14 +3583,20 @@ async function prepareColumnContent(params: {
       // T's \colheadskip ships the leading empty line before \vskip-1ex.
       // A first display does not add another empty-line baseline skip.
       firstInColumn: flow.length === 0,
-      ...((column.alignment === "T" && flow.length === 0) || flow.at(-1)?.kind === "columns"
+      ...((column.alignment === "T" && flow.length === 0) || flow.at(-1)?.kind === "columns" || followsList
         ? { leadingDisplayBaselineSkipPt: 0 } : {}),
     });
     if (prepared) {
       const previous = flow.at(-1);
-      const paragraphNeedsInterline = prepared.kind === "paragraph" &&
-        (previous?.kind === "block" ||
-          previous?.kind === "columns" && node.kind !== "list" ||
+      const firstMaterial = prepared.kind === "paragraph"
+        ? prepared.paragraph.layout.vlistLayout.boxReport.items.find(item =>
+            item.itemKind !== "glue" && item.itemKind !== "penalty" && item.itemKind !== "vbox")
+        : undefined;
+      const leadingDisplay = firstMaterial?.hboxRole?.kind === "display-empty-line" &&
+        firstMaterial.hboxRole.position === "before-display" && previous?.kind !== "columns";
+      // Lists already receive previousDepth in prepareColumnFlowNode.
+      const paragraphNeedsInterline = prepared.kind === "paragraph" && !leadingDisplay &&
+        ((previous?.kind === "block" || previous?.kind === "columns") && node.kind !== "list" ||
           previous?.kind === "paragraph" && !prepared.startsWithVerticalEnvironment);
       if (prepared.kind === "block" && prepared.block.packageBox) {
         const spacing = tcolorboxSurroundingSpacing(prepared.block.packageBox.plan, {
@@ -3537,22 +3612,33 @@ async function prepareColumnContent(params: {
         // title box. T columns clear that depth with \nointerlineskip instead.
         const nextHeight = prepared.kind === "block"
           ? prepared.block.flowBoxHeight : paragraphStartingMaterialHeight(prepared.paragraph);
-        const interline = bodyFont.lineHeightPt - (previousDepth ?? 0) - nextHeight;
+        const baseline = firstMaterial?.hboxRole?.kind === "external-flow"
+          ? firstMaterial.hboxRole.baselineSkipPt : prepared.kind === "paragraph"
+            ? paragraphStartingBaselineSkip(prepared.paragraph, bodyFont.lineHeightPt) : undefined;
+        const interline = (baseline ?? bodyFont.lineHeightPt) - (previousDepth ?? 0) - nextHeight;
         prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) + (interline < 0 ? 1 : interline);
       }
-      if (previous?.kind === "paragraph" && prepared.kind === "paragraph" && previous.trailingSkipPt > 0 && previousDepth !== undefined) {
-        const material = prepared.paragraph.layout.vlistLayout.boxReport.items.find(item => item.itemKind !== "glue" && item.itemKind !== "penalty" && item.itemKind !== "vbox");
-        const boundary = prepared.paragraph.layout.vlistLayout.boxReport.items.find(item => item.glue?.origin?.kind === "trivlist-boundary");
-        if (boundary && material && boundary.y <= material.y) {
+      if (previous?.kind === "block" && prepared.kind === "paragraph") {
+        prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) -
+          leadingTrivlistOverlap(prepared.paragraph, firstMaterial?.y, previous.block.plan.geometry.afterSkipPt);
+      }
+      if (prepared.kind === "paragraph" && leadingDisplay && previousDepth !== undefined) {
+        // The leading empty line already contributes a full baseline.
+        prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) - previousDepth;
+      }
+      if (previous?.kind === "paragraph" && prepared.kind === "paragraph" && previousDepth !== undefined) {
+        const boundary = previous.trailingSkipPt > 0 && prepared.paragraph.layout.vlistLayout.boxReport.items
+          .find(item => item.glue?.origin?.kind === "trivlist-boundary");
+        if (boundary && firstMaterial && boundary.y <= firstMaterial.y) {
           // Adjacent list/trivlist boundaries use addvspace's maximum skip,
           // followed by ordinary interline glue from the previous last box.
-          const interline = bodyFont.lineHeightPt - previousDepth - paragraphStartingMaterialHeight(prepared.paragraph);
+          const interline = paragraphStartingBaselineSkip(prepared.paragraph, bodyFont.lineHeightPt) - previousDepth - paragraphStartingMaterialHeight(prepared.paragraph);
           prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) - Math.min(previous.trailingSkipPt, Number(boundary.height)) + (paragraphNeedsInterline ? 0 : interline < 0 ? 1 : interline);
         }
       }
       flow.push(prepared);
       if (prepared.kind === "paragraph") {
-        previousDepth = paragraphLastLineDepth(prepared.paragraph);
+        previousDepth = paragraphEndingMaterialDepth(prepared.paragraph);
       } else if (prepared.kind === "tikzpicture" || prepared.kind === "unsupported") {
         previousDepth = 0;
       } else if (prepared.kind === "columns") {
@@ -3700,6 +3786,8 @@ async function prepareColumnFlowNode(params: {
       mapped: projection.mapped,
       sourceSpan: node.span,
       paragraphId: node.id,
+      inColumn: true,
+      commitTrailingDisplay: node.kind === "paragraph" && node.commitTrailingDisplay === true,
       role: "body" as const,
       bounds: { x: 0, y: 0, width, height: 0 },
       font: bodyFont,
@@ -3742,17 +3830,23 @@ async function prepareColumnFlowNode(params: {
         height: placeholder.height,
       };
     }
+    // Formatting groups can hide a leading alignment environment or
+    // block from the source prefix. Use the material the frontend emitted.
+    const firstRole = paragraph.layout.vlistLayout.boxReport.items[0]?.role;
+    const startsWithExternalBox = firstMaterial?.hboxRole?.kind === "external-flow";
+    const startsWithList = firstRole?.kind === "trivlist" || firstRole?.kind === "list" || node.kind === "list";
     return {
       kind: "paragraph",
       visibility,
       paragraph,
-      startsWithVerticalEnvironment: node.kind === "list" || startsWithDisplay || /^\s*\\begin\s*\{(?:center|flushleft|flushright|itemize|enumerate|description)\}/u.test(projection.mapped.text),
-      replacesColumnHeadSkip: /^\s*\\begin\s*\{(?:center|flushleft|flushright)\}/u.test(projection.mapped.text) &&
-        !paragraph.layout.vlistLayout.boxReport.items.some(item => item.role?.kind === "trivlist" && item.role.noParList),
-      leadingSkipPt: leadingBeamerTrivlistAdjustment(projection.mapped.text, paragraph, params.listProfile.trivlistTopsepPt) +
+      startsWithVerticalEnvironment: startsWithList || startsWithExternalBox || startsWithDisplay,
+      // A color whatsit separates the alignment's \addvspace from the
+      // negative head skip of a T column. Font declarations alone do not.
+      replacesColumnHeadSkip: firstRole?.kind === "trivlist" && !firstRole.noParList && firstRole.color === undefined,
+      leadingSkipPt: leadingBeamerTrivlistAdjustment(paragraph, params.listProfile.trivlistTopsepPt) +
         // A column minipage starts with \leavevmode. A leading trivlist ends
         // that empty line, then inserts normal interline glue before its first box.
-        (initialPreviousDepth === undefined && params.leadingDisplayBaselineSkipPt !== 0 && (node.kind === "list" || /^\s*\\begin\s*\{(?:center|flushleft|flushright|itemize|enumerate|description)\}/u.test(projection.mapped.text))
+        (params.firstInColumn && params.leadingDisplayBaselineSkipPt !== 0 && (startsWithList || startsWithExternalBox)
           ? (() => {
               const baseline = firstMaterial?.hboxRole?.kind === "external-flow"
                 ? firstMaterial.hboxRole.baselineSkipPt ?? paragraphStartingBaselineSkip(paragraph, bodyFont.lineHeightPt)
@@ -3763,11 +3857,10 @@ async function prepareColumnFlowNode(params: {
       // A plain TeX paragraph contributes its line hboxes, not the TikZ-node
       // strut carried by the shared text frontend's enclosing vlist. Lists,
       // on the other hand, intentionally carry their vertical list glue.
-      advanceHeight: node.kind === "paragraph" ? paragraphMaterialExtent(paragraph) : paragraph.height,
+      advanceHeight: paragraphMaterialExtent(paragraph),
       // minipage's terminal \unskip drops the final trivlist skip; retain it
       // only when another flow item follows, as for the list's trailing glue.
-      trailingSkipPt: node.kind === "list" ? trailingScopedBeamerListSkip(projection.mapped, params.references, params.bodyFont)
-        : trailingBeamerTrivlistSkip(projection.mapped.text, params.listProfile.trivlistTopsepPt),
+      trailingSkipPt: paragraph.closingGlue?.naturalPt ?? 0,
     };
   }
   if (node.kind === "unsupported") {
@@ -4046,7 +4139,7 @@ function measureColumnVerticalBox(
     const last = flow.at(-1);
     // endlist's closing glue follows a terminal display skip. endminipage's
     // single unskip leaves glue in the box, so its physical depth is zero.
-    const depth = last?.kind === "paragraph" ? last.trailingSkipPt > 0 && last.paragraph.layout.vlistLayout.boxReport.items.at(-1)?.itemKind === "glue"
+    const depth = last?.kind === "paragraph" ? last.paragraph.closingGlue && last.paragraph.layout.vlistLayout.boxReport.items.at(-1)?.itemKind === "glue"
       ? 0 : paragraphEndingMaterialDepth(last.paragraph)
       : last?.kind === "block" ? last.block.endingDepth : last?.kind === "columns" ? last.box.depth : 0;
     return {
@@ -4257,6 +4350,8 @@ function layoutParagraph(params: {
   initialPreviousDepth?: number;
   leadingDisplayBaselineSkipPt?: number;
   listProfile?: TexListLayoutProfile;
+  inColumn?: boolean;
+  commitTrailingDisplay?: boolean;
   disableAutomaticHyphenation?: boolean;
   macroBindings?: ReadonlyMap<string, MacroBinding>;
   references: BeamerReferenceContext;
@@ -4394,16 +4489,27 @@ function layoutParagraph(params: {
     const values = spacingProfile[key];
     return values ? [[key, values.slice(Math.min(listDepthOffset, values.length - 1))] as const] : [];
   }));
+  const firstLevelListStarts = params.inColumn && params.references.inlineFlow?.length
+    ? columnFirstLevelLists(mapped, params.references.inlineFlow) : undefined;
+  const transferredLabelStarts = new Set<number>();
+  const transfers = [...(params.references.inlineFlowItemLabels?.values() ?? [])].filter(transfer => {
+    const start = mapped.sourceMap.charOrigins.findIndex(origin => origin.kind === "direct" && origin.from === transfer.targetOffset);
+    if (start < 0) return false;
+    transferredLabelStarts.add(start);
+    return true;
+  });
   const layoutOptions = {
     boxesClearingPendingItemLabels: beamerBoxesClearingPendingItemLabels(mapped, params.references.inlineFlow ?? []),
-    inheritedItemLabels: [...(params.references.inlineFlowItemLabels?.values() ?? [])].filter(transfer => mapped.sourceMap.charOrigins.some(origin => origin.kind === "direct" && origin.from === transfer.targetOffset)).flatMap(transfer => transfer.labels),
-    commitPostDisplayParagraph: (sourceEnd: number) => params.references.itemActionCommitsParagraph?.(mapped, sourceEnd) ?? false,
+    inheritedItemLabels: transfers.flatMap(transfer => transfer.labels),
+    commitPostDisplayParagraph: (sourceEnd: number) =>
+      (params.commitTrailingDisplay === true && !mapped.text.slice(sourceEnd).trim()) ||
+      params.references.itemActionCommitsParagraph?.(mapped, sourceEnd) === true,
     namedFontSizes: Object.fromEntries(namedSizes.map(([name, sizePt, baselineSkipPt]) => [name, { sizePt, baselineSkipPt }])),
     resolveBlockBox: (box: SimpleTexBoxBlockItem): readonly TexVListItem[] | undefined => {
       const origin = mapped.sourceMap.charOrigins[box.sourceStart];
       const external = origin?.kind === "direct" ? params.references.inlineFlow?.find(item => item.span.from === origin.from && Math.abs(item.width - params.bounds.width) < .001) ?? params.references.inlineFlow?.find(item => item.span.from === origin.from) : undefined;
       if (!external) return undefined;
-      if (box.consumedItemLabels?.length && external.labelTargetOffset !== undefined && params.references.inlineFlowItemLabels) {
+      if (box.consumedItemLabels && external.labelTargetOffset !== undefined && params.references.inlineFlowItemLabels) {
         const transfer = { targetOffset: external.labelTargetOffset, labels: box.consumedItemLabels.map(label => {
           const owner = label.itemCommandSpan ? projectInputRange(mapped.sourceMap, label.itemCommandSpan.start, label.itemCommandSpan.end) : undefined;
           return { ...label, fontDepth: (label.fontDepth ?? label.depth) + (params.references.ambientTextAt?.itemDepthAt?.(params.sourceSpan.from) ?? 0), ...(owner?.kind === "source-range" ? { originalItemCommandSpan: { start: owner.from, end: owner.to } } : {}) };
@@ -4465,7 +4571,11 @@ function layoutParagraph(params: {
     listProfile: {
       ...spacingProfile,
       ...listSpacing,
+      ...(transferredLabelStarts.size ? { transferredLabelStarts } : {}),
+      ...(transfers.some(transfer => transfer.labels.length === 0) ? { suppressInitialTopsep: true } : {}),
+      ...(firstLevelListStarts?.size ? { firstLevelListStarts } : {}),
       ...(listDepthOffset > 0 ? { sizeOverrides: [] } : {}),
+      enumerateDepthOffset: params.references.ambientTextAt?.enumerateDepthAt?.(params.sourceSpan.from) ?? 0,
       fontDepthOffset: params.references.ambientTextAt?.itemDepthAt?.(params.sourceSpan.from) ?? 0,
       ...(params.listProfile?.bodyFontSizePtByDepth ? {
         bodyFontSizePtByDepth: params.listProfile.bodyFontSizePtByDepth.slice(params.references.ambientTextAt?.itemDepthAt?.(params.sourceSpan.from) ?? 0),
@@ -4650,6 +4760,7 @@ function layoutParagraph(params: {
   }
   return {
     height,
+    ...(result.closingGlue ? { closingGlue: result.closingGlue } : {}),
     layout: {
       links,
       paragraphId: params.paragraphId,
@@ -5331,28 +5442,4 @@ function emitUnsupportedPlaceholder(params: {
     elementId: null,
     markup: unsupportedPlaceholderMarkup(placeholder, bounds),
   });
-}
-
-/** Closing list glue uses the registers captured in the list's active size. */
-function trailingScopedBeamerListSkip(mapped: MappedText, references: BeamerReferenceContext, font: BeamerThemeFont, paragraph?: LaidParagraph): number {
-  const end = [...mapped.text.matchAll(/\\end\s*\{(?:itemize|enumerate|description)\}/gu)].at(-1);
-  if (!end) return 0;
-  // A transferred parent label makes this list take LaTeX's noparlist path:
-  // its opening and closing topsep are both suppressed.
-  const terminalList = [...matchTexSyntaxEnvironments(getTexSyntaxIndex(mapped.text, texFragmentParser)).values()]
-    .find(env => env.end.span.from === end.index);
-  const beginOrigin = terminalList ? mapped.sourceMap.charOrigins[terminalList.begin.span.from] : undefined;
-  if (beginOrigin?.kind === "direct" && [...(references.inlineFlowItemLabels?.values() ?? [])]
-    .some(transfer => beginOrigin.from === transfer.targetOffset)) return 0;
-  const origin = mapped.sourceMap.charOrigins[end.index];
-  const active = references.theme ? ambientTextTheme(references.theme,
-    references.ambientTextAt?.(origin?.kind === "direct" ? origin.from : 0) ?? "").fonts["normal-text"] : font;
-  const skip = beamerListSizeOverrides(references.theme).find(entry => Math.abs(entry.fontSizePt - active.sizePt) < .001)?.topsepPt ?? 3;
-  const closing = trailingBeamerListSkip(mapped.text, skip);
-  // endtrivlist uses addvspace, so a terminal display skip and the list's
-  // closing topsep contribute their maximum rather than their sum.
-  const last = paragraph?.layout.vlistLayout.boxReport.items.at(-1);
-  const existing = last?.glue?.origin?.kind === "display-math-boundary" && last.glue.origin.side === "below"
-    ? Math.max(0, Number(last.height)) : 0;
-  return Math.max(0, closing - existing);
 }
