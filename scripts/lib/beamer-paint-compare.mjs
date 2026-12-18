@@ -21,21 +21,25 @@ export function blockPaintProbes(render, nativeTrace, oracleTrace) {
         render.layout.items.some(item => item.paragraphId === p.paragraphId && item.parentId === block.id));
       if (!paragraph || paragraph.bounds.height <= 0) continue;
       const bounds = paragraph.bounds;
-      for (const fraction of [.5, .25, .75]) {
-        const y = bounds.y + bounds.height * fraction;
-        let point = null;
-        for (let x = bounds.x + bounds.width - 8; x >= bounds.x + 8; x -= 4) {
-          if (!nestedBlocks.some(item => x >= item.bounds.x - 6 && x <= item.bounds.x + item.bounds.width + 6 &&
-              y >= item.bounds.y - 6 && y <= item.bounds.y + item.bounds.height + 6) &&
-              !painted.some(rect => x >= rect.x - 4 && x <= rect.x + rect.width + 4 && y >= rect.y - 4 && y <= rect.y + rect.height + 4) &&
-              !glyphs.some(g => x >= g.x - 2 && x <= g.x + g.width + 2 &&
-              y >= g.y - g.height - 2 && y <= g.y + g.depth + 2)) {
+      // A diagram's strokes are not in the glyph trace. Prefer exposed
+      // background, including a narrower gutter on heavily shrunk slides.
+      let point = null;
+      search: for (const inset of [8, 4]) {
+        for (const fraction of [.5, .25, .75]) {
+          const y = bounds.y + bounds.height * fraction;
+          for (let x = bounds.x + bounds.width - inset; x >= bounds.x + inset; x -= 4) {
+            if (nestedBlocks.some(item => x >= item.bounds.x - 6 && x <= item.bounds.x + item.bounds.width + 6 &&
+                y >= item.bounds.y - 6 && y <= item.bounds.y + item.bounds.height + 6) ||
+                glyphs.some(g => x >= g.x - 2 && x <= g.x + g.width + 2 &&
+                y >= g.y - g.height - 2 && y <= g.y + g.depth + 2)) continue;
+            if (painted.some(box => x >= box.x - 4 && x <= box.x + box.width + 4 &&
+                y >= box.y - 4 && y <= box.y + box.height + 4)) continue;
             point = { x, y };
-            break;
+            break search;
           }
         }
-        if (point) { probes.push({ id: `${block.id}:${role}`, ...point }); break; }
       }
+      if (point) probes.push({ id: `${block.id}:${role}`, ...point });
     }
   }
   return probes;

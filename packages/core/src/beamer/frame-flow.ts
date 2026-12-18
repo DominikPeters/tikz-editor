@@ -150,10 +150,13 @@ export function positionPreparedFrameFlow(
       // skip in the measured paragraph prefix. Consume the preceding depth
       // there, rather than adding another minimum lineskip outside the box.
       const leadingDisplay = firstBox?.hboxRole?.kind === "display-empty-line" && firstBox.hboxRole.position === "before-display";
+      const previous = flow[index - 1];
+      const overlap = previous?.kind === "block"
+        ? leadingTrivlistOverlap(item.paragraph, firstBox?.y, previous.block.plan.geometry.afterSkipPt) : 0;
       const glue = (leadingDisplay
         ? -(previousDepth ?? 0)
-        : verticalInterlineGlue(previousDepth, item.boxHeight, item.startingBaselineSkip)) + item.leadingAdjustment;
-          const referenceY = cursor + glue + item.boxHeight;
+        : verticalInterlineGlue(previousDepth, item.boxHeight, item.startingBaselineSkip)) + item.leadingAdjustment - overlap;
+      const referenceY = cursor + glue + item.boxHeight;
       const contentTop = referenceY - item.boxHeight;
       const visualBottom = contentTop + item.naturalHeight;
       items.push({
@@ -189,7 +192,7 @@ export function positionPreparedFrameFlow(
       const glue = verticalInterlineGlue(
         previousDepth,
         item.boxHeight,
-        baselineSkip
+        item.block.theme?.fonts["normal-text"].lineHeightPt ?? baselineSkip
       );
       const referenceY = cursor + glue + item.boxHeight;
       const contentTop = referenceY - item.boxHeight;
@@ -329,43 +332,16 @@ export function previousDepthBeforeTrailingVerticalSpace(
   return 0;
 }
 
-export function trailingBeamerTrivlistSkip(source: string, topsepPt = 9): number {
-  const endPattern = /\\end\s*\{\s*(?:center|flushleft|flushright|figure|table)\s*\}/gu;
-  let lastEnd = -1;
-  for (const match of source.matchAll(endPattern)) {
-    lastEnd = match.index + match[0].length;
-  }
-  if (lastEnd < 0) {
-    return 0;
-  }
-  const suffix = source.slice(lastEnd);
-  return /^(?:\s|\}|\\par(?![A-Za-z@])|\\vspace\*?\s*\{[^{}]*\})*$/u.test(suffix) ? topsepPt : 0;
-}
-
-export function trailingBeamerListSkip(source: string, topsepPt = 3): number {
-  const endPattern =
-    /\\end\s*\{\s*(?:itemize|enumerate|description)\s*\}/gu;
-  let lastEnd = -1;
-  for (const match of source.matchAll(endPattern)) {
-    lastEnd = match.index + match[0].length;
-  }
-  if (lastEnd < 0) {
-    return 0;
-  }
-  const suffix = source.slice(lastEnd);
-  return /^(?:\s|\}|\\par(?![A-Za-z@])|\\vspace\*?\s*\{[^{}]*\})*$/u.test(suffix) ? topsepPt : 0;
+/** An alignment immediately after a block replaces its smallskip via addvspace. */
+export function leadingTrivlistOverlap(paragraph: LaidParagraph, firstY: number | undefined, previousSkip: number): number {
+  const boundary = paragraph.layout.vlistLayout.boxReport.items.find(item => item.glue?.origin?.kind === "trivlist-boundary");
+  return boundary && firstY !== undefined && boundary.y <= firstY ? Math.min(previousSkip, Number(boundary.height)) : 0;
 }
 
 export function leadingBeamerTrivlistAdjustment(
-  source: string,
   paragraph: LaidParagraph,
   topsepPt = 9
 ): number {
-  if (
-    !/\\begin\s*\{\s*(?:center|flushleft|flushright|figure|table)\s*\}/u.test(source)
-  ) {
-    return 0;
-  }
   const boundary = paragraph.layout.vlistLayout.boxReport.items.find(
     (item) =>
       item.itemKind === "glue" &&
@@ -373,8 +349,12 @@ export function leadingBeamerTrivlistAdjustment(
   );
   const firstMaterial = paragraph.layout.vlistLayout.boxReport.items.find(item =>
     item.itemKind !== "glue" && item.itemKind !== "penalty" && item.itemKind !== "vbox");
-  if (boundary && firstMaterial && boundary.y > firstMaterial.y) return 0;
-  return Math.max(0, topsepPt - Number(boundary?.height ?? topsepPt));
+  if (!boundary || !firstMaterial || boundary.y > firstMaterial.y) return 0;
+  // A list starting the anonymous item already contributed its opening
+  // glue before the alignment boundary. Only the remaining topsep is due.
+  const leading = paragraph.layout.vlistLayout.boxReport.items[0];
+  const priorSkip = leading?.role?.kind === "trivlist" ? Number(boundary.y) : 0;
+  return Math.max(0, topsepPt - priorSkip - Number(boundary.height));
 }
 
 export function paragraphLastLineDepth(paragraph: LaidParagraph): number {

@@ -3130,6 +3130,16 @@ describe("TeX vlist scopes", () => {
 });
 
 describe("TeX vlist spacing", () => {
+  it("retains the outer closing scope only until more material arrives", () => {
+    const list = String.raw`\begin{itemize}\item \begin{enumerate}\item Nested\end{enumerate}\end{itemize}`;
+    const closing = (suffix: string) => parseSimpleTexParagraphIr(list + suffix).closingScope;
+    expect(closing(String.raw`\par\vspace{2pt}`)).toMatchObject({ kind: "list", listKind: "itemize", depth: 1 });
+    expect(closing(String.raw`\par\begin{center}Later\end{center}`)).toMatchObject({ kind: "trivlist", envName: "center" });
+    expect(closing(String.raw`\par Later`)).toBeUndefined();
+    expect(closing(String.raw`\par \[x=y\]`)).toBeUndefined();
+    expect(closing(String.raw`\begin{center}Unclosed`)).toBeUndefined();
+  });
+
   it("inserts named vlist glue before paragraph items from paragraph skip facts", () => {
     const parsed = parseSimpleTexParagraphIr(String.raw`Alpha \par Beta \par Gamma`);
     const vlist = addParagraphVerticalGlueToVList(

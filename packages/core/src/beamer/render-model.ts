@@ -1,3 +1,4 @@
+import type { TexClosingGlue } from "../text/tex/vlist/spacing.js";
 import type { Span } from "../ast/types.js";
 import type { TcolorboxGeometry, TcolorboxPlan } from "./tcolorbox.js";
 import type {
@@ -31,6 +32,7 @@ export type PreparedUnsupportedFlowItem = {
 };
 
 export type LaidParagraph = {
+  closingGlue?: TexClosingGlue;
   layout: BeamerParagraphLayout;
   svgBody: string;
   height: number;
@@ -184,10 +186,6 @@ export type PreparedFrameFlowItem =
       /** How much of `leadingAdjustment` (a frame-leading trivlist topsep) shrinks in an overfull frame. */
       leadingShrinkPt?: number;
       endingDepth: number;
-      trailingListGlue: {
-        naturalPt: number;
-        shrinkPt: number;
-      };
       /**
        * TeX vertical glue preserves `\prevdepth`. When a paragraph-owned
        * `\vspace` is followed by a columns hbox, retain the depth of the box

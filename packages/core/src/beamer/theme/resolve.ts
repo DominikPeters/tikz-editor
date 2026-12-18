@@ -9,7 +9,7 @@ import { beamerExMultiple } from "./font-metrics.js";
 import { beamerClassFontSize, beamerFontSizeProfile, beamerNamedFontSize, type BeamerFontSizeProfile } from "./font-sizes.js";
 import { beamerLoadsType1cm, beamerPosterListDimensionsEm, beamerPosterUnsupportedLoad, scanBeamerPoster, type BeamerPosterSettings } from "../poster.js";
 import { scanBeamerFontDeclarations, applyBeamerFontRoleDeclaration } from "./font-declarations.js";
-import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerNavigationTemplates, scanBeamerTemplateDeclarations, type BeamerTemplateAddEvent, type BeamerTemplateSetEvent } from "./template-declarations.js";
+import { parseBeamerElementFont, scanBeamerBodyTemplateDeclarations, scanBeamerTemplates, scanBeamerTemplateDeclarations, type BeamerTemplateAddEvent, type BeamerTemplateSetEvent } from "./template-declarations.js";
 import { interpretedTemplateText } from "./template-chrome.js";
 import { collectTemplateDefinitions, findUnsupportedTemplateCommand } from "./template-machine.js";
 import { scanBeamerFontspecDeclarations, type BeamerFontspecEvent } from "./fontspec.js";
@@ -708,7 +708,7 @@ function applyBeamerPreambleThemeEvents(
     cursor = end;
   };
   const colorEvents = scanBeamerColorDeclarations(document);
-  const events = [...uses.map(use => ({ kind: "theme-use" as const, span: use.source.span, use })), ...colorEvents, ...scanBeamerNavigationTemplates(document), ...scanBeamerFontDeclarations(document), ...scanBeamerFontspecDeclarations(document), ...scanBeamerTemplateDeclarations(document)]
+  const events = [...uses.map(use => ({ kind: "theme-use" as const, span: use.source.span, use })), ...colorEvents, ...scanBeamerTemplates(document), ...scanBeamerFontDeclarations(document), ...scanBeamerFontspecDeclarations(document), ...scanBeamerTemplateDeclarations(document)]
     .sort((left, right) => left.span.from - right.span.from);
   const report = (diagnostic: Diagnostic) => state.diagnostics.push(loadedAt
     ? { ...diagnostic, span: loadedAt.span, message: `${loadedAt.file}: ${diagnostic.message}` }
@@ -730,6 +730,10 @@ function applyBeamerPreambleThemeEvents(
     if (event.kind === "template-add") { applyInterpretedTemplateAdd(state, event, loadedAt); continue; }
     if (event.kind === "element-font") {
       state.elementFonts = { ...state.elementFonts, [event.element]: { ...state.elementFonts?.[event.element], ...parseBeamerElementFont(event.values, beamerFontSizeProfile(state), state.fontFamilyCommands) } };
+      continue;
+    }
+    if (event.kind === "block-template") {
+      state.templates.block = DEFAULT_REF(event.templateId);
       continue;
     }
     if (event.kind === "navigation-template") {

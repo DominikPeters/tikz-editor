@@ -40,7 +40,7 @@ import {
 } from "./sidebar-templates.js";
 
 // Stock sep=0.3cm after TeX dimension scanning (559409sp).
-const DEFAULT_FRAME_TITLE_SEP_PT = 559409 / 65_536;
+export const DEFAULT_FRAME_TITLE_SEP_PT = 559409 / 65_536;
 // beamerouterthemedefault.sty paints the frametitle color box, while
 // beamerbaseframe.sty adds a separate 0.25em skip to the frame-title box.
 // Keep those dimensions separate: only the former is colored.

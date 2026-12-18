@@ -201,8 +201,14 @@ function displayMathItemFromSimpleTexDisplayMath(
   };
   const scopePath = scopePathForVerticalBlockItem(item);
   const targetWidth = scopedDisplayMathTargetWidth(scopePath, options);
-  const displayState = { ...(item.startsAfterExplicitPar ? { startsAfterExplicitPar: true } : {}), ...(item.fontSizePt !== undefined ? { fontSizePt: item.fontSizePt } : {}), ...(item.baselineSkip !== undefined ? { baselineSkip: item.baselineSkip } : {}),
-    ...(item.displaySkipCommand !== undefined ? { displaySkipCommand: item.displaySkipCommand } : {}), ...(item.normalFontSizePt !== undefined ? { normalFontSizePt: item.normalFontSizePt } : {}) };
+  const displayState = {
+    ...(item.preDisplayAlignment !== undefined ? { preDisplayAlignment: item.preDisplayAlignment } : {}),
+    ...(item.startsAfterExplicitPar ? { startsAfterExplicitPar: true } : {}),
+    ...(item.fontSizePt !== undefined ? { fontSizePt: item.fontSizePt } : {}),
+    ...(item.baselineSkip !== undefined ? { baselineSkip: item.baselineSkip } : {}),
+    ...(item.displaySkipCommand !== undefined ? { displaySkipCommand: item.displaySkipCommand } : {}),
+    ...(item.normalFontSizePt !== undefined ? { normalFontSizePt: item.normalFontSizePt } : {}),
+  };
   if (
     item.delimiter === "align" ||
     item.delimiter === "align-star" ||
@@ -485,13 +491,15 @@ function attachPostDisplayVSpace(
     const exitsDisplayList = displayList?.kind === "list" && displayList.sourceStart !== undefined && resumedParagraph?.kind === "paragraph" &&
       !(resumedParagraph.block.listSourceStarts ??
         resumedParagraph.block.scopePath?.filter(role => role.kind === "list").map(role => role.sourceStart))?.includes(displayList.sourceStart);
+    const exitsAlignment = display?.kind === "display-math" && resumedParagraph?.kind === "paragraph" &&
+      display.scopePath?.some(role => role.kind === "trivlist" && !resumedParagraph.block.scopePath?.includes(role));
     const displayItem = display?.kind === "display-math"
       ? display.scopePath?.filter(role => role.kind === "list-item").at(-1) : undefined;
     const changesParentItem = displayItem?.kind === "list-item" && resumedParagraph?.kind === "paragraph" &&
       resumedParagraph.block.ancestorListLabels?.some(label => label.depth === displayItem.depth && label.itemIndex !== displayItem.itemIndex);
     if (display?.kind === "display-math" && resumedParagraph?.kind === "paragraph" &&
       resumedParagraph.block.listContext?.listStart !== undefined &&
-      resumedParagraph.block.listContext.listStart >= display.sourceEnd && !resumedParagraph.block.startsAfterExplicitPar && !exitsDisplayList && !changesParentItem) {
+      resumedParagraph.block.listContext.listStart >= display.sourceEnd && !resumedParagraph.block.startsAfterExplicitPar && !exitsDisplayList && !exitsAlignment && !changesParentItem) {
       // \list ends the horizontal mode resumed by \]: ship its zero-sized
       // paragraph before the list's topsep and first item, even without vspace.
       // An intervening endlist already cleaned up that resumed paragraph.

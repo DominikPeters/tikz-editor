@@ -552,7 +552,7 @@ export type BeamerBlockTemplatePlan = {
      * frame computes inter-line glue against the title line's ascent.
      * Rounded blocks are packaged as one box.
      */
-    flowBoxHeight: "natural" | "title-ascent";
+    flowBoxHeight: "natural" | "title-ascent" | "title-background";
     /**
      * Explicit vertical glue after the default body colorbox preserves the
      * box's depth as TeX's `\prevdepth`. Rounded boxes raise their body hbox

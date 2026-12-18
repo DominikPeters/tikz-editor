@@ -156,7 +156,7 @@ export function planBeamerBlockTemplate(
           // template's `\vskip-.75ex` cancel before the empty vbox (with or
           // without a coloured title).
           bodyInitialVSkipEx: hasBodyBackground ? 0 : -0.25,
-          flowBoxHeight: defaultColored ? "natural" : "title-ascent",
+          flowBoxHeight: defaultColored ? "title-background" : "title-ascent",
           // A coloured body closes with its colour separation: depth zero.
           flowEndingDepth: hasBodyBackground ? "zero" : "body-last-line",
           bodyBottomRaisePt: 0,

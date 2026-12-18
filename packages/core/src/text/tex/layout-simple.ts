@@ -42,6 +42,7 @@ import {
   prepareSimpleTexLayoutScope,
   type TexVListLayout,
 } from "./vlist/index.js";
+import { resolveTexClosingGlue, type TexClosingGlue } from "./vlist/spacing.js";
 import { texLength } from "./coordinates.js";
 import {
   texDimensionContextForFont,
@@ -92,6 +93,7 @@ export interface TexParagraphLayoutResult<Space extends SourceCoordinateSpace = 
   readonly supported: boolean;
   readonly report: ParagraphLayoutReport<Space> | null;
   readonly vlistLayout?: TexVListLayout<Space>;
+  readonly closingGlue?: TexClosingGlue;
   readonly fallbackReason: string | null;
   readonly shapedRuns: ReadonlyMap<number, ShapedTexTextRun>;
   readonly errors: readonly string[];
@@ -322,6 +324,8 @@ export function layoutSimpleTexParagraph(
 
   const report = remapParagraphLayoutReportSourceMap(reportAssembly.report, options.sourceMap);
   const vlistLayout = remapTexVListLayoutSourceMap(reportAssembly.layout, options.sourceMap);
+  const closingGlue = analysis.ir?.closingScope && options.listProfile
+    ? resolveTexClosingGlue(analysis.ir.closingScope, options.listProfile, vlistLayout) : undefined;
   const listStructure = remapSimpleTexListStructureSourceMap(
     analysis.ir?.listStructure,
     options.sourceMap
@@ -333,6 +337,7 @@ export function layoutSimpleTexParagraph(
     fallbackReason: null,
     shapedRuns: reportAssembly.combined.shapedRuns,
     errors: reportAssembly.combined.errors,
+    ...(closingGlue ? { closingGlue } : {}),
     ...(listStructure ? { listStructure: listStructure } : {}),
   };
 }

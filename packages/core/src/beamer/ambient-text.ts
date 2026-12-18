@@ -87,5 +87,12 @@ export function createBeamerAmbientText(source: string, syntaxContext?: BeamerSy
     const start = Math.max(0, ...minipages.filter(env => env.begin.span.to <= offset && offset < env.end.span.from).map(env => env.begin.span.to));
     return allLists.filter(env => start <= env.begin.span.from && env.begin.span.to <= offset && offset < env.end.span.from).length;
   };
-  return Object.assign(at, { listDepthAt, itemDepthAt: (offset: number) => lists.filter(env => env.begin.span.to <= offset && offset < env.end.span.from).length });
+  // Beamer chooses the enumerate template by enumdepth, independently
+  // of itemdepth (which also counts itemize) and LaTeX's minipage reset.
+  const containingLists = (offset: number) => lists.filter(env => env.begin.span.to <= offset && offset < env.end.span.from);
+  return Object.assign(at, {
+    listDepthAt,
+    itemDepthAt: (offset: number) => containingLists(offset).length,
+    enumerateDepthAt: (offset: number) => containingLists(offset).filter(env => env.name === "enumerate").length,
+  });
 }

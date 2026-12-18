@@ -98,11 +98,15 @@ item.scopePath
 
 function commonScopePrefixLength(
   stack: readonly ScopeFrame[],
-  path: readonly { readonly key: string }[]
+  path: readonly TexVBoxScope[]
 ): number {
   const max = Math.min(stack.length, path.length);
   for (let index = 0; index < max; index += 1) {
-    if (stack[index]?.key !== path[index]?.key) {
+    // Each alignment environment owns a distinct trivlist role. Adjacent
+    // siblings can have identical keys but must close and reopen their skips.
+    const frame = stack[index];
+    if (frame?.key !== path[index]?.key ||
+        frame?.role.kind === "trivlist" && frame.role !== path[index]?.role) {
       return index;
     }
   }

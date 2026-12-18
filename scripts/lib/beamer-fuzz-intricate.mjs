@@ -14,9 +14,12 @@ const CLAUSES = [
 ];
 export function generateIntricateBeamerCases({ seed, cases, offset = 0 }) {
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(cases) || cases < 1 || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid intricate campaign size or seed");
+  // Narrow before adding the case offset. Adding it to a safe integer near
+  // 2^53 can round distinct seeds to the same initial state.
+  const seed32 = seed >>> 0;
   return Array.from({ length: cases }, (_, localIndex) => {
     const index = offset + localIndex;
-    let state = (seed + Math.imul(index + 1, 7919)) >>> 0;
+    let state = (seed32 + Math.imul(index + 1, 7919)) >>> 0;
     const random = n => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return (state >>> 8) % n; };
     const pick = xs => xs[random(xs.length)];
     const family = INTRICATE_FAMILIES[index % INTRICATE_FAMILIES.length];

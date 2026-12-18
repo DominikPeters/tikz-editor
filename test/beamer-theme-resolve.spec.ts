@@ -545,6 +545,21 @@ describe("Beamer theme resolution", () => {
     }));
   });
 
+  it("applies explicit block templates in source order without changing other theme components", () => {
+    const madrid = String.raw`\usetheme{Madrid}`;
+    const reset = String.raw`\setbeamertemplate{blocks}[default]`;
+    const resolve = (preamble: string) => resolveBeamerTheme(scanBeamerDocument(String.raw`
+\documentclass{beamer}
+${preamble}
+\begin{document}\begin{frame}A\end{frame}\end{document}`));
+    const overridden = resolve(madrid + reset);
+    expect(overridden.templates.block.id).toBe("beamer/block/default");
+    expect(overridden.templates.bullets).toEqual(resolve(madrid).templates.bullets);
+    expect(resolve(reset + madrid).templates.block.id).toBe("beamer/block/rounded-shadow");
+    expect(resolve(String.raw`\newcommand{\setup}{\setbeamertemplate{blocks}[rounded]}`).templates.block.id)
+      .toBe("beamer/block/default");
+  });
+
   it("models the colored default block as joined source colorboxes", () => {
     const theme = resolveBeamerTheme(scanBeamerDocument(String.raw`
 \documentclass{beamer}
@@ -560,7 +575,7 @@ describe("Beamer theme resolution", () => {
         roundedTopInsetPt: expect.closeTo(3.64635, 4),
         transitionHeightPt: -0.5,
         bodyInitialVSkipEx: 0,
-        flowBoxHeight: "natural",
+        flowBoxHeight: "title-background",
         flowEndingDepth: "zero",
       }),
     }));

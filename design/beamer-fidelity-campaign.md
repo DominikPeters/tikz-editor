@@ -9,6 +9,24 @@ These are test data, rather than records of individual debugging sessions.
 references without requiring a TeX installation. Other Beamer tests cover
 editing, source mapping and package-specific behaviour.
 
+## Spacing at the end of a paragraph
+
+When a frame, block or column splits the input, the last list or alignment may
+close before the next paragraph reaches the text engine. The paragraph scan
+records the outermost closing environment in `closingScope`. The vertical
+layout resolves its `closingGlue` once the final display or block skip is
+known. The caller adds the remaining space only where the enclosing box keeps
+it. A zero advance can still indicate a physical skip that affects the depth
+of a bottom-aligned minipage.
+
+`test/beamer-closing-glue.spec.ts` crosses seven endings with four containers
+and three class sizes. Each pair has a plain version and one with a trailing
+comment. For each new ending, measure the baseline of the final word
+`Witness` with LuaLaTeX in all four containers. The test also checks that
+the comment leaves every text line in place. A braced group immediately
+following a frame title becomes its subtitle, so the small-font case also
+checks the subtitle's list label.
+
 ## Running comparisons
 
 Build before using the command-line comparison tools:

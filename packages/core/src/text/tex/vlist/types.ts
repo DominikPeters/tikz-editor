@@ -270,6 +270,7 @@ export type TexVBoxRole =
   | {
       readonly kind: "trivlist";
       readonly noParList?: boolean;
+      readonly color?: string;
       readonly envName: SimpleTexTrivlistEnvironmentName;
       readonly depth: number;
       readonly alignment: TexParagraphAlignment;

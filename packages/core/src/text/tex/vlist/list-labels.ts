@@ -123,7 +123,7 @@ function texListItemLabelContent(
     if (listContext.enumerateTemplate !== undefined) return { kind: "text", text: enumerateTemplateText(listContext.enumerateTemplate, listContext.labelCounter ?? listContext.itemIndex) ?? "" };
     const marker = listProfile?.resolveEnumerateMarker?.(
       listContext.labelCounter ?? listContext.itemIndex,
-      listContext.labelDepth,
+      listContext.labelDepth + (listContext.inherited ? 0 : listProfile.enumerateDepthOffset ?? 0),
       listContext.labelFontSizePt ?? paragraph.fontSizePt ?? listContext.fontSizePt
     );
     if (marker) {

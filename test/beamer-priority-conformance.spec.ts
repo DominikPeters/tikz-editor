@@ -38,6 +38,31 @@ describe("Beamer corpus-priority reproduction contracts", () => {
     }
     expect(probes.filter(probe => probe.id.startsWith(child.id + ":"))).toHaveLength(2);
   });
+  it("samples a narrow block's background beside the embedded picture", async () => {
+    const source = String.raw`\documentclass{beamer}
+\usetheme{Madrid}
+\begin{document}
+\begin{frame}[t,shrink=5]
+\begin{columns}[onlytextwidth,T]
+\begin{column}{.12\textwidth}
+\begin{block}{Title}
+\begin{tikzpicture}\fill (0,0) rectangle (34pt,20pt);\end{tikzpicture}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+\end{document}`;
+    const render = await prepareBeamerDocument(source).renderFrame();
+    const trace = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider);
+    const probes = blockPaintProbes(render, trace, { glyphs: trace.glyphs });
+    const picture = render.layout.embeddedTikz[0]!.bounds;
+    const body = render.layout.paragraphs.find(paragraph => paragraph.role === "block-body")!.bounds;
+    const sample = probes.find(probe => probe.id.endsWith(":block-body"))!;
+    expect(sample.x).toBeGreaterThan(picture.x + picture.width + 2);
+    expect(sample.x).toBeLessThan(body.x + body.width);
+    expect(sample.y).toBeGreaterThan(body.y);
+    expect(sample.y).toBeLessThan(body.y + body.height);
+  });
   it("samples a block's fill outside the pictures it holds", async () => {
     // A plot filling a block body: the sample measured the bars (poster fuzz
     // seed 20261129, case 11), not the block background.
