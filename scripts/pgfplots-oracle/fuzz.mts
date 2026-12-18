@@ -4,7 +4,7 @@
  * harness (Tier 1 probes + Tier 2 trace, harness preamble, compat 1.18) and
  * compared with the editor at the oracle spec's tolerances.
  *
- *   npm run fuzz:pgfplots -- [--seed N] [--cases 300] [--batch 25] [--no-shrink] [--replay file.json]
+ *   node --import tsx scripts/pgfplots-oracle/fuzz.mts [--seed N] [--cases 300] [--batch 25] [--no-shrink] [--replay file.json]
  *
  * Every case is stored as its *choices* (environment, axis option list,
  * plots with their option lists and inputs), not as a seed, so a case can be

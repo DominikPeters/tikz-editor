@@ -3,7 +3,7 @@
 All production TypeScript is checked with `noUncheckedIndexedAccess` and
 `exactOptionalPropertyTypes` through `tsconfig.prod.json`. This includes core,
 the shared editor, and the web, desktop, and landing shells. `npm run typecheck`
-runs this check; `npm run typecheck:prod` runs it directly. Production ESLint uses
+includes this check. Run it directly with `npx tsc -p tsconfig.prod.json`. Production ESLint uses
 the same project so its type-aware rules agree with these options.
 
 The options are also enabled in the standalone package configs:
@@ -29,7 +29,7 @@ without a runtime export. Serialized layout copies omit optional executable
 metadata rather than retain objects missing their required methods. Keep
 exceptions local rather than excluding a whole file or directory.
 
-`typecheck:strict-packages` builds dependencies before checking production and
+`npm run typecheck` builds dependencies before checking production and
 standalone fuzz types, so clean checkouts do not rely on stale declarations.
 The temporary parser-only core config has been replaced by the full core check.
 

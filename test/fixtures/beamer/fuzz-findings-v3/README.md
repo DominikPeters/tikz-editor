@@ -32,7 +32,7 @@ The title-page example sets a fixed date so its output is stable across runs.
 To continue reducing the inline example:
 
 ```sh
-npm run reduce:beamer-fidelity -- \
+node scripts/reduce-beamer-fidelity.mjs \
   --input test/fixtures/beamer/fuzz-findings-v3/inline-picture-after-text-reduced.tex \
   --anchor EditNeighbor --out-dir artifacts/beamer-fuzz/reduce-inline --budget 64
 ```

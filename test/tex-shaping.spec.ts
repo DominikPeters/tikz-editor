@@ -1748,7 +1748,7 @@ describe("simple TeX paragraph layout", () => {
     }
   });
   // These expected line arrays are cached LuaTeX oracle regressions. Refresh
-  // them with `npm run compare:tex-paragraph` before changing the expectations.
+  // them with `node scripts/compare-tex-paragraph.mjs` before changing the expectations.
   it.each(texParagraphRegressionCases)("matches cached LuaTeX paragraph oracle for $id", async ({ text, width, lines }) => {
     await preloadEnglishHyphenator();
     const result = layoutSimpleTexParagraph(text, {

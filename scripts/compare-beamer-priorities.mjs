@@ -106,7 +106,7 @@ async function main(argv) {
     else if (argv[i] === "--raster") options.raster = true;
     else if (argv[i] === "--structural-only") options.raster = false;
     else if (argv[i] === "--refresh-gallery") options.refreshGallery = true;
-    else if (argv[i] === "--help") { console.log("Usage: npm run compare:beamer-priorities -- [--kind all|fidelity|recognition] [--cases comma-separated-IDs] [--structural-only] [--refresh-gallery] [--out-dir directory] [--manifest cases.json]\nGenerates native and TeX raster previews by default. --refresh-gallery rebuilds previews from saved artifacts without rerunning conformance.\nConformance runs always exit nonzero on a mismatch, invalid oracle, recognition failure or exception."); return; }
+    else if (argv[i] === "--help") { console.log("Usage: node scripts/compare-beamer-priorities.mjs [--kind all|fidelity|recognition] [--cases comma-separated-IDs] [--structural-only] [--refresh-gallery] [--out-dir directory] [--manifest cases.json]\nGenerates native and TeX raster previews by default. --refresh-gallery rebuilds previews from saved artifacts without rerunning conformance.\nConformance runs always exit nonzero on a mismatch, invalid oracle, recognition failure or exception."); return; }
     else throw new Error(`Unknown argument: ${argv[i]}`);
   }
   if (!["all", "fidelity", "recognition"].includes(options.kind)) throw new Error("--kind must be all, fidelity or recognition.");

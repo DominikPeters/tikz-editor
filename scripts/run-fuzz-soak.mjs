@@ -283,7 +283,7 @@ async function runBatch(batch, children, timeoutMinutes) {
 }
 
 if (values.help) {
-  console.log(`Usage: npm run fuzz:soak -- [options]
+  console.log(`Usage: node scripts/run-fuzz-soak.mjs [options]
   --duration <seconds>  Time to start new batches in each round (default 3600)
   --rounds <count>      Number of independent rounds (default 1)
   --parallel <count>    Rounds to run at once, two processes each (default 1)

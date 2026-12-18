@@ -21,25 +21,33 @@ npm run -w @tikz-editor/core build
 Run the fast regression matrix:
 
 ```sh
-npm run compare:tex-text-visual-fuzz:smoke
+node scripts/compare-tex-text-visual-fuzz.mjs --cases 40 --seed 20260608 --scale 8 \
+  --out-dir artifacts/tex-text-svgtrace-fuzz-smoke \
+  --cache-dir artifacts/tex-text-svgtrace-cache
 ```
 
 Run the larger current-regime matrix:
 
 ```sh
-npm run compare:tex-text-visual-fuzz:large
+node scripts/compare-tex-text-visual-fuzz.mjs --cases 200 --seed 20260608 --scale 8 \
+  --out-dir artifacts/tex-text-svgtrace-fuzz-large \
+  --cache-dir artifacts/tex-text-svgtrace-cache
 ```
 
 Run the ligature-focused matrix:
 
 ```sh
-npm run compare:tex-text-visual-fuzz:ligatures
+node scripts/compare-tex-text-visual-fuzz.mjs --case-mode ligatures --cases 32 \
+  --seed 20260608 --scale 8 --out-dir artifacts/tex-text-svgtrace-fuzz-ligatures \
+  --cache-dir artifacts/tex-text-svgtrace-cache
 ```
 
 Run the alignment-environment matrix:
 
 ```sh
-npm run compare:tex-text-visual-fuzz:alignment-env
+node scripts/compare-tex-text-visual-fuzz.mjs --case-mode alignment-env --cases 48 \
+  --seed 20260608 --scale 8 --out-dir artifacts/tex-text-svgtrace-fuzz-alignment-env \
+  --cache-dir artifacts/tex-text-svgtrace-cache-alignment-env
 ```
 
 Both commands use `artifacts/tex-text-svgtrace-cache` for TeX oracle artifacts. The first run for a new seed or matrix compiles TeX; later runs reuse cached `case.tex`, `case.pdf`, `tex-glyph-trace.tsv`, `tex-pdftocairo.svg`, and `tex-dvisvgm.svg`. PDF generation and the Lua node trace share one LuaLaTeX compilation.

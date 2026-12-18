@@ -3,7 +3,7 @@
 ## Running a soak
 
 Build the fuzz tools with `npm run build:tex-fuzz`, then run
-`npm run fuzz:soak -- --rounds 3 --seed 20261115`. The runner starts new
+`node scripts/run-fuzz-soak.mjs --rounds 3 --seed 20261115`. The runner starts new
 batches for one hour per round and lets active batches finish. It runs
 editing and TeX suites side by side. Use `--parallel 2` on a machine with
 capacity for four concurrent jobs, or `--duration` for a short trial.
@@ -34,7 +34,7 @@ and two documented harness corrections. Native invariants and independent TeX
 fidelity remain separate gates.
 
 The October 2026 editing-geometry pass adds SVG-anchored assertions to the
-existing hit-map fuzz gate (`npm run test:tex-math:hitmap`). Its 64 generated
+existing hit-map fuzz tests in `test/tex-shaping.spec.ts`. Its 64 generated
 display-alignment cases and 64 mixed-document cases now compare carets and
 selections with source-backed glyph paths, including fractions, scripts, tags,
 wide rows, and nested lists/quotes. The additional probes use translations,
@@ -261,21 +261,34 @@ novelty, and most random cases are independent final strings rather than
 editing histories. External TeX-oracle fuzz commands are not run by the
 default GitHub workflow.
 
-The existing commands remain useful during migration:
+Reproduce the parser, renderer and hit-map checks from the repository root.
 
 ```sh
-npm run fuzz:tex-math:parser
-npm run compare:tex-text-visual-fuzz:smoke
-npm run compare:tex-text-visual-fuzz:mixed
-npm run compare:tex-text-visual-fuzz:large
-npm run compare:tex-math:fuzz
-npm run compare:tex-math:fuzz:large
-npm run compare:tex-math:aligned-fuzz
-npm run compare:tex-inline-math-paragraph:mixed-fuzz
-npm run compare:tex-inline-math:fidelity:large
-npm run compare:tex-display-math:fuzz
-npm run compare:tex-display-math:fidelity:large
-npm run test:tex-math:hitmap
+node scripts/fuzz-tex-math.mjs --parser-only --cases 10000 --seed 20260615 --random-source-offset
+node scripts/compare-tex-text-visual-fuzz.mjs --cases 40 --seed 20260608 --scale 8 \
+  --out-dir artifacts/tex-text-svgtrace-fuzz-smoke \
+  --cache-dir artifacts/tex-text-svgtrace-cache
+node scripts/compare-tex-text-visual-fuzz.mjs --case-mode mixed --cases 60 --seed 20260608 \
+  --scale 8 --out-dir artifacts/tex-text-svgtrace-fuzz-mixed \
+  --cache-dir artifacts/tex-text-svgtrace-cache-mixed
+node scripts/compare-tex-text-visual-fuzz.mjs --cases 200 --seed 20260608 --scale 8 \
+  --out-dir artifacts/tex-text-svgtrace-fuzz-large \
+  --cache-dir artifacts/tex-text-svgtrace-cache
+node scripts/compare-tex-math.mjs --math-fuzz 40 --seed 20260615 --summary-only
+node scripts/compare-tex-math.mjs --math-fuzz 160 --seed 20260616 --summary-only
+node scripts/compare-tex-math.mjs --aligned-fuzz 64 --seed 20260615 --summary-only
+node scripts/compare-tex-inline-math-paragraph.mjs --fuzz 96 --seed 20260617 \
+  --formula-mode mixed --widths 70,80,100,120,160,200 --summary-only \
+  --oracle-cache-dir artifacts/tex-inline-math-paragraph-oracle-cache
+node scripts/compare-tex-inline-math-fidelity.mjs --line-fuzz-cases 96 --line-seeds 20260617 \
+  --glyph-fuzz-cases 96 --glyph-seeds 20260619,20260620 --absolute-fuzz-cases 96 \
+  --absolute-seeds 20260622,20260623 --widths 70,80,100,120,160,200
+node scripts/compare-tex-display-math.mjs --display-fuzz 64 --seed 20260615 --summary-only \
+  --tolerance 0.03
+node scripts/compare-tex-display-math-fidelity.mjs --fuzz-cases 192 \
+  --seeds 20260615,20260616 --document-fuzz-cases 96 --document-seeds 20260626 \
+  --mixed-vlist-fuzz-cases 96 --mixed-vlist-seeds 20260624
+npm test -- test/tex-shaping.spec.ts -t "inline math|display math|display alignment|document-level|multline"
 ```
 
 ## Design Principles

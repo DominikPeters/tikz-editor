@@ -168,7 +168,7 @@ The examples in `test/fixtures/beamer/corpus-priorities/` and
 `myboxtitle`, `Procedure` or slide wrapper instead motivates generic expansion of
 supported source definitions; those names should not become renderer features.
 
-`compare:beamer-priorities` runs 20 minimal fidelity frames through the existing
+`node scripts/compare-beamer-priorities.mjs` runs 20 minimal fidelity frames through the existing
 exact glyph/font/geometry gates and six code-environment recognition frames
 through a separate source-preservation contract. Its manifest lists the regression cases. Count mismatches fail without asserting a correspondence
 between continuations and overlays; current failures are not accepted goldens.
@@ -1089,7 +1089,7 @@ sections/subsections, preamble mining, absolute nested-TikZ roots, recovery
 diagnostics, and a public `scanBeamerDocument` entry point. The projection now
 uses the shared CST syntax index end to end; the direct-cutover workstream is
 recorded in `design/beamer-cst-scanner-cutover-plan.md`, and no legacy scanner
-or fallback remains. `npm run probe:beamer-frame` compiles a selected source
+or fallback remains. `npm run -w @tikz-editor/core build && node scripts/probe-beamer-frame.mjs` compiles a selected source
 frame with LuaLaTeX and records the Beamer source version/hash, TeX page
 dimensions, PDF page box, positioned structured text, PDF, and SVG. The frame
 layout/result contracts, ordered theme-component resolver, registered
@@ -1107,7 +1107,7 @@ in place.
 - Add a LuaLaTeX page-trace/oracle probe and record compiler/Beamer source
   versions in its artifacts.
 
-`npm run compare:beamer-frame -- --input <deck.tex> --frame <n>` now renders
+`node scripts/compare-beamer-frame.mjs --input <deck.tex> --frame <n>` now renders
 the same selected source frame through the native renderer and the LuaLaTeX
 oracle. It writes fixed-size renderer/oracle PNGs, a side-by-side image,
 pixel difference and 50% overlay images, both SVGs, and a structured report
@@ -1298,7 +1298,7 @@ triangles are traced as the real raised `msam10` glyph. Default blocks follow
 `beamerinnerthemedefault.sty` at the vertical-list level: the title line owns
 the outer inter-line calculation, the body colorbox starts its first baseline
 at the active `\baselineskip-.25ex`, and glue preserves `\prevdepth`.
-`npm run compare:beamer-themes` runs both the Madrid/Seahorse and class-default
+`node scripts/compare-beamer-theme-matrix.mjs` runs both the Madrid/Seahorse and class-default
 variants through the same materialized input and LuaLaTeX oracle. All 20 KKT
 frames and the three dedicated conformance frames pass the structural
 contract for both variants.

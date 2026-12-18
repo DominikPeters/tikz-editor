@@ -3,10 +3,10 @@
 Run from the repository root:
 
 ```sh
-npm run bench:text-engine
-npm run bench:text-engine -- --list
-npm run bench:text-engine -- --group math --samples 100 --json /tmp/text-engine-math.json
-npm run bench:text-engine -- --only paragraph --samples 40
+node --import tsx scripts/bench-text-engine.mts
+node --import tsx scripts/bench-text-engine.mts --list
+node --import tsx scripts/bench-text-engine.mts --group math --samples 100 --json /tmp/text-engine-math.json
+node --import tsx scripts/bench-text-engine.mts --only paragraph --samples 40
 ```
 
 `--group` selects an exact group; `--only` matches case names without case sensitivity.

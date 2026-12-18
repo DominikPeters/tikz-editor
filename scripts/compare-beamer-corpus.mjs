@@ -26,7 +26,7 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
 }
 
 function usage() {
-  return `Usage: npm run compare:beamer-corpus -- [options]
+  return `Usage: node scripts/compare-beamer-corpus.mjs [options]
 
   --index <file>      Default: artifacts/beamer-sources/deck-index.json.
   --input <file>      Check one file instead of the index (repeatable).

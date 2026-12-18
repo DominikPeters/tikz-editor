@@ -17,12 +17,12 @@ read it. PGF internals used here (`\pgfsys@invoke`, `\pgfsys@hbox`,
 ## Running
 
 ```
-npm run oracle:pgfplots                         # = refresh: rewrite test/fixtures/pgfplots/*.oracle.json
-npm run oracle:pgfplots -- refresh --only legend-marks [--no-cache]
-npm run oracle:pgfplots -- disturbance          # every probe kind vs. a bare page, both engines
-npm run oracle:pgfplots -- noise-floor          # LuaLaTeX vs pdfLaTeX (design 5.4)
-npm run oracle:pgfplots -- timing               # cold single / cold batch of 10 / warm
-npm run oracle:pgfplots -- mutation [--oracle path/to/x.oracle.json]
+node --import tsx scripts/capture-pgfplots-oracles.mts                         # = refresh: rewrite test/fixtures/pgfplots/*.oracle.json
+node --import tsx scripts/capture-pgfplots-oracles.mts refresh --only legend-marks [--no-cache]
+node --import tsx scripts/capture-pgfplots-oracles.mts disturbance          # every probe kind vs. a bare page, both engines
+node --import tsx scripts/capture-pgfplots-oracles.mts noise-floor          # LuaLaTeX vs pdfLaTeX (design 5.4)
+node --import tsx scripts/capture-pgfplots-oracles.mts timing               # cold single / cold batch of 10 / warm
+node --import tsx scripts/capture-pgfplots-oracles.mts mutation [--oracle path/to/x.oracle.json]
 npx vitest run test/pgfplots-oracle-fixtures.spec.ts
 ```
 

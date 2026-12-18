@@ -2,12 +2,12 @@
  * pgfplots LuaLaTeX black-box oracle (design/pgfplots.md section 5).
  * See scripts/pgfplots-oracle/README.md.
  *
- *   npm run oracle:pgfplots                      # refresh test/fixtures/pgfplots/*.oracle.json
- *   npm run oracle:pgfplots -- refresh --only default-axis
- *   npm run oracle:pgfplots -- disturbance      # probes vs. bare document, per probe kind
- *   npm run oracle:pgfplots -- noise-floor      # LuaLaTeX vs pdfLaTeX on the fixtures
- *   npm run oracle:pgfplots -- timing           # cold single, cold batch, warm
- *   npm run oracle:pgfplots -- mutation [--oracle file.oracle.json]
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts                      # refresh test/fixtures/pgfplots/*.oracle.json
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts refresh --only default-axis
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts disturbance      # probes vs. bare document, per probe kind
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts noise-floor      # LuaLaTeX vs pdfLaTeX on the fixtures
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts timing           # cold single, cold batch, warm
+ *   node --import tsx scripts/capture-pgfplots-oracles.mts mutation [--oracle file.oracle.json]
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

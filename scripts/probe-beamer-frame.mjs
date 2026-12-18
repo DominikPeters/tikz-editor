@@ -31,7 +31,7 @@ const defaultOutDir = join(repoRoot, "artifacts", "beamer-frame-probe");
 function usage() {
   return `
 Usage:
-  npm run probe:beamer-frame -- --input deck.tex [--frame 2]
+  npm run -w @tikz-editor/core build && node scripts/probe-beamer-frame.mjs --input deck.tex [--frame 2]
 
 Options:
   --input <file>       Beamer source file.

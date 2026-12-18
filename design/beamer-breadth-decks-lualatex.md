@@ -88,7 +88,8 @@ source or production renderer was changed for this audit.
 ## Reproduce
 
 ```sh
-npm run render:beamer-breadth -- --mode compare --frames all --steps all \
+node scripts/compare-beamer-corpus.mjs --index test/fixtures/beamer/breadth-decks/manifest.json --strict \
+  --mode compare --frames all --steps all \
   --timeout-seconds 900 --out-dir artifacts/beamer-breadth-decks/lualatex-audit
 node scripts/compare-beamer-frame.mjs \
   --input test/fixtures/beamer/breadth-decks/12-numerical-debugging.tex \

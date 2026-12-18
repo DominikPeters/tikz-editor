@@ -2,8 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FRAMES, QUICK_FRAME_LABELS, runPointerFuzz, type CaseOutcome, type CaseResult } from "./pointer-fuzz.js";
 
-// `npm test` runs one frame per mechanism; POINTER_FUZZ_FULL=1 (CI, and
-// `npm run test:pointer-fuzz`) runs every frame. POINTER_FUZZ_SEED picks other
+// `npm test` runs one frame per mechanism; use the full CI set with
+// `POINTER_FUZZ_FULL=1 npm test -- test/pointer-invariant`. POINTER_FUZZ_SEED picks other
 // deltas. POINTER_FUZZ_UPDATE=1 rewrites the expected outcomes from a full run
 // with the default seed, and refuses if any case got worse, disappeared, or
 // arrived failing, unless POINTER_FUZZ_ACCEPT_REGRESSIONS=1.

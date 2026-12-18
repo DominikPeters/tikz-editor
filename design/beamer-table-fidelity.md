@@ -1,8 +1,14 @@
 # Tabular and booktabs fidelity
 
-Run `npm run compare:beamer-tables` to compile the original fixtures in
-`test/fixtures/beamer/tables/` and compare them against the shared native
-text renderer. The command writes an ignored gallery to
+Compile the table fixtures and compare them against the shared native text renderer.
+
+```sh
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/tables/cases.json \
+  --out-dir artifacts/beamer-table-conformance
+```
+
+The command writes an ignored gallery to
 `artifacts/beamer-table-conformance/index.html`. `--cases ID,ID` selects
 cases and `--structural-only` skips raster previews. The same strict runner
 also accepts `--manifest path/to/cases.json`.

@@ -1,6 +1,6 @@
 // Validates the saved pgfplots oracle fixtures without TeX: schema, source
 // freshness, and self-consistency between Tier 1 probes and the Tier 2 trace.
-// Refresh the fixtures with `npm run oracle:pgfplots` (see
+// Refresh the fixtures with `node --import tsx scripts/capture-pgfplots-oracles.mts` (see
 // scripts/pgfplots-oracle/README.md). Nothing here renders pgfplots yet.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -123,7 +123,7 @@ describe("pgfplots oracle fixtures", () => {
 
     it("matches its .tex source and pinned toolchain", () => {
       const source = readFileSync(join(dir, `${name}.tex`), "utf8");
-      expect(oracle.case.sourceSha256, "stale oracle: run npm run oracle:pgfplots").toBe(createHash("sha256").update(source).digest("hex"));
+      expect(oracle.case.sourceSha256, "stale oracle: run node --import tsx scripts/capture-pgfplots-oracles.mts").toBe(createHash("sha256").update(source).digest("hex"));
       expect(oracle.toolchain.engine).toBe("lualatex");
       expect(oracle.toolchain.compat).toBe("1.18");
       expect(oracle.toolchain.pgfplotsVersion).toMatch(/^\d+\.\d+/u);

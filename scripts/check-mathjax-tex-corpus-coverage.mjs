@@ -180,7 +180,7 @@ function readList(value) {
 
 function readCorpus(input) {
   if (!existsSync(input)) {
-    throw new Error(`Missing corpus file: ${input}. Run npm run extract:mathjax-tex-corpus first.`);
+    throw new Error(`Missing corpus file: ${input}. Run node scripts/extract-mathjax-tex-corpus.mjs first.`);
   }
   const text = readFileSync(input, "utf8").trim();
   if (!text) {

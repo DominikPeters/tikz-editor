@@ -37,6 +37,10 @@ Capability drift is guarded by `test/capabilities.spec.ts`.
 
 Use `npm run lint:prod` as the production lint gate. `npm run lint` is a noisy full-repo audit. Vitest does not support `--runInBand` here.
 
+Reserve root npm scripts for recurring development tasks and CI. Run one-off
+experiments directly and record useful commands, flags and seeds in the
+relevant design note or fixture README.
+
 ## Renderer Comparison
 Use `npm run compare:renderers -- --input path/to/snippet.tex` for focused TeX-vs-editor checks. Use `npm run compare:pgf-docs -- --source-file ...` for PGF manual snippet galleries.
 

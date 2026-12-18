@@ -34,7 +34,7 @@ const defaultRasterWidth = 1600;
 function usage() {
   return `
 Usage:
-  npm run compare:beamer-frame -- --input deck.tex [--frame 1]
+  node scripts/compare-beamer-frame.mjs --input deck.tex [--frame 1]
 
 Options:
   --input <file>       Beamer source file.

@@ -51,7 +51,7 @@ const VARIANTS = Object.fromEntries([
 function usage() {
   return `
 Usage:
-  npm run compare:beamer-themes -- [options]
+  node scripts/compare-beamer-theme-matrix.mjs [options]
 
 Options:
   --decks <names>       Comma-separated: kkt,conformance. Default: both.

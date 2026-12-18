@@ -5,7 +5,7 @@ import { escapeTexText, runTexOracleDocument } from "./lib/tex-oracle.mjs";
 
 const fontId = "cmr10";
 // Oracle/regeneration helper for generated TFM ligature/kern tables. Run via
-// `npm run compare:tex-shaping`.
+// `node scripts/compare-tex-shaping.mjs`.
 const fixtures = process.argv.slice(2).length > 0
   ? process.argv.slice(2)
   : ["office", "fluff", "AV", "To", "--", "---", "``", "''"];

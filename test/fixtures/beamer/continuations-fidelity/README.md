@@ -14,7 +14,9 @@ With the existing TeX Live tools installed, run from the repository root:
 node scripts/regenerate-beamer-continuation-oracles.mjs --check
 node scripts/regenerate-beamer-continuation-oracles.mjs
 npx vitest run test/beamer-continuations.spec.ts
-npm run compare:beamer-continuations
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/continuations-fidelity/cases.json \
+  --out-dir artifacts/beamer-continuation-conformance
 ```
 
 `--check` recompiles and compares rendering data, ignoring TeX's internal box

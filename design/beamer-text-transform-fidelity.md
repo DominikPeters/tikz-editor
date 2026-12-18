@@ -1,7 +1,13 @@
 # Graphicx text transform fidelity
 
-`npm run compare:beamer-transforms` renders the original fixtures in
-`test/fixtures/beamer/transforms/cases.json` and compares them with LuaLaTeX.
+Compare the native transform fixtures with LuaLaTeX.
+
+```sh
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/transforms/cases.json \
+  --out-dir artifacts/beamer-transform-conformance
+```
+
 The gallery includes the native SVG, its raster preview and the PDF raster.
 It gates painted glyph origins, underlying font names/sizes, affine font axes,
 rule bounds and flat block fills. Its pass badge does not mean a pixel-identical

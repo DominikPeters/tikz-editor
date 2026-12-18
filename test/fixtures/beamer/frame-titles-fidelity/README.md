@@ -11,7 +11,10 @@ LuaHBTeX from TeX Live 2025 and Beamer 3.72. To regenerate from the repository
 root after building the current renderer:
 
 ```sh
-npm run compare:beamer-followups -- --cases flow-subtitle-control,flow-subtitle-command,flow-subtitle-header,flow-title-uncover,flow-title-only,text-explicit-empty-title,text-absent-title-control
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/corpus-followups/cases.json \
+  --out-dir artifacts/beamer-followup-conformance \
+  --cases flow-subtitle-control,flow-subtitle-command,flow-subtitle-header,flow-title-uncover,flow-title-only,text-explicit-empty-title,text-absent-title-control
 node test/fixtures/beamer/frame-titles-fidelity/capture-oracles.mjs
 ```
 

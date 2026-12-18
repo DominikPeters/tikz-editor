@@ -5,7 +5,7 @@ Internal browser tool for comparing the TeX-derived paragraph renderer with a lo
 Run from the repository root:
 
 ```sh
-npm run dev:tex-paragraph-lab
+npm run build && node scripts/tex-paragraph-lab/server.mjs
 ```
 
 Open `http://127.0.0.1:43291`.

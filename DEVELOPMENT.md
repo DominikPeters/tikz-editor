@@ -18,12 +18,24 @@ The core library uses a layered pipeline:
 
 ## Scripts
 
+Run `npm run` to list common development tasks and CI checks. Keep the root
+scripts focused on those workflows. For a one-off experiment, run the tool
+directly and record any flags or seeds worth reproducing in the relevant
+design note. Use `npm run -w apps/web` to list web-specific tasks.
+
+`npm run lint:ci` checks production code, tests and unused exports. The last
+step runs Knip. Its settings in `package.json` identify standalone scripts as
+entry points so their imports count even without npm aliases. Knip flags unused
+value exports and ignores exports used inside their own file. Run that check
+alone with `npm run lint:dead-code`.
+
 ```bash
 # Type checking
 npm run typecheck
 
-# Run all tests
+# Run all tests, optionally with coverage
 npm test
+npm test -- --coverage
 
 # Capability matrix tests only
 npm run test:capabilities
@@ -35,9 +47,9 @@ npm run test:corpus
 npm run test:e2e
 
 # Web e2e tests in Firefox or WebKit
-npm run test:e2e:firefox
-npm run test:e2e:webkit
-npm run test:e2e:all-browsers
+npm run -w apps/web test:e2e:firefox
+npm run -w apps/web test:e2e:webkit
+npm run -w apps/web test:e2e:all-browsers
 
 # Desktop e2e tests
 npm run test:desktop:e2e
@@ -46,7 +58,7 @@ npm run test:desktop:e2e
 npm run build
 
 # Build web app
-cd apps/web && npm run build
+npm run -w apps/web build
 ```
 
 ### Renderer Comparison Scripts
@@ -63,9 +75,12 @@ npm run compare:pgf-docs -- --source-file pgfmanual-en-tikz-paths.tex
 
 Outputs go to `artifacts/renderer-compare/`.
 
-For interactive paragraph comparisons, run `npm run dev:tex-paragraph-lab`.
+For interactive paragraph comparisons, run `npm run build && node scripts/tex-paragraph-lab/server.mjs`.
 The [TeX Paragraph Lab](scripts/tex-paragraph-lab/README.md) shows the editor
 and LuaLaTeX output side by side.
+
+See the [TeX fuzzing notes](design/tex-text-adversarial-fuzzing.md) and
+[Beamer corpus guide](scripts/README-beamer-corpus.md) for targeted comparisons.
 
 ## Capability Matrix
 
@@ -87,9 +102,9 @@ Performance profiling is organized under `apps/web/profiling/` and exposed throu
 Run from the repo root:
 
 ```bash
-npm run profile:web
-npm run profile:web -- --scenario paper-drag
-npm run profile:web -- --category canvas-edit
+npm run -w apps/web profile
+npm run -w apps/web profile -- --scenario paper-drag
+npm run -w apps/web profile -- --category canvas-edit
 ```
 
 Run from `apps/web/` if you want the app-local entrypoint instead:
@@ -128,7 +143,13 @@ Set `TIKZ_PROFILE_VERBOSE=1` for verbose scenario logging.
 Analyze or compare profiles:
 
 ```bash
-npm run profile:web:analyze -- apps/web/profiling/traces/paper-drag-visible.cpuprofile --dist apps/web/dist
-npm run profile:web:compare -- apps/web/profiling/traces/paper-drag-visible.cpuprofile apps/web/profiling/traces/paper-drag-hidden-both-panels.cpuprofile --dist apps/web/dist --app-only
-npm run profile:web:compare-report -- apps/web/profiling/traces/paper-drag-report.json apps/web/profiling/traces/scope-edit-report.json
+node scripts/analyze-cpuprofile.mjs apps/web/profiling/traces/paper-drag-visible.cpuprofile \
+  --dist apps/web/dist
+node scripts/analyze-cpuprofile.mjs compare \
+  apps/web/profiling/traces/paper-drag-visible.cpuprofile \
+  apps/web/profiling/traces/paper-drag-hidden-both-panels.cpuprofile --dist apps/web/dist \
+  --app-only
+node scripts/analyze-cpuprofile.mjs compare-report \
+  apps/web/profiling/traces/paper-drag-report.json \
+  apps/web/profiling/traces/scope-edit-report.json
 ```

@@ -145,10 +145,10 @@ function printHelp(): void {
   console.log(`Capture landing page screenshots.
 
 Usage:
-  npm run capture:landing-screenshots
-  npm run capture:landing-screenshots -- --url http://127.0.0.1:4175 --out apps/landing/artifacts/screenshots
-  npm run capture:landing-screenshots -- --viewport-only desktop:1440x1000
-  npm run capture:landing-screenshots -- --viewport tablet:900x1100 --viewport mobile:390x844
+  npm run -w apps/landing capture:screenshots
+  npm run -w apps/landing capture:screenshots -- --url http://127.0.0.1:4175 --out apps/landing/artifacts/screenshots
+  npm run -w apps/landing capture:screenshots -- --viewport-only desktop:1440x1000
+  npm run -w apps/landing capture:screenshots -- --viewport tablet:900x1100 --viewport mobile:390x844
 
 Options:
   --url URL                 Landing page URL. Defaults to http://127.0.0.1:5173/

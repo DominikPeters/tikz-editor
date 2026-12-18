@@ -8,13 +8,18 @@ blocks, requested fonts, and local declarations.
 Run all cases with:
 
 ```sh
-npm run compare:beamer-campaign
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/fidelity-campaign/cases.json \
+  --out-dir artifacts/beamer-fidelity-campaign/wave1
 ```
 
 Select a mechanism with the existing runner's case filter:
 
 ```sh
-npm run compare:beamer-campaign -- --cases berkeley-wrapped-heading,warsaw-wrapped-heading,rochester-wrapped-heading
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/fidelity-campaign/cases.json \
+  --out-dir artifacts/beamer-fidelity-campaign/wave1 \
+  --cases berkeley-wrapped-heading,warsaw-wrapped-heading,rochester-wrapped-heading
 ```
 
 The command uses the existing exact comparison gates, reference content

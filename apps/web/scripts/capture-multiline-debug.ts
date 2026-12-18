@@ -198,9 +198,9 @@ function parseArgs(args: string[]): CliOptions {
 
 function printHelp(): void {
   console.log(`Usage:
-  npm run debug:multiline
-  npm run debug:multiline -- --input path/to/example.tex --name custom-case
-  npm run debug:multiline -- --case-file path/to/cases.json
+  npm run -w apps/web debug:multiline
+  npm run -w apps/web debug:multiline -- --input path/to/example.tex --name custom-case
+  npm run -w apps/web debug:multiline -- --case-file path/to/cases.json
 
 Options:
   --out-dir <dir>      Artifact output root (default: artifacts/multiline-debug)

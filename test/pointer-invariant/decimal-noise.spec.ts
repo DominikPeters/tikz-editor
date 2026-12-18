@@ -10,7 +10,7 @@ import { createTexNodeTextEngine } from "../../packages/core/src/text/tex-node-t
 // DECIMAL_NOISE_UPDATE=1 records the current counts (refusing regressions
 // unless DECIMAL_NOISE_ACCEPT_REGRESSIONS=1). DECIMAL_NOISE_AUDIT=1 writes
 // the full report to artifacts/decimal-noise/ (every frame with
-// POINTER_FUZZ_FULL=1); `npm run audit:decimal-noise` does both.
+// POINTER_FUZZ_FULL=1).
 const AUDIT = Boolean(process.env.DECIMAL_NOISE_AUDIT);
 const FULL = Boolean(process.env.POINTER_FUZZ_FULL);
 const BASELINE_PATH = "test/pointer-invariant/decimal-noise-baseline.json";
@@ -81,7 +81,7 @@ describe("decimal-noise gate", () => {
       return;
     }
     expect(before, `no ${BASELINE_PATH}; record one with DECIMAL_NOISE_UPDATE=1`).not.toBeNull();
-    expect(worse, `noisier than ${BASELINE_PATH}; run npm run audit:decimal-noise for examples`).toEqual([]);
+    expect(worse, `noisier than ${BASELINE_PATH}; run DECIMAL_NOISE_AUDIT=1 POINTER_FUZZ_FULL=1 npx vitest run test/pointer-invariant/decimal-noise.spec.ts for examples`).toEqual([]);
   }, 120_000);
 });
 

@@ -7,22 +7,27 @@ be moved to another machine. It does not download additional sources.
 
 The broader interaction campaign is documented in
 [`design/beamer-fidelity-campaign.md`](../design/beamer-fidelity-campaign.md).
-Its new discovery cases run with `npm run compare:beamer-campaign`; their failures
-remain strict targets, separate from the established corpus regression controls.
+Run the discovery cases separately from the established regression controls.
+
+```sh
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/fidelity-campaign/cases.json \
+  --out-dir artifacts/beamer-fidelity-campaign/wave1
+```
 
 Twelve original whole-deck fixtures now live in
 [`test/fixtures/beamer/breadth-decks/`](../test/fixtures/beamer/breadth-decks/README.md).
 They use twelve different themes and teaching/briefing approaches across finance,
 logic, ML, algorithms, physics, mathematics, chemistry, systems and ecology.
-`npm run check:beamer-breadth` compiles complete TeX reference decks and builds a
-PDF/PNG gallery; `npm run render:beamer-breadth` runs the native census across all
-authored frames and overlays. Package diagnostics and automatic-frame discovery
+The [breadth deck instructions](../test/fixtures/beamer/breadth-decks/README.md#build-and-inspect)
+cover the TeX reference gallery and the native census of all authored frames
+and overlays. Package diagnostics and automatic-frame discovery
 boundaries are retained in the linked baseline, not accepted as fidelity goldens.
 
 Run a native renderer census across every indexed deck:
 
 ```sh
-npm run compare:beamer-corpus
+node scripts/compare-beamer-corpus.mjs
 ```
 
 The default samples three evenly spaced source frames per deck, including the
@@ -33,16 +38,16 @@ generated frames that the scanner does not discover are outside that count.
 Run a manageable visual comparison across all repositories:
 
 ```sh
-npm run compare:beamer-corpus -- --mode compare \
+node scripts/compare-beamer-corpus.mjs --mode compare \
   --max-decks-per-repository 1 --frames 3 --expand-inputs
 ```
 
 For a focused check or a larger batch:
 
 ```sh
-npm run compare:beamer-corpus -- --mode compare --repository leeper --frames 5
-npm run compare:beamer-corpus -- --mode compare --frames all --steps first,last --resume
-npm run compare:beamer-corpus -- --input test/fixtures/beamer/hello_world_beamer.tex \
+node scripts/compare-beamer-corpus.mjs --mode compare --repository leeper --frames 5
+node scripts/compare-beamer-corpus.mjs --mode compare --frames all --steps first,last --resume
+node scripts/compare-beamer-corpus.mjs --input test/fixtures/beamer/hello_world_beamer.tex \
   --mode compare --strict --max-rmse 0.05
 ```
 
@@ -119,8 +124,10 @@ reference adaptations are in `design/beamer-corpus-round3.md`.
 Run the original minimal follow-up cases with the existing exact comparison gates:
 
 ```sh
-npm run compare:beamer-followups
-npm run compare:beamer-followups -- --cases tables-tab-indentation,text-bm-vector
+# Append --cases tables-tab-indentation,text-bm-vector to select cases.
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/corpus-followups/cases.json \
+  --out-dir artifacts/beamer-followup-conformance
 ```
 
 Fixtures live in `test/fixtures/beamer/corpus-followups/`; the rendered gallery is
@@ -148,14 +155,14 @@ corpus findings. `cases.json` connects each case to the reviewed evidence and
 candidate TODO. The included PNG is an original test asset.
 
 ```sh
-npm run compare:beamer-priorities
-npm run compare:beamer-priorities -- --kind recognition
-npm run compare:beamer-priorities -- --cases block-aligned-matrix,figure-image-caption
-npm run compare:beamer-priorities -- --refresh-gallery
+node scripts/compare-beamer-priorities.mjs
+node scripts/compare-beamer-priorities.mjs --kind recognition
+node scripts/compare-beamer-priorities.mjs --cases block-aligned-matrix,figure-image-caption
+node scripts/compare-beamer-priorities.mjs --refresh-gallery
 ```
 
 There are 20 fidelity frames and six separate unsupported-code recognition
-frames. The fidelity runner calls the existing `compare:beamer-frame` comparator
+frames. The fidelity runner calls the existing `compare-beamer-frame.mjs` comparator
 for every expected overlay state or continuation page. It retains the existing
 strict gates: all text/rule matches accounted for, identical glyph codes and
 fonts, rectangle edges within 0.01 TeX pt, glyph X within 0.02 pt and glyph Y
@@ -188,7 +195,8 @@ conformance command remains red until the corresponding fixes land.
 To investigate one frame directly with the existing comparator:
 
 ```sh
-npm run compare:beamer-frame -- --input test/fixtures/beamer/corpus-priorities/flow.tex --frame 4 --structural-only --assert-structural
+node scripts/compare-beamer-frame.mjs --input test/fixtures/beamer/corpus-priorities/flow.tex \
+  --frame 4 --structural-only --assert-structural
 ```
 
 The frame probe uses two LaTeX passes to resolve labels defined within the
@@ -214,7 +222,7 @@ counts include repeated occurrences, while page counts deduplicate each code
 within a sampled page.
 
 `compared` means the selected page was rendered by both engines. Its strict
-structural contract is the same one used by `compare:beamer-frame`: matched text
+structural contract is the same one used by `compare-beamer-frame.mjs`: matched text
 and rule geometry, glyph codes, fonts and tight position tolerances. This trace
 comparison does not cover every paint primitive. Normalized raster RMSE compares
 the SVG raster with the actual TeX PDF raster, from 0 (identical) to 1. Large white
@@ -354,8 +362,14 @@ comparison. Failures exit nonzero and remain in the report/gallery.
 Fifteen representative failures from the broad v2 campaign are preserved as
 regressions in `test/fixtures/beamer/fuzz-findings-v2/`, with independent
 LuaLaTeX snapshots in the ordinary tests.
-Run `npm run compare:beamer-fuzz-regressions` for the strict live text-and-paint
-comparison, including overlapping remembered pictures and large projected list labels.
+Run the live text and paint comparison to check overlapping remembered
+pictures and large projected list labels.
+
+```sh
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/fuzz-findings-v2/cases.json \
+  --out-dir artifacts/beamer-fuzz/regressions
+```
 
 Use `--generate-only` to inspect a generated corpus without compiling. Replay a
 single saved failure through the existing runner:
@@ -366,9 +380,9 @@ node scripts/compare-beamer-priorities.mjs --manifest artifacts/beamer-fuzz/case
 
 The nightly/manual TeX fuzz workflow runs Beamer differential checks as a
 separate strict job with a changing seed and uploads the complete failing
-sources and comparison artifacts. The frozen wave-5 regression corpus is run
-with `npm run compare:beamer-campaign-wave5`; its independent TeX snapshots also
-participate in ordinary tests. The generator uses a bounded document grammar; it does not claim coverage of
+sources and comparison artifacts. See the [wave 5 fixtures](../test/fixtures/beamer/fidelity-campaign-wave5/)
+for replay instructions. Their independent TeX snapshots also participate in
+ordinary tests. The generator uses a bounded document grammar; it does not claim coverage of
 arbitrary TeX macro programs. Each case renders native pages and compiles its
 LuaLaTeX reference once, then compares every page against that reference. Cached
 page selection verifies the source SHA and page trace; all gates still run.
@@ -462,7 +476,7 @@ The same balanced-source reducer can use an independent LuaLaTeX structural
 predicate for a saved fidelity mismatch:
 
 ```sh
-npm run reduce:beamer-fidelity -- --input path/to/failing.tex \
+node scripts/reduce-beamer-fidelity.mjs --input path/to/failing.tex \
   --anchor 'unique source text in the frame' --witness 'visible text' \
   --out-dir artifacts/beamer-fidelity-reduction/example --budget 32
 ```

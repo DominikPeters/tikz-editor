@@ -16,8 +16,8 @@ a space, and the formatters take plain `number`/`string`.
 
 `test/pointer-invariant/`. `npm test` runs a quick subset (5 frames, one per
 mechanism: identity, picture axis units, picture scale, scope rotation,
-everything stacked; under a second). `npm run test:pointer-fuzz` (or
-`POINTER_FUZZ_FULL=1`) runs all 13 frames, 1788 cases, in about two seconds.
+everything stacked; under a second).
+`POINTER_FUZZ_FULL=1 npm test -- test/pointer-invariant` runs all 13 frames, 1788 cases, in about two seconds.
 
 - Every case renders a picture, applies one edit, re-renders, and checks
   where the edited geometry is:

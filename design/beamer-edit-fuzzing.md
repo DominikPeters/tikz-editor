@@ -76,7 +76,7 @@ retains the original mismatch and any reduction checkpoints.
 The independent TeX reducer is supervised separately:
 
 ```sh
-npm run reduce:beamer-fidelity -- \
+node scripts/reduce-beamer-fidelity.mjs \
   --input test/fixtures/beamer/fuzz-findings-v3/titlepage-after-prose-reduced.tex \
   --anchor '\titlepage' --witness Probe --budget 32 \
   --timeout-ms 600000 --heap-mb 1536 \

@@ -5,19 +5,19 @@ This note records stable slices of the MathJax TeX testsuite that are useful whi
 The corpus is extracted from `examples/mathjax-src/testsuite/tests/input/tex` with:
 
 ```sh
-npm run extract:mathjax-tex-corpus
+node scripts/extract-mathjax-tex-corpus.mjs
 ```
 
 Coverage for a stable slice is checked with:
 
 ```sh
-npm run check:mathjax-tex-corpus -- --slice core-baseline
+node scripts/check-mathjax-tex-corpus-coverage.mjs --slice core-baseline
 ```
 
 Coverage for all stable slices is checked with:
 
 ```sh
-npm run check:mathjax-tex-corpus:slices
+node scripts/check-mathjax-tex-corpus-slices.mjs
 ```
 
 ## Full Corpus
@@ -59,7 +59,7 @@ The other slices are mainly roadmaps. They should not be treated as immediate ex
 
 ## Current Coverage Snapshot
 
-These counts come from `npm run check:mathjax-tex-corpus:slices`. The aggregate command writes detailed per-slice JSON files under `artifacts/mathjax-tex-corpus/` and a combined `coverage-slices.json` summary.
+These counts come from `node scripts/check-mathjax-tex-corpus-slices.mjs`. The aggregate command writes detailed per-slice JSON files under `artifacts/mathjax-tex-corpus/` and a combined `coverage-slices.json` summary.
 
 | Slice | Entries | Supported | Supported % | Explicit unsupported | Parser error | Not applicable |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

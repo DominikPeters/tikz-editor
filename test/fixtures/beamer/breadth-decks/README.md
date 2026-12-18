@@ -78,8 +78,10 @@ file is needed. The PNG is checked in so compiling the decks needs no asset buil
 From the repository root:
 
 ```sh
-npm run check:beamer-breadth
-npm run render:beamer-breadth
+node scripts/check-beamer-breadth.mjs
+node scripts/compare-beamer-corpus.mjs \
+  --index test/fixtures/beamer/breadth-decks/manifest.json --frames all --steps all \
+  --timeout-seconds 180 --out-dir artifacts/beamer-breadth-decks/native --strict
 npx vitest run test/beamer-breadth-fixtures.spec.ts
 ```
 
@@ -98,8 +100,11 @@ warnings explicitly; it does not hide them or mistake them for compile failures.
 For just one deck, use a separate output directory:
 
 ```sh
-npm run check:beamer-breadth -- --deck quantum --out-dir artifacts/beamer-breadth-quantum
-npm run render:beamer-breadth -- --deck category --out-dir artifacts/beamer-breadth-category
+node scripts/check-beamer-breadth.mjs \
+  --deck quantum --out-dir artifacts/beamer-breadth-quantum
+node scripts/compare-beamer-corpus.mjs \
+  --index test/fixtures/beamer/breadth-decks/manifest.json --frames all --steps all \
+  --timeout-seconds 180 --strict --deck category --out-dir artifacts/beamer-breadth-category
 ```
 
 The native census writes its own SVG gallery and diagnostics to
@@ -120,7 +125,9 @@ There are three distinct page denominators:
 To begin paired investigation using the existing comparison harness:
 
 ```sh
-npm run render:beamer-breadth -- --mode compare --frames 3 --steps first,last \
+node scripts/compare-beamer-corpus.mjs \
+  --index test/fixtures/beamer/breadth-decks/manifest.json --strict \
+  --mode compare --frames 3 --steps first,last \
   --timeout-seconds 300 --out-dir artifacts/beamer-breadth-decks/compare
 ```
 

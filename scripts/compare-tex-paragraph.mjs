@@ -15,7 +15,7 @@ const {
 } = await import(distEntry);
 
 // Oracle/regeneration helper for TeX paragraph layout fixtures in
-// test/tex-shaping.spec.ts. Run via `npm run compare:tex-paragraph`.
+// test/tex-shaping.spec.ts. Run via `node scripts/compare-tex-paragraph.mjs`.
 const fixtures = [
   { text: "Alpha Beta", width: 32, parindent: 0 },
   { text: "office AV To", width: 65, parindent: 0 },

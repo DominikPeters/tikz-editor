@@ -1,9 +1,9 @@
 /**
  * Native TeX measure() benchmarks. See design/text-engine-benchmarks.md.
  *
- *   npm run bench:text-engine
- *   npm run bench:text-engine -- --group math --samples 100 --json /tmp/text-bench.json
- *   npm run bench:text-engine -- --list
+ *   node --import tsx scripts/bench-text-engine.mts
+ *   node --import tsx scripts/bench-text-engine.mts --group math --samples 100 --json /tmp/text-bench.json
+ *   node --import tsx scripts/bench-text-engine.mts --list
  */
 import { performance } from "node:perf_hooks";
 import { writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { TEXT_ENGINE_BENCH_CASES, beamerBenchMathProfile } from "./lib/text-engi
 
 const options = parseBenchOptions(process.argv.slice(2));
 if (options.help) {
-  console.log(`Usage: npm run bench:text-engine -- [options]
+  console.log(`Usage: node --import tsx scripts/bench-text-engine.mts [options]
   --samples <n>     Independent requests or edit sequences per case (default 40)
   --only <text>     Filter case names (case insensitive)
   --group <name>    Filter a feature group; see --list

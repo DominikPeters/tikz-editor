@@ -9,7 +9,9 @@ exercise layout on hidden as well as visible steps.
 Run the full live LuaLaTeX comparison, including colored path footprints:
 
 ```sh
-npm run compare:beamer-campaign-wave5
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/fidelity-campaign-wave5/cases.json \
+  --out-dir artifacts/beamer-fidelity-campaign/wave5
 ```
 
 `paintColors` requires an independent oracle paint witness on every visible

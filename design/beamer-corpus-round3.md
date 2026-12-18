@@ -12,8 +12,15 @@ strict tolerances unchanged. This remains a selected reproduction suite.
 - [Corpus source and raster gallery](../artifacts/beamer-corpus-renderer/manual-review-round3/index.html)
 - [Fixture manifest](../test/fixtures/beamer/corpus-followups/cases.json)
 
-Run all cases with `npm run compare:beamer-followups`, or select IDs with
-`npm run compare:beamer-followups -- --cases tables-tab-indentation,text-bm-vector`.
+Run the full suite from the repository root. To select cases, append
+`--cases tables-tab-indentation,text-bm-vector`.
+
+```sh
+node scripts/compare-beamer-priorities.mjs \
+  --manifest test/fixtures/beamer/corpus-followups/cases.json \
+  --out-dir artifacts/beamer-followup-conformance
+```
+
 The runner exits nonzero on any mismatch. It retains the existing exact
 glyph, font, transform and rule checks; mismatches are not accepted as goldens. Required empty-area color probes also compare actual PDF/SVG paint.
 
