@@ -55,7 +55,7 @@ describe("Beamer corpus-priority reproduction contracts", () => {
     const render = await prepareBeamerDocument(source).renderFrame();
     const trace = buildNativeBeamerPageTrace(render, computerModernTexMetricProvider);
     const probes = blockPaintProbes(render, trace, { glyphs: trace.glyphs });
-    const picture = render.layout.embeddedTikz[0]!.bounds;
+    const picture = render.layout.embeddedTikz[0].bounds;
     const body = render.layout.paragraphs.find(paragraph => paragraph.role === "block-body")!.bounds;
     const sample = probes.find(probe => probe.id.endsWith(":block-body"))!;
     expect(sample.x).toBeGreaterThan(picture.x + picture.width + 2);
