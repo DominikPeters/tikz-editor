@@ -12,7 +12,6 @@
     "apps/web"
   ],
   "scripts": {
-    "codespaces:startup": "bash scripts/codespaces/startup.sh",
     "version:bump": "node scripts/bump-version.mjs",
     "generate:grammar": "npm run -w @tikz-editor/lezer-tex generate:grammar && npm run -w @tikz-editor/lezer-tikz generate:grammar",
     "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/full/ --cache-strategy content",

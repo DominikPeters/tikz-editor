@@ -80,10 +80,6 @@ CI enforces capability drift via `test/capabilities.spec.ts`.
 
 `pgf-docs/` and `pgf-src/` are optional, gitignored local reference directories; they are not included in a checkout. `pgf-docs/` contains PGF manual sources used for corpus tests and renderer comparisons, while `pgf-src/` contains PGF implementation sources. The corpus regression test is skipped when `pgf-docs/` is absent.
 
-## Codespaces
-
-`.devcontainer/devcontainer.json` runs `npm run codespaces:startup` on creation, which installs Tauri Linux dependencies and builds prerequisites.
-
 ## Profiling
 
 Performance profiling is organized under `apps/web/profiling/` and exposed through scripts instead of ad hoc Playwright commands.
