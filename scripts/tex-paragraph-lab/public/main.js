@@ -2,8 +2,8 @@ import {
   computerModernTexMetricProvider,
   createTexDerivedInlineMathBoxProvider,
   layoutSimpleTexParagraph,
-} from "/core/text/tex/index.js";
-import { parseLength } from "/core/semantic/coords/parse-length.js";
+} from "@tikz-editor/core/text/tex/index.js";
+import { parseLength } from "@tikz-editor/core/semantic/coords/parse-length.js";
 
 const DEFAULT_TEXT_FONT_SIZE = 9.96264;
 const LINE_HEIGHT_PT = DEFAULT_TEXT_FONT_SIZE * 1.2;

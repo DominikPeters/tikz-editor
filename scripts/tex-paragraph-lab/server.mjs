@@ -1,29 +1,33 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
+import { build } from "esbuild";
 
 const execFileAsync = promisify(execFile);
 
-const rootDir = resolve(new URL("../..", import.meta.url).pathname);
-const toolDir = resolve(rootDir, "tools/tex-paragraph-lab");
-const publicDir = resolve(toolDir, "public");
-const coreDistDir = resolve(rootDir, "packages/core/dist");
+const publicDir = join(import.meta.dirname, "public");
 const port = Number(process.env.TEX_PARAGRAPH_LAB_PORT ?? 43291);
 const host = process.env.TEX_PARAGRAPH_LAB_HOST ?? "127.0.0.1";
 const oracleCache = new Map();
 
-const mimeByExt = new Map([
-  [".html", "text/html; charset=utf-8"],
-  [".js", "text/javascript; charset=utf-8"],
-  [".css", "text/css; charset=utf-8"],
-  [".json", "application/json; charset=utf-8"],
-  [".map", "application/json; charset=utf-8"],
-  [".svg", "image/svg+xml; charset=utf-8"],
+// Bundle the renderer and its package imports for the browser.
+const { outputFiles } = await build({
+  entryPoints: [join(publicDir, "main.js")],
+  bundle: true,
+  format: "esm",
+  write: false,
+});
+const index = readFileSync(join(publicDir, "index.html"));
+const assets = new Map([
+  ["/", ["text/html", index]],
+  ["/index.html", ["text/html", index]],
+  ["/styles.css", ["text/css", readFileSync(join(publicDir, "styles.css"))]],
+  ["/main.js", ["text/javascript", outputFiles[0].contents]],
 ]);
 
 const server = createServer(async (request, response) => {
@@ -41,14 +45,14 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    const filePath = resolveStaticPath(url.pathname);
-    if (!filePath) {
+    const asset = assets.get(url.pathname);
+    if (!asset) {
       sendJson(response, 404, { ok: false, error: "Not found." });
       return;
     }
-    const body = readFileSync(filePath);
+    const [type, body] = asset;
     response.writeHead(200, {
-      "content-type": mimeByExt.get(extname(filePath)) ?? "application/octet-stream",
+      "content-type": `${type}; charset=utf-8`,
       "cache-control": "no-store",
     });
     if (request.method !== "HEAD") {
@@ -67,25 +71,6 @@ const server = createServer(async (request, response) => {
 server.listen(port, host, () => {
   console.log(`TeX paragraph lab: http://${host}:${port}`);
 });
-
-function resolveStaticPath(pathname) {
-  if (pathname === "/") {
-    return join(publicDir, "index.html");
-  }
-  if (pathname.startsWith("/core/")) {
-    return safeJoin(coreDistDir, pathname.slice("/core/".length));
-  }
-  return safeJoin(publicDir, pathname.slice(1));
-}
-
-function safeJoin(baseDir, requestPath) {
-  const normalized = normalize(requestPath).replace(/^(\.\.(?:\/|\\|$))+/, "");
-  const resolved = resolve(baseDir, normalized);
-  if (resolved !== baseDir && !resolved.startsWith(`${baseDir}${sep}`)) {
-    return null;
-  }
-  return existsSync(resolved) ? resolved : null;
-}
 
 async function readJsonBody(request) {
   const chunks = [];

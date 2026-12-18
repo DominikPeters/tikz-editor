@@ -6,7 +6,7 @@ const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file)
 
 describe("SignPath product metadata restrictions", () => {
   it.each([
-    [".signpath/artifact-configuration.xml", 2],
+    [".github/actions/build-sign-windows/windows-signing.xml", 2],
     [".github/actions/build-sign-windows/windows-release-bundles.xml", 3],
   ] as const)("constrains every signed PE file in %s to the build version", (file, count) => {
     const xml = read(file);

@@ -115,10 +115,8 @@ Each request can wait up to one hour. The workflow verifies the production
 signatures and generates Tauri updater signatures from the signed installers
 before releasing them.
 
-The `tikz-editor` project uses the `windows-signing` artifact configuration for
-the first request and `windows-release-bundles` for the second. Register the
-second as a custom artifact configuration using
-[windows-release-bundles.xml](../../.github/actions/build-sign-windows/windows-release-bundles.xml).
+The [Windows signing action](../../.github/actions/build-sign-windows/README.md)
+documents both SignPath artifact configurations and how to update them.
 
 Use **Test SignPath Windows signing** to build the same packages without
 publishing a release or updating the live updater manifest. It defaults to the

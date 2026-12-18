@@ -4,17 +4,13 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <!--
-      The first signing request contains the application executable. The second
-      contains the NSIS bootstrapper and the MSI. A third contains the portable
-      executable. Exactly one top-level PE file is expected in each request.
-    -->
+    <!-- The first request contains only the installed application executable. -->
     <pe-file path="*.exe" min-matches="1" max-matches="1"
              product-name="TikZ Editor" product-version="${version}">
       <authenticode-sign />
     </pe-file>
 
-    <!-- The MSI is absent from the first request and required by the second. -->
+    <!-- This configuration permits an optional MSI. The action sends installers via windows-release-bundles. -->
     <msi-file
       path="*.msi"
       min-matches="0"

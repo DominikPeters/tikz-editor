@@ -63,6 +63,10 @@ npm run compare:pgf-docs -- --source-file pgfmanual-en-tikz-paths.tex
 
 Outputs go to `artifacts/renderer-compare/`.
 
+For interactive paragraph comparisons, run `npm run dev:tex-paragraph-lab`.
+The [TeX Paragraph Lab](scripts/tex-paragraph-lab/README.md) shows the editor
+and LuaLaTeX output side by side.
+
 ## Capability Matrix
 
 Capabilities are tracked in:
