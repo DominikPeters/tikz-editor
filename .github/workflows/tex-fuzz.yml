@@ -105,6 +105,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Ubuntu 24.04 ships Beamer 3.71. The miniframes headline changed
+      # in 3.72, the reference used by the renderer and checked-in traces.
+      - name: Pin the Beamer reference to 3.72
+        uses: actions/checkout@v4
+        with:
+          repository: josephwright/beamer
+          ref: 59ff08a9caf5e832f217ccdcb5fad83f431f7778
+          path: artifacts/beamer-reference
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -130,6 +139,12 @@ jobs:
             echo "$RUNNER_TEMP/beamer-bin" >> "$GITHUB_PATH"
           fi
           luaotfload-tool --update
+      - name: Verify the reference class and outer themes
+        run: |
+          export TEXINPUTS="$GITHUB_WORKSPACE/artifacts/beamer-reference/base//:"
+          test "$(kpsewhich beamer.cls)" = "$GITHUB_WORKSPACE/artifacts/beamer-reference/base/beamer.cls"
+          test "$(kpsewhich beamerouterthememiniframes.sty)" = "$GITHUB_WORKSPACE/artifacts/beamer-reference/base/themes/outer/beamerouterthememiniframes.sty"
+          echo "TEXINPUTS=$TEXINPUTS" >> "$GITHUB_ENV"
       - run: npm run build
       - name: Seeded Beamer, TikZ and overlay differential comparisons
         run: npm run compare:beamer-fuzz -- --cases 45 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly

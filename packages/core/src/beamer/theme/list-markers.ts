@@ -1,6 +1,7 @@
 import { requireArrayValue } from "../../utils/collections.js";
 import { formatSvgNumber as fmt } from "../../svg/format.js";
 import { texLength } from "../../text/tex/coordinates.js";
+import { resolveComputerModernMathOpticalFont } from "../../text/tex/math/font-profile.js";
 import type { TexListMarkerProfile } from "../../text/tex/layout-options.js";
 import type { ResolvedTexFont } from "../../text/tex/index.js";
 import type { SimpleTexListKind } from "../../text/tex/ir.js";
@@ -40,10 +41,12 @@ export function resolveBeamerItemizeMarkers(
     fontProfile.metricProvider
   );
   const xHeightEm = resolvedFont.data.fontdimen.xheight;
-  const triangleFont = fontProfile.metricProvider.resolveFont({
-    fontId: font.sizePt < 6 ? "msam5" : font.sizePt < 8 ? "msam7" : "msam10",
-    atPt: texLength(font.sizePt),
+  // beamerposter loads type1cm, which replaces umsa.fd's optical size ranges.
+  const markerFont = (size: number) => fontProfile.metricProvider.resolveFont({
+    fontId: resolveComputerModernMathOpticalFont("amsSymbolsA", texLength(size), true, font.computerModernSizes),
+    atPt: texLength(size),
   });
+  const triangleFont = markerFont(font.sizePt);
   const circleFont = fontProfile.metricProvider.resolveFont({
     // beamerbaseauxtemplates.sty paints the circle template as
     // `\donotcoloroutermaths$\bullet$` in the normal math-symbol face.
@@ -51,11 +54,7 @@ export function resolveBeamerItemizeMarkers(
     atPt: texLength(font.sizePt),
   });
   const tiny = beamerNamedFontSize(beamerFontSizeProfile(theme), "tiny");
-  const tinySymbolFont = fontProfile.metricProvider.resolveFont({
-    // umsa.fd selects msam5 below 6pt and msam7 for the larger tiny sizes.
-    fontId: tiny.sizePt < 6 ? "msam5" : "msam7",
-    atPt: texLength(tiny.sizePt),
-  });
+  const tinySymbolFont = markerFont(tiny.sizePt);
   const canvas =
     resolveBeamerThemeColor(theme, "normal text").bg ?? WHITE;
 

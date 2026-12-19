@@ -417,3 +417,24 @@ widening a shared column register runs the row off the page as in TeX, which
 may want a row-preserving option; column-edge and gutter handles are 4px
 apart at fit-page zoom; Zoom to Column does nothing with a drawing inside a
 block selected.
+
+## Replaying seed 89
+
+The differential job uses Beamer 3.72, the version used for the checked-in
+traces. Ubuntu 24.04's Beamer 3.71 packs the Berlin miniframes headline
+differently. To reproduce the job locally, point `TEXINPUTS` at the same
+checkout as the workflow. The trailing colon keeps the usual TeX search path.
+
+```sh
+export TEXINPUTS="$PWD/artifacts/beamer-reference/base//:"
+kpsewhich beamer.cls
+kpsewhich beamerouterthememiniframes.sty
+npm run compare:beamer-fuzz -- --profile poster --cases 24 --seed 89 --out-dir artifacts/beamer-fuzz/poster-89
+npm run compare:beamer-fuzz -- --cases 45 --seed 89 --out-dir artifacts/beamer-fuzz/slides-89
+```
+
+The reduced cases in `test/beamer-fuzz-flow.spec.ts` check the positions
+of material following lists, captions and plots, plus the poster marker
+font and template pictures. Keep the colour checks in the live comparison.
+In poster 17 the text and rules matched even when an inline picture was
+painted two spaces too far left.

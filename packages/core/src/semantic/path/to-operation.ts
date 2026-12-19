@@ -213,7 +213,10 @@ function applyToLikeOperation(
   let effectiveStartPoint = resolvedStartPoint ?? startPoint;
   let effectiveTargetPoint = resolvedTargetPoint;
   const frame = curveFrame(context);
-  const curved = effectiveStartPoint ? extractToCurveOptions(item.options, effectiveStartPoint, effectiveTargetPoint, frame) : null;
+  // TikZ's relative to-path first rotates the center-to-center direction
+  // to find both border anchors. Overlapping nodes can reverse the chord
+  // between those anchors, so it cannot be used to select the borders.
+  const curved = startPoint ? extractToCurveOptions(item.options, startPoint, evaluated.world, frame) : null;
   if (effectiveStartPoint && curved) {
     if (config.startCoordinateRaw) {
       effectiveStartPoint = maybeResolveNamedCoordinateBorderPointFromRawAlongAngle(
@@ -224,6 +227,14 @@ function applyToLikeOperation(
       );
     }
     effectiveTargetPoint = maybeResolveNamedCoordinateBorderPointFromRawAlongAngle(target.raw, effectiveTargetPoint, frame.worldAngle(curved.in), context);
+    if (curved.relative) {
+      // The control vectors use the direction between the final anchors.
+      const chord = frame.toLocal(effectiveTargetPoint.x - effectiveStartPoint.x, effectiveTargetPoint.y - effectiveStartPoint.y);
+      const heading = Math.atan2(chord.y, chord.x) * 180 / Math.PI;
+      curved.out += heading - curved.baseHeading;
+      curved.in += heading - curved.baseHeading;
+      curved.baseHeading = heading;
+    }
   }
 
   let path = activePath;

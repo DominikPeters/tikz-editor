@@ -367,6 +367,8 @@ export type BeamerTemplatePrimitive =
       colorRole: string;
       /** Color-box fills use the background; rules/hooks use the foreground. */
       paint?: "background" | "foreground";
+      /** TikZ paints paths in the PDF without emitting TeX rule nodes. */
+      tikzPath?: boolean;
       /** An explicit CSS colour, from an interpreted template. */
       colorHex?: string;
     }

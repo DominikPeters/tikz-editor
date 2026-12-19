@@ -1057,6 +1057,7 @@ function evaluateAxisInFrame(source: AxisStatement, context: SemanticContext, ho
   if (model.at && !placement && !at) diagnostics.push({ severity: "warning", code: "invalid-pgfplots-value:at", message: `Cannot read \`at=${model.at}\`.`, span: axis.optionsSpan ?? axis.beginSpan });
   const baseLayout = computeAxisLayout({
     model, limits, ticks, labelStyles, lineWidth: axisScope.style.lineWidth,
+    embedded: context.documentLengths !== undefined,
     tickLineWidth: (letter, kind) => elementStyle(tickStyleNames(letter, kind)).lineWidth,
     at: at ? { x: at.x, y: at.y } : null,
     measure,

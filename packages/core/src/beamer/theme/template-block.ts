@@ -56,6 +56,7 @@ export type InterpretedBlockLayout = {
   height: number;
   firstHeight: number;
   endingDepth: number;
+  trailingGlue?: number;
 };
 
 export type InterpretedBlockPlan = {
@@ -147,6 +148,7 @@ export function interpretBlockTemplate(input: InterpretedBlockInput): Interprete
         height: result.box.h + result.box.d,
         firstHeight: result.box.firstH,
         endingDepth: result.box.lastDepth ?? 0,
+        trailingGlue: result.box.trailingGlue ?? 0,
       };
     },
   };

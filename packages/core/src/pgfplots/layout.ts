@@ -84,6 +84,8 @@ export type AxisLinePath = {
 export type LayoutInput = {
   model: AxisModel;
   limits: AxisLimits;
+  /** Use the packed dimensions when the enclosing document flows around the picture. */
+  embedded?: boolean;
   ticks: { x: DirectionTicks; y: DirectionTicks };
   /** Style lists for the label roles, from the model's registry. */
   labelStyles: Record<LabelRole, OptionListAst[]>;
@@ -214,10 +216,33 @@ export function axisLineCoordinate(model: AxisModel, limits: AxisLimits, letter:
   return reversed ? hi : lo;
 }
 
+// A linear axis maps the data through a scaled TeX unit vector. The
+// distance between its limits is a multiple of that vector. Rounding
+// it by one scaled point can accumulate across thousands of units.
+function packedAxisLength(target: number, lower: number, upper: number, direction: AxisModel["x"]): number {
+  if (direction.unit !== undefined || direction.mode !== "linear" || direction.min !== undefined ||
+      direction.max !== undefined || direction.enlarge.kind !== "auto") return target;
+  // Recover the data span before the automatic 10% margin at either end.
+  // A sweep of rel axis cs corners in LuaLaTeX shows power-of-ten scaling
+  // by the magnitude of the data (or its span for offset data).
+  const range = (upper - lower) / 1.2;
+  const largest = Math.min(range, Math.max(Math.abs(lower + 0.1 * range), Math.abs(upper - 0.1 * range)));
+  if (!(largest > 0) || !Number.isFinite(largest)) return target;
+  const scale = 10 ** (2 - Math.floor(Math.log10(largest)));
+  // The default 10% enlargement is itself a TeX dimension.
+  const units = range * scale * (1 + 2 * Math.round(0.1 * 65536) / 65536);
+  const unitSp = Math.round(target * 65536 / units);
+  return unitSp > 0 && Number.isFinite(unitSp) ? unitSp * units / 65536 : target;
+}
+
 export function computeAxisLayout(input: LayoutInput): AxisLayout {
   const { model, limits, ticks } = input;
   const size = boxSize(model, limits);
-  const x0 = 0; const y0 = 0; const x1 = size.width; const y1 = size.height;
+  const x0 = 0; const y0 = 0;
+  // Keep the requested dimensions for standalone editing and exact-size axes.
+  const pack = input.embedded && !model.scaleOnlyAxis;
+  const x1 = pack ? packedAxisLength(size.width, limits.xmin, limits.xmax, model.x) : size.width;
+  const y1 = pack ? packedAxisLength(size.height, limits.ymin, limits.ymax, model.y) : size.height;
   const sx = (x1 - x0) / (limits.xmax - limits.xmin);
   const sy = (y1 - y0) / (limits.ymax - limits.ymin);
   // S1: `x dir=reverse` runs the direction from the upper limit at the lower box edge.

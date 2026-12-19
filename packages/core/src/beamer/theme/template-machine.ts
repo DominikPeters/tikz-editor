@@ -86,13 +86,13 @@ export type TemplateEnvironment = {
   /**
    * `"size"`: a tikzpicture takes its size (nothing for `overlay`, the
    * rectangle of a leading `\useasboundingbox` otherwise) and is not drawn.
-   * Without it a tikzpicture is outside the vocabulary.
+   * Otherwise only a single solid filled rectangle can be painted.
    */
   tikzPictures?: "size";
 };
 
 export type TemplatePaint =
-  | { kind: "fill"; x: number; y: number; w: number; h: number; color: string; radius?: number }
+  | { kind: "fill"; x: number; y: number; w: number; h: number; color: string; radius?: number; tikzPath?: boolean }
   /** Where a block template's body begins. */
   | { kind: "slot"; x: number; y: number; w: number }
   | {
@@ -123,6 +123,8 @@ export type TemplateBox = {
   paint: TemplatePaint[];
   /** Depth of the last box in a packed list: the `\prevdepth` the list leaves. */
   lastDepth?: number;
+  /** Final vertical glue that a containing minipage can remove with \unskip. */
+  trailingGlue?: number;
   /** Baseline skip glue before this box uses, when it is not the list's own. */
   baselineSkip?: number;
 };
@@ -1827,9 +1829,8 @@ export class TemplateMachine {
 
   // -- TikZ pictures --------------------------------------------------------
 
-  /** A tikzpicture by its size alone (see `TemplateEnvironment.tikzPictures`); pgfpicture starts with \leavevmode. */
+  /** pgfpicture starts with \leavevmode and puts its baseline at the bottom of the bounding box. */
   private tikzPicture(): void {
-    if (this.env.tikzPictures !== "size") throw new TemplateUnsupported("\\begin{tikzpicture}");
     const reader = this.requireReader();
     const options = reader.peekChar() === "[" ? reader.readOptional() : null;
     const text = reader.frag.text;
@@ -1837,13 +1838,21 @@ export class TemplateMachine {
     if (end === null) throw new TemplateUnsupported("\\begin{tikzpicture} without \\end");
     const body = text.slice(reader.position, end.from);
     reader.position = end.to;
-    const size = tikzPictureSize(options?.text ?? "", body, expression => this.evaluateLength(this.expandFrag(fragGenerated(expression)).text));
+    const evaluate = (expression: string) => this.evaluateLength(this.expandFrag(fragGenerated(expression)).text);
+    const sizedOnly = this.env.tikzPictures === "size";
+    const rectangle = !sizedOnly && !options ? templateFillRectangle(body, evaluate) : null;
+    const size = sizedOnly ? tikzPictureSize(options?.text ?? "", body, evaluate) : rectangle;
     if (!size) throw new TemplateUnsupported("a tikzpicture without a bounding box");
+    const paint: TemplatePaint[] = [];
+    if (rectangle) {
+      const color = this.resolveColor(null, rectangle.color);
+      if (!color) throw new TemplateUnsupported("an unknown TikZ fill color");
+      paint.push({ kind: "fill", tikzPath: true, x: 0, y: 0, w: size.width, h: size.height, color });
+    }
     this.startPara();
     const para = this.frame().para;
     if (!para) throw new TemplateUnsupported("\\begin{tikzpicture}");
-    // The baseline is the bottom of the bounding box.
-    this.placeInline(para, { w: size.width, h: size.height, d: 0, firstH: size.height, paint: [] });
+    this.placeInline(para, { w: size.width, h: size.height, d: 0, firstH: size.height, paint });
   }
 
   // -- vboxes, minipages and parboxes ------------------------------------
@@ -2325,7 +2334,9 @@ export class TemplateMachine {
         : { ...entry, x: entry.x + item.x, y: entry.y + top });
       d = item.box.d;
     }
-    return { w: width, h: x, d, firstH: firstBox?.h ?? x, paint, lastDepth };
+    const last = frame.items.at(-1);
+    return { w: width, h: x, d, firstH: firstBox?.h ?? x, paint, lastDepth,
+      ...(last?.kind === "glue" ? { trailingGlue: last.glue.pt } : {}) };
   }
 }
 
@@ -2352,6 +2363,19 @@ export function tikzPictureSize(options: string, body: string, evaluate: (expres
   if (splitTemplateOptions(options).some(([key]) => key === "overlay")) return { width: 0, height: 0 };
   const first = /^(?:\s|%[^\n]*\n)*\\(?:useasboundingbox|path\s*\[\s*use as bounding box\s*\])\s*\(([^()]*)\)\s*rectangle\s*\(([^()]*)\)\s*;/u.exec(body);
   if (!first) return null;
+  return templateRectangleSize(first[1] ?? "", first[2] ?? "", evaluate);
+}
+
+// A single untransformed fill has exactly the extent of its two corners.
+// Keep other pictures on the diagnostic path instead of discarding paths or options.
+function templateFillRectangle(body: string, evaluate: (expression: string) => number | null) {
+  const fill = /^\s*\\fill\s*\[\s*(?:fill\s*=\s*)?([\w.!-]+)\s*\]\s*\(([^()]*)\)\s*rectangle\s*\(([^()]*)\)\s*;\s*$/u.exec(body);
+  if (!fill) return null;
+  const size = templateRectangleSize(fill[2] ?? "", fill[3] ?? "", evaluate);
+  return size && { ...size, color: fill[1] ?? "" };
+}
+
+function templateRectangleSize(from: string, to: string, evaluate: (expression: string) => number | null) {
   const point = (text: string): [number, number] | null => {
     const parts = text.split(",");
     if (parts.length !== 2) return null;
@@ -2361,7 +2385,7 @@ export function tikzPictureSize(options: string, body: string, evaluate: (expres
     });
     return values[0] == null || values[1] == null ? null : [values[0], values[1]];
   };
-  const a = point(first[1] ?? ""); const b = point(first[2] ?? "");
+  const a = point(from); const b = point(to);
   if (!a || !b) return null;
   return { width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]) };
 }
@@ -2501,11 +2525,14 @@ export function findUnsupportedTemplateCommand(body: string, definitions: Templa
       const name = token.name;
       if (name === "begin" || name === "end") {
         const environment = reader.readGroup()?.text.trim() ?? "";
-        if (environment === "tikzpicture" && name === "begin" && options.tikzPictures === "size") {
-          // Sized, not drawn: the picture's contents are not run.
-          const pictureOptions = reader.peekChar() === "[" ? reader.readOptional()?.text ?? "" : "";
+        if (environment === "tikzpicture" && name === "begin") {
+          const pictureOptions = reader.peekChar() === "[" ? reader.readOptional() : null;
           const end = findTikzPictureEnd(text, reader.position);
-          if (!end || !tikzPictureSize(pictureOptions, text.slice(reader.position, end.from), () => 0)) return "a tikzpicture without a bounding box";
+          if (!end) return "a tikzpicture without a bounding box";
+          const body = text.slice(reader.position, end.from);
+          if (options.tikzPictures === "size") {
+            if (!tikzPictureSize(pictureOptions?.text ?? "", body, () => 0)) return "a tikzpicture without a bounding box";
+          } else if (pictureOptions || !templateFillRectangle(body, () => 0)) return "\\begin{tikzpicture}";
           reader.position = end.to;
           continue;
         }

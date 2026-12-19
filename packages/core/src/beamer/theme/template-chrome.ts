@@ -78,6 +78,7 @@ function paintPrimitive(context: BeamerFrameTemplateContext, paint: Exclude<Temp
       kind: "fill", id, sourceSpan: context.frame.span,
       bounds: { x: paint.x, y: top + paint.y, width: paint.w, height: paint.h },
       colorRole: "normal text", paint: "background", colorHex: paint.color,
+      ...(paint.tikzPath ? { tikzPath: true } : {}),
     };
   }
   return {

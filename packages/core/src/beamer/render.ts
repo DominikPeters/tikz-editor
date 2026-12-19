@@ -1472,7 +1472,7 @@ function renderChrome(params: {
         sourceSpan: primitive.sourceSpan,
         bounds: primitive.bounds,
         parentId: null,
-        ...(primitive.id.endsWith(":progress") ? { traceAsRule: false }
+        ...(primitive.tikzPath || primitive.id.endsWith(":progress") ? { traceAsRule: false }
           : primitive.id.endsWith(":progress-background") ? { traceAsRule: true } : {}),
       });
       continue;
@@ -2778,7 +2778,9 @@ async function prepareBlockWithTheme(params: {
     ? terminalBodyFlow?.kind === "block" ? terminalBodyFlow.block.plan.geometry.afterSkipPt : terminalParagraphSkip
     : 0;
   const bodyListSkip = plan.style === "default" ? body?.closingGlue?.naturalPt ?? 0 : 0;
-  const bodyExtent = body ? (plan.style === "default"
+  // A rounded minipage removes only the outer closing glue. A caption's
+  // own below-caption skip before the closing center penalty stays packed.
+  const bodyExtent = body ? (plan.style === "default" || body.closingGlue
     ? paragraphMaterialExtent(body) + bodyListSkip
     : paragraphLineExtent(body)) : (bodyFlow?.extent ?? 0) - terminalBodySkip;
   const titleLine = title?.layout.report.lines[0];
@@ -2885,10 +2887,10 @@ async function prepareBlockWithTheme(params: {
       if (laidTitle || colorBox) {
         return {
           node: params.node, interpreted: { fills, bodyX: laidOut.slot.x, bodyWidth: laidOut.slot.width, titleColor: titlePaint?.color ?? interpreted.slot.color, bodyColor: interpreted.slot.color },
-          plan: { ...plan, geometry: { ...plan.geometry, beforeSkipPt: 0, afterSkipPt: 0, outerBleedPt: 0, shadowExtentPt: 0, boxBottomSkipPt: 0, bodyBottomRaisePt: 0 } },
+          plan: { ...plan, geometry: { ...plan.geometry, beforeSkipPt: 0, afterSkipPt: laidOut.trailingGlue ?? 0, outerBleedPt: 0, shadowExtentPt: 0, boxBottomSkipPt: 0, bodyBottomRaisePt: 0 } },
           width: params.width, title: laidTitle ?? null, body, bodyFlow, titleXOffset: titlePaint?.x ?? 0, titleTop: titlePaint?.y ?? 0,
           titleAscent: 0, titleDepth: 0, titleBackgroundHeight: 0, bodyBackgroundTop: laidOut.slot.y, bodyParagraphTop: laidOut.slot.y,
-          bodyBackgroundHeight: 0, backgroundTop: 0, backgroundBottom: laidOut.height, naturalHeight: laidOut.height,
+          bodyBackgroundHeight: 0, backgroundTop: 0, backgroundBottom: laidOut.height, naturalHeight: laidOut.height - (laidOut.trailingGlue ?? 0),
           flowBoxHeight: laidOut.firstHeight, endingDepth: laidOut.endingDepth,
         };
       }
@@ -3905,8 +3907,11 @@ async function prepareColumnContent(params: {
         if (boundary && firstMaterial && boundary.y <= firstMaterial.y) {
           // Adjacent list/trivlist boundaries use addvspace's maximum skip,
           // followed by ordinary interline glue from the previous last box.
+          // Lists laid out with initialPreviousDepth already include the
+          // interline glue, even when wrapped in a leading alignment.
+          const needsInterline = !paragraphNeedsInterline && node.kind !== "list";
           const interline = paragraphStartingBaselineSkip(prepared.paragraph, bodyFont.lineHeightPt) - previousDepth - paragraphStartingMaterialHeight(prepared.paragraph);
-          prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) - Math.min(previous.trailingSkipPt, Number(boundary.height)) + (paragraphNeedsInterline ? 0 : interline < 0 ? 1 : interline);
+          prepared.leadingSkipPt = (prepared.leadingSkipPt ?? 0) - Math.min(previous.trailingSkipPt, Number(boundary.height)) + (needsInterline ? interline < 0 ? 1 : interline : 0);
         }
       }
       flow.push(prepared);

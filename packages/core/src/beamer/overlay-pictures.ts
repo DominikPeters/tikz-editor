@@ -243,7 +243,10 @@ export function beamerOverlayPictureOrigin(
   span: Span
 ): { x: number; y: number } | null {
   for (const line of paragraph.report.lines) {
+    // A generated leading space can carry the span of the entire body.
+    // When the picture is its only content, only the projected box owns it.
     const segment = line.segments.find((candidate) =>
+      candidate.sourceRangePolicy !== "generated" &&
       Number(candidate.sourceStartRaw) === span.from && Number(candidate.sourceEndRaw) === span.to
     );
     if (!segment) continue;
