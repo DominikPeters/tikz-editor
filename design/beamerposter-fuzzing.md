@@ -438,3 +438,47 @@ of material following lists, captions and plots, plus the poster marker
 font and template pictures. Keep the colour checks in the live comparison.
 In poster 17 the text and rules matched even when an inline picture was
 painted two spaces too far left.
+
+## Seed 90 and interaction cases
+
+Use the seed 89 commands above with seed 90 and fresh output directories.
+The 45 broad documents produced 70 frames with 166 overlay states. Five
+of the 24 posters initially failed. Three lost paragraph spacing inside
+alignment environments, one put a full-width box after a headline on the
+same line, and one had only 14 solid pixels in the reference circle. For
+small marks the comparator now renders both sides at a higher resolution.
+The minimum of 20 pixels and the colour and geometry tolerances are unchanged.
+
+For more interaction coverage, generate the same two profiles for seeds
+91 through 160 and select individual cases. Each pair below gives the seed
+and the zero-based case index in that profile. Use 24 cases for posters
+and 45 for broad slides so the generator uses the same family mix.
+
+- Each selected poster combines a local theme, nested columns, a plot and
+  a caption. The four headline font failures came from seeds 98, 108,
+  110 and 127.
+- Each selected slide has a grammar depth of at least four, multiple column
+  environments and at least one list or block. Compare every overlay of frame 1.
+  The failures involved the parent counter in a sibling column (99),
+  the baseline of a bottom-aligned column (106), list spacing after nested
+  rounded blocks (152) and paragraph spacing after a final block (159).
+
+```text
+poster
+91/2 92/1 98/23 103/19 110/6 137/22 146/9 123/5 106/3 108/22 138/0 157/2
+158/3 107/17 120/23 143/17 114/3 134/22 143/14 127/0 142/1 136/15 96/13 97/22
+broad
+99/37 106/41 94/35 152/34 95/41 159/39 104/38 155/43 110/35 93/40
+114/34 149/38 144/41 96/34
+```
+
+With the fixes in place, all 132 frames across 107 documents passed the
+structural and raster checks on all 274 overlay states.
+
+To replay one of these, generate its profile with `--generate-only` and
+select the fixture by its full ID from the resulting manifest.
+
+```sh
+npm run compare:beamer-fuzz -- --profile poster --cases 24 --seed 127 --generate-only --out-dir artifacts/poster-127
+node scripts/compare-beamer-priorities.mjs --manifest artifacts/poster-127/cases/cases.json --cases poster-v2-seed-127-0000-poster-rejected-headline --out-dir artifacts/poster-127/comparison
+```

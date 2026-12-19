@@ -14,6 +14,14 @@ describe("the poster fuzz profile", () => {
     expect(new Set(cases.map(c => c.source)).size).toBe(cases.length);
   });
 
+  it("preserves small paint probes on a landscape A0 poster", () => {
+    // At 2000px the reference PDF had only 14 solid pixels in this circle.
+    const poster = generateBeamerFuzzCases({ seed: 90, cases: 3, profile: "poster" })[2];
+    expect(poster.source).toContain(String.raw`\fill[fuzzpaint] (0,0) circle[radius=0.2cm]`);
+    expect(poster.fixture.paintColors).toContainEqual({ color: "#ff00ff", visible: [true] });
+    expect(poster.fixture.width! * 0.32 / 118.9).toBeGreaterThanOrEqual(11);
+  });
+
   it("covers every family first and every document axis value", () => {
     expect(cases.slice(0, POSTER_FAMILIES.length).map(c => c.fixture.family)).toEqual(POSTER_FAMILIES);
     for (const [axis, values] of Object.entries(POSTER_AXES)) {

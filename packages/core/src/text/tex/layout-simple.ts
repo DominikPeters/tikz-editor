@@ -51,6 +51,7 @@ import {
 
 export interface TexParagraphLayoutOptions {
   readonly boxesClearingPendingItemLabels?: readonly number[];
+  readonly inheritedEnumerateCounters?: readonly number[];
   readonly inheritedItemLabels?: SimpleTexParagraphIrOptions["inheritedItemLabels"];
   readonly commitPostDisplayParagraph?: NonNullable<TexLayoutIrOptions["commitPostDisplayParagraph"]>;
   readonly resolveBlockBox?: NonNullable<TexLayoutIrOptions["resolveBlockBox"]>;
@@ -143,6 +144,7 @@ export function layoutSimpleTexParagraph(
       ...(options.listProfile?.bodyBaselineSkipPtByDepth ? { listBodyBaselineSkips: options.listProfile.bodyBaselineSkipPtByDepth } : {}),
       ...(options.listProfile?.bodyDisplaySkipCommandByDepth ? { listBodyDisplaySkipCommands: options.listProfile.bodyDisplaySkipCommandByDepth } : {}),
       ...(options.listProfile?.groupItemBodies ? { groupListItemBodies: true } : {}),
+      ...(options.inheritedEnumerateCounters ? { inheritedEnumerateCounters: options.inheritedEnumerateCounters } : {}),
       ...(options.inheritedItemLabels ? { inheritedItemLabels: options.inheritedItemLabels } : {}),
       ...(options.boxesClearingPendingItemLabels ? { boxesClearingPendingItemLabels: options.boxesClearingPendingItemLabels } : {}),
       fontSizePt: texFontSizePt(font),

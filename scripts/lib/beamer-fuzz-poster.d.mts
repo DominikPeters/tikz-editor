@@ -19,7 +19,7 @@ export type PosterPlan = {
   };
   custom: [number, number] | null;
   mainModeNoise: boolean;
-  columns: { kind: string; title: string; body: { kind: string; family?: string; text: string; images?: number; witnesses: string[] } }[][];
+  columns: { kind: string; title: string; body: { kind: string; family?: string; text: string; images?: number; paintSpanCm?: number; witnesses: string[] } }[][];
   separators: "macro" | "explicit" | "none"; align: string; vfill: boolean;
   colorbox: { column: number; text: string } | null;
   inputBlock: number | null; preambleInput: boolean; logoAddto: "preamble" | "body" | null;

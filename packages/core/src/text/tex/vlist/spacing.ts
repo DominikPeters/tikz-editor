@@ -383,7 +383,14 @@ function planSimpleTexParagraphVerticalSkipsInto(
         state.previousEmittedListContext != null &&
         (scope.listContext?.depth !== state.previousEmittedListContext.depth ||
          scope.listContext.itemIndex !== state.previousEmittedListContext.itemIndex)) {
-      listVerticalSkipBefore = texLength(Math.max(0, Number(listVerticalSkipBefore) - state.externalAfterSkip));
+      // When leaving the list, endtrivlist first adjusts a positive lastskip
+      // by the difference between the list's parskip and the outer parskip.
+      const previousDepth = state.previousEmittedListContext.depth;
+      const currentDepth = scope.listContext?.depth ?? 0;
+      const adjustment = currentDepth < previousDepth
+        ? texArticleListParagraphSkip(previousDepth, font, resolvedListProfile) -
+          (currentDepth ? texArticleListParagraphSkip(currentDepth, font, resolvedListProfile) : listProfile?.paragraphSkipPt ?? 0) : 0;
+      listVerticalSkipBefore = texLength(Math.max(adjustment, Number(listVerticalSkipBefore) - state.externalAfterSkip));
     }
     if (state.externalPendingParskip && scope.listContext?.itemIndex === state.previousEmittedListContext?.itemIndex) {
       listVerticalSkipBefore = texLength(Number(listVerticalSkipBefore) + state.externalPendingParskip);
@@ -2095,6 +2102,7 @@ function texArticleTrivlistVerticalSkipBefore(
  * from the extra advance: even a fully merged skip affects minipage depth. */
 export interface TexClosingGlue {
   readonly kind: "list" | "trivlist";
+  readonly leavesInnerGlue?: boolean;
   readonly naturalPt: number;
   readonly shrinkPt: number;
   readonly stretchPt: number;
@@ -2132,7 +2140,8 @@ export function resolveTexClosingGlue(
   const existing = origin?.kind === "external-flow-after" ||
     (origin?.kind === "display-math-boundary" && origin.side === "below") ? Math.max(0, Number(last?.height)) : 0;
   const naturalPt = Math.max(0, size - existing);
-  return { kind: scope.kind, naturalPt, shrinkPt: naturalPt ? shrink : 0, stretchPt: naturalPt ? stretch : 0 };
+  const leavesInnerGlue = scope.innerListDepth !== undefined && texProfileDepthValue(profile.topsepPtByDepth, scope.innerListDepth) > 0;
+  return { kind: scope.kind, ...(leavesInnerGlue ? { leavesInnerGlue } : {}), naturalPt, shrinkPt: naturalPt ? shrink : 0, stretchPt: naturalPt ? stretch : 0 };
 }
 
 function listProfileForContext(

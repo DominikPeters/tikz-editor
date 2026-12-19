@@ -740,6 +740,13 @@ export class TemplateMachine {
   private emit(frag: TemplateFrag, space: boolean): void {
     const para = this.frame().para;
     if (!para) return;
+    // A group can select the first visible run's font after leading glue.
+    // At a following \hfill the group is closed. Measure the next run
+    // (including spaces around logos) in the restored font.
+    if (!para.inline && para.visible && para.open === 0 && frag.text.trim() === "\\hfill" &&
+        para.startFont !== this.registers.font) {
+      this.beginInlineText(para);
+    }
     if (para.inline) { this.inlineMaterial(para, frag, space); return; }
     if (!space && !/^\\(?:hspace|hfill|quad|qquad|enspace)(?![A-Za-z@])/u.test(frag.text)) {
       if (!para.visible && para.leadingBreaks.length > 0) { para.pieces.push(...para.leadingBreaks); para.leadingBreaks = []; }
@@ -769,7 +776,9 @@ export class TemplateMachine {
     para.inline ??= this.ruleLine(para);
     if (para.inline) {
       this.closeTextRun(para);
-      this.append(frame, this.packInlineLine(para.inline, x, width), 0, registers.normalBaselineSkip, true);
+      for (const line of this.inlineLines(para.inline, width)) {
+        this.append(frame, this.packInlineLine(line, x, width), 0, registers.normalBaselineSkip, true);
+      }
     } else if (!para.content) {
       box = { w: registers.hsize, h: 0, d: 0, firstH: 0, paint: [] };
       this.append(frame, box, 0, registers.normalBaselineSkip);
@@ -1982,13 +1991,10 @@ export class TemplateMachine {
   /** A box in horizontal mode: the paragraph becomes a line of boxes, glue and runs of text. */
   private placeInline(para: Para, box: TemplateBox): void {
     if (!para.inline) {
-      const items: InlineItem[] = [];
       if (para.visible) {
-        // Text before the first box is a run of its own.
-        para.inline = items;
-        para.inlineMark = { at: 0, font: para.startFont, color: para.startText, text: true };
-        this.closeTextRun(para);
+        this.beginInlineText(para);
       } else {
+        const items: InlineItem[] = [];
         for (const piece of para.pieces) {
           const glue = this.inlineGlue(piece, piece.text === " " || piece.text === "\\ ");
           if (glue) items.push(glue);
@@ -1999,10 +2005,16 @@ export class TemplateMachine {
       }
       para.content = true;
     } else this.closeTextRun(para);
-    para.inline.push({ kind: "box", box });
+    para.inline?.push({ kind: "box", box });
     this.markInline(para);
     para.visible = true;
     para.lastSpace = false;
+  }
+
+  private beginInlineText(para: Para): void {
+    para.inline = [];
+    para.inlineMark = { at: 0, font: para.startFont, color: para.startText, text: true };
+    this.closeTextRun(para);
   }
 
   private markInline(para: Para): void {
@@ -2025,7 +2037,10 @@ export class TemplateMachine {
     // A space that ends the run is glue between it and the next item (the engine would drop it at a line end).
     let trailing: Extract<InlineItem, { kind: "glue" }> | null = null;
     const lastPiece = pieces[pieces.length - 1];
-    if (lastPiece && (lastPiece.text === " " || lastPiece.text === "\\ ")) { pieces = pieces.slice(0, -1); trailing = { kind: "glue", pt: templateFontUnits(this.registers.font).space, fill: 0, removable: true }; }
+    if (lastPiece && (lastPiece.text === " " || lastPiece.text === "\\ " || lastPiece.text.trim() === "\\hfill")) {
+      pieces = pieces.slice(0, -1);
+      trailing = this.inlineGlue(lastPiece, lastPiece.text.trim() !== "\\hfill");
+    }
     let depth = 0; let missing = 0;
     for (const piece of pieces) {
       if (piece.text === "{") depth += 1;
@@ -2114,11 +2129,27 @@ export class TemplateMachine {
     return items;
   }
 
-  /** A line of boxes at the paragraph's alignment, as TeX sets one that fits. */
-  private packInlineLine(items: InlineItem[], x: number, width: number): TemplateBox {
+  /** A full-width box after horizontal fill has to start its own line.
+   * A positive skip left after that box forces a final empty line. */
+  private inlineLines(items: InlineItem[], width: number): InlineItem[][] {
     // \par removes the glue that ends the line.
     const last = items[items.length - 1];
     if (last?.kind === "glue" && last.removable) items.pop();
+    const index = items.findIndex((item, i) => {
+      const before = items[i - 1];
+      return item.kind === "box" && Math.abs(item.box.w - width) < 1 / 65536 &&
+        before?.kind === "glue" && before.fill > 0 && before.removable;
+    });
+    if (index < 2) return [items];
+    const tail = items.slice(index + 1);
+    if (!tail.every(item => item.kind === "glue" && item.removable && item.pt >= 0)) return [items];
+    const lines = [items.slice(0, index - 1), items.slice(index, index + 1)];
+    if (tail.some(item => item.kind === "glue" && item.pt > 0)) lines.push([]);
+    return lines;
+  }
+
+  /** A line of boxes at the paragraph's alignment, as TeX sets one that fits. */
+  private packInlineLine(items: InlineItem[], x: number, width: number): TemplateBox {
     const natural = items.reduce((sum, item) => sum + (item.kind === "box" ? item.box.w : item.pt), 0);
     const fill = items.reduce((sum, item) => sum + (item.kind === "glue" ? item.fill : 0), 0);
     const extra = width - natural;

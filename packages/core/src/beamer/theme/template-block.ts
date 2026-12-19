@@ -165,6 +165,9 @@ export function interpretBlockTemplate(input: InterpretedBlockInput): Interprete
  */
 const TRIVLIST_ENVIRONMENTS = new Set(["center", "flushleft", "flushright", "figure", "table", "itemize", "enumerate", "description",
   "quote", "quotation", "verse", "trivlist", "list"]);
+// These trivlists preserve the enclosing paragraph skip between their lines.
+// A real list uses its own parsep and a nested box has its own paragraph setup.
+const ALIGNMENTS = new Set(["center", "flushleft", "flushright"]);
 /** Environments that start in vertical mode (`\par` first) without a trivlist. */
 const VERTICAL_ENVIRONMENTS = new Set(["columns", "block", "alertblock", "exampleblock", "beamercolorbox", "equation", "equation*", "align", "align*", "gather", "gather*", "multline", "multline*"]);
 /** Commands that do not start a paragraph. */
@@ -195,7 +198,7 @@ export function withParagraphSkip(mapped: MappedText, parskipPt: number, owner: 
     skipEnd = resume;
   };
   let depth = 0;
-  let envDepth = 0;
+  let localParagraphDepth = 0;
   // Whether horizontal material precedes since the last paragraph break, and whether anything precedes.
   let inParagraph = false;
   let hasContent = false;
@@ -212,10 +215,10 @@ export function withParagraphSkip(mapped: MappedText, parskipPt: number, owner: 
       inParagraph = !trivlist && !VERTICAL_ENVIRONMENTS.has(name ?? "");
       hasContent = true;
       depth += 1;
-      envDepth += 1;
+      if (!ALIGNMENTS.has(name ?? "")) localParagraphDepth += 1;
     } else if (match[1] === "end") {
       depth -= 1;
-      envDepth -= 1;
+      if (!ALIGNMENTS.has(name ?? "")) localParagraphDepth -= 1;
       if (depth === 0 && trivlist) {
         inParagraph = false;
         const after = match.index + token.length;
@@ -231,9 +234,9 @@ export function withParagraphSkip(mapped: MappedText, parskipPt: number, owner: 
       inParagraph = false;
     } else if (token === "\\par") {
       inParagraph = false;
-      // An explicit \par outside environments: the next paragraph takes \parskip too.
+      // An explicit \par also starts a new paragraph inside an alignment.
       const after = match.index + token.length;
-      if (envDepth === 0 && startsParagraphAfter(text, after)) insert(after, after, false);
+      if (localParagraphDepth === 0 && startsParagraphAfter(text, after)) insert(after, after, false);
     } else if (/^\\[A-Za-z@]/u.test(token)) {
       if (!NON_PARAGRAPH_COMMANDS.has(token.slice(1))) { inParagraph = true; hasContent = true; }
     } else { inParagraph = true; hasContent = true; }

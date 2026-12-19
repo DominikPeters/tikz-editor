@@ -42,15 +42,16 @@ export function projectBeamerInlineFlow(mapped: MappedText, boxes: readonly Beam
 /** LaTeX list/trivlist everypar and endtrivlist clear @inlabel globally,
  * including when they execute inside a structural minipage. Plain minipage
  * prose does not consume the surrounding deferred item label. */
-function clearsPendingItemLabel(item: PreparedFrameFlowItem | PreparedColumnFlowItem): boolean {
-  if (item.kind === "paragraph") return item.paragraph.layout.vlistLayout.boxReport.items.some(box => box.role?.kind === "list" || box.role?.kind === "trivlist");
-  if (item.kind === "block") return !!item.block.body?.layout.vlistLayout.boxReport.items.some(box => box.role?.kind === "list" || box.role?.kind === "trivlist") || !!item.block.bodyFlow?.items.some(flow => clearsPendingItemLabel(flow.item));
-  if (item.kind === "columns") return item.columns.some(column => column.flow.some(clearsPendingItemLabel));
+function containsList(item: PreparedFrameFlowItem | PreparedColumnFlowItem, includeTrivlists: boolean): boolean {
+  const paragraph = item.kind === "paragraph" ? item.paragraph : item.kind === "block" ? item.block.body : null;
+  if (paragraph?.layout.vlistLayout.boxReport.items.some(box => box.role?.kind === "list" || (includeTrivlists && box.role?.kind === "trivlist"))) return true;
+  if (item.kind === "block") return !!item.block.bodyFlow?.items.some(flow => containsList(flow.item, includeTrivlists));
+  if (item.kind === "columns") return item.columns.some(column => column.flow.some(child => containsList(child, includeTrivlists)));
   return false;
 }
 
 export function beamerBoxesClearingPendingItemLabels(mapped: MappedText, boxes: readonly BeamerInlineFlow[]): readonly number[] {
-  const clearing = new Set(boxes.filter(box => clearsPendingItemLabel(box.item)).map(box => box.span.from));
+  const clearing = new Set(boxes.filter(box => containsList(box.item, true)).map(box => box.span.from));
   return [...mapped.text.matchAll(/\\begin\{minipage\}/gu)].flatMap(match => {
     const origin = mapped.sourceMap.charOrigins[match.index];
     return origin?.kind === "direct" && clearing.has(origin.from) ? [match.index] : [];
@@ -61,14 +62,9 @@ export function beamerBoxesClearingPendingItemLabels(mapped: MappedText, boxes: 
  * Ending a list there resets it to zero, so the next child list of the
  * enclosing column selects @listi, while its marker depth is unchanged. */
 export function columnFirstLevelLists(mapped: MappedText, boxes: readonly BeamerInlineFlow[]): ReadonlySet<number> {
-  const resets = new Set(boxes.filter(({ item }) => {
-    if (item.kind === "block") {
-      return item.block.plan.style === "rounded" &&
-        item.block.body?.layout.vlistLayout.boxReport.items.some(box => box.role?.kind === "list");
-    }
-    return item.columns.some(column => column.flow.some(child => child.kind === "paragraph" &&
-      child.paragraph.layout.vlistLayout.boxReport.items.some(box => box.role?.kind === "list")));
-  }).map(box => box.span.from));
+  const resets = new Set(boxes.filter(({ item }) =>
+    (item.kind === "columns" || item.block.plan.style === "rounded") && containsList(item, false)
+  ).map(box => box.span.from));
   const starts = new Set<number>();
   if (resets.size === 0) return starts;
   const environments = matchTexSyntaxEnvironments(getTexSyntaxIndex(mapped.text, texFragmentParser));

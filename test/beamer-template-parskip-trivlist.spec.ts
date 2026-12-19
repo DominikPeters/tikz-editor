@@ -57,6 +57,12 @@ describe("a template \\parskip around trivlist environments", () => {
       .toBe(String.raw`{\raggedright Alpha.\par\vspace{4pt}}\tikz\fill (0,0) circle (1pt);\par\vspace{4pt} Omega.\par`);
   });
 
+  it.each(["center", "flushleft", "flushright"])("keeps paragraph skips in %s but lets a nested list set its own", name => {
+    const body = String.raw`\begin{${name}}First\par Second\begin{itemize}\item A\par B\end{itemize}\end{${name}}`;
+    const skipped = withParagraphSkip(createIdentityMappedText(body, 0), 4, { from: 0, to: body.length });
+    expect(skipped.text).toBe(body.replace("First\\par", "First\\par\\vspace{4pt}"));
+  });
+
   it("lowers a center after text, and the text after it, by \\parskip", async () => {
     const page = await trace(deck(String.raw`Alpha plots it.\begin{center}\rule{2cm}{1cm}\end{center}
 After.`));

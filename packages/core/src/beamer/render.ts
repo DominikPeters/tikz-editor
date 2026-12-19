@@ -2780,7 +2780,7 @@ async function prepareBlockWithTheme(params: {
   const bodyListSkip = plan.style === "default" ? body?.closingGlue?.naturalPt ?? 0 : 0;
   // A rounded minipage removes only the outer closing glue. A caption's
   // own below-caption skip before the closing center penalty stays packed.
-  const bodyExtent = body ? (plan.style === "default" || body.closingGlue
+  const bodyExtent = body ? (plan.style === "default" || body.closingGlue?.kind === "trivlist"
     ? paragraphMaterialExtent(body) + bodyListSkip
     : paragraphLineExtent(body)) : (bodyFlow?.extent ?? 0) - terminalBodySkip;
   const titleLine = title?.layout.report.lines[0];
@@ -4452,9 +4452,10 @@ function measureColumnVerticalBox(
     // minipage[b] is a vbox: its reference is the final baseline, and its
     // last box keeps its depth. Aligning geometric bottoms loses descenders.
     const last = flow.at(-1);
-    // endlist's closing glue follows a terminal display skip. endminipage's
-    // single unskip leaves glue in the box, so its physical depth is zero.
-    const depth = last?.kind === "paragraph" ? last.paragraph.closingGlue && last.paragraph.layout.vlistLayout.boxReport.items.at(-1)?.itemKind === "glue"
+    // endminipage removes only the outer skip. A display skip or the
+    // closing glue of an inner list still makes the physical depth zero.
+    const depth = last?.kind === "paragraph" ? last.paragraph.closingGlue &&
+      (last.paragraph.closingGlue.leavesInnerGlue || last.paragraph.layout.vlistLayout.boxReport.items.at(-1)?.itemKind === "glue")
       ? 0 : paragraphEndingMaterialDepth(last.paragraph)
       : last?.kind === "block" ? last.block.endingDepth : last?.kind === "columns" ? last.box.depth : 0;
     return {
@@ -4823,7 +4824,15 @@ function layoutParagraph(params: {
     transferredLabelStarts.add(start);
     return true;
   });
+  // The pending label moves to just one list or alignment. All children
+  // of the box still share its enclosing enumerate counters.
+  const enclosing = params.references.inlineFlow?.find(box =>
+    box.span.from < params.sourceSpan.from && box.span.to >= params.sourceSpan.to &&
+    params.references.inlineFlowItemLabels?.has(box.span.from));
+  const inheritedEnumerateCounters = enclosing && params.references.inlineFlowItemLabels?.get(enclosing.span.from)
+    ?.labels.filter(label => label.kind === "enumerate").at(-1)?.enumerateCounters;
   const layoutOptions = {
+    ...(inheritedEnumerateCounters ? { inheritedEnumerateCounters } : {}),
     boxesClearingPendingItemLabels: beamerBoxesClearingPendingItemLabels(mapped, params.references.inlineFlow ?? []),
     inheritedItemLabels: transfers.flatMap(transfer => transfer.labels),
     commitPostDisplayParagraph: (sourceEnd: number) =>
