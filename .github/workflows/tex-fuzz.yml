@@ -122,7 +122,9 @@ jobs:
       - name: Install Beamer oracle and raster tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y texlive-luatex texlive-latex-extra texlive-fonts-recommended texlive-pictures dvisvgm librsvg2-bin imagemagick poppler-utils mupdf-tools
+          sudo apt-get install -y texlive-luatex texlive-latex-extra texlive-fonts-recommended texlive-pictures dvisvgm librsvg2-bin imagemagick poppler-utils mupdf-tools pkg-config librsvg2-dev libpoppler-glib-dev
+          cc -O3 -Wall -Wextra scripts/lib/beamer-raster.c -o "$RUNNER_TEMP/beamer-raster" $(pkg-config --cflags --libs librsvg-2.0 poppler-glib)
+          echo "TIKZ_BEAMER_RASTER=$RUNNER_TEMP/beamer-raster" >> "$GITHUB_ENV"
           if ! command -v magick >/dev/null; then
             # ImageMagick 6 exposes convert/compare as separate commands.
             mkdir -p "$RUNNER_TEMP/beamer-bin"

@@ -93,9 +93,9 @@ export function measureBeamerPaint(render, nativeTrace, oracleTrace, width, heig
   const probes = paintProbes(render, nativeTrace, oracleTrace, options.paintProbes ?? [], options.paintImages);
   const colors = options.paintColors ?? [];
   if (!probes.length && !colors.length) return { paint: { tolerance: 2, samples: [] }, colorMasks: [] };
-  const { nativePng, oraclePng } = rasterize();
-  const nativePixels = readRgb(nativePng, width, height);
-  const oraclePixels = readRgb(oraclePng, width, height);
+  const raster = rasterize();
+  const nativePixels = raster.nativePixels ?? readRgb(raster.nativePng, width, height);
+  const oraclePixels = raster.oraclePixels ?? readRgb(raster.oraclePng, width, height);
   const samples = probes.map(probe => {
     const x = Math.round(probe.x * width / render.svg.viewBox.width);
     const y = Math.round(probe.y * height / render.svg.viewBox.height);
@@ -124,7 +124,8 @@ export function compareColorPixels(native, oracle, color, width) {
   if (!/^#[0-9a-f]{6}$/iu.test(color)) throw new Error("Invalid paint-mask color.");
   if (native.length !== oracle.length || native.length % 3 !== 0) throw new Error("Invalid RGB pixels.");
   const target = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
-  const matches = (pixels, index) => target.every((channel, offset) => Math.abs(pixels[index + offset] - channel) <= 2);
+  const matches = (pixels, index) => Math.abs(pixels[index] - target[0]) <= 2 &&
+    Math.abs(pixels[index + 1] - target[1]) <= 2 && Math.abs(pixels[index + 2] - target[2]) <= 2;
   const pixelCount = native.length / 3;
   const edgeTolerancePx = width === undefined ? 0 : 1;
   const gridWidth = width ?? pixelCount;

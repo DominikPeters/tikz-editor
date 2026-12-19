@@ -365,17 +365,41 @@ writes progress to `report.json` in the output directory every ten seconds
 and on failures. Check `status` for completion and `failed` for the number
 of failing documents. Failures cause a nonzero exit.
 
-Compact comparison compiles a whole generated document twice, using TeX's
-page counters to align the frames. It rasterizes pages with colour masks,
-image probes or block fill samples. It skips gallery images and global RMSE,
-which have no role in the pass decision. Colour masks still check the entire
-paint footprint, including required visibility on each overlay.
+Compact comparisons use LuaLaTeX shipout traces and TeX page counters to
+align every frame. For generated decks with a known frame total and no
+cross-references or navigation dependencies, one pass suffices. Berlin,
+remembered pictures and documents with references keep both passes.
 
-By default each document has an independent TeX run. For higher throughput
-`--batch-size 2` through `--batch-size 32` lets simple default-theme control
-frames with identical preambles share TeX startup. Dates, remembered pictures,
-posters and multi-frame decks stay separate. Any failed batch is checked
-again as individual documents. The summary records these retries.
+Compact mode groups up to eight compatible generated documents by default.
+Use `--batch-size 1` for separate compilations or set a limit up to 32.
+Control and image frames share identical preambles. Intricate decks can
+share a class and theme while keeping each deck's title, macros and frame
+numbers local. Dates, posters and two-pass cases stay separate. Each native
+document renders independently. A failed batch is checked again one document
+at a time. The summary records these retries.
+
+### Accelerating paint comparisons
+
+Compact mode rasterizes pages with colour masks, image probes or block fill
+samples. Masks check the complete paint footprint on every required overlay.
+Gallery images and global RMSE are available in full mode.
+
+CI builds a small Cairo helper that uses librsvg and Poppler to produce the
+two RGB buffers in memory. To use it locally on Ubuntu, install `pkg-config`,
+`librsvg2-dev` and `libpoppler-glib-dev` alongside the usual comparison tools,
+then run the following from the repository root.
+
+```sh
+mkdir -p artifacts
+cc -O3 -Wall -Wextra scripts/lib/beamer-raster.c -o artifacts/beamer-raster $(pkg-config --cflags --libs librsvg-2.0 poppler-glib)
+export TIKZ_BEAMER_RASTER="$PWD/artifacts/beamer-raster"
+npm run compare:beamer-fuzz -- --seed 90 --cases 45 --jobs 2 --out-dir artifacts/beamer-fuzz/nightly
+```
+
+With the variable unset, compact mode uses the original PNG pipeline.
+It also uses that pipeline when Poppler's DPI rounding adds a row or column
+and the 2× raster needs a non-integral resize. Both paths use the same
+paint probes, mask checks and thresholds. Full mode always writes the PNGs.
 
 ### Investigating a failure
 

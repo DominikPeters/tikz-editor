@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { comparatorProjectFiles, rasterizeBeamerPage } from "../compare-beamer-frame.mjs";
 import { corpusGraphicsResolver } from "./beamer-corpus.mjs";
+import { execOracleTool } from "./oracle-tool-process.mjs";
 import { compileFuzzDeck } from "./beamer-fuzz-oracle.mjs";
 import { buildNativeBeamerPageTrace, compareBeamerPageTraces, normalizeOracleBeamerPageTrace } from "./beamer-frame-compare.mjs";
 import { measureBeamerPaint } from "./beamer-paint-compare.mjs";
@@ -42,7 +43,21 @@ function comparePage(core, directory, fixture, oracle, render, index, result) {
     const svg = join(directory, "renderer.svg");
     writeFileSync(svg, render.svg.svg);
     result.rasters++;
-    return rasterizeBeamerPage(directory, svg, oracle.pdfPath, oracle.firstPage + index, width, height);
+    const page = oracle.firstPage + index;
+    const helper = process.env.TIKZ_BEAMER_RASTER;
+    if (!helper) return rasterizeBeamerPage(directory, svg, oracle.pdfPath, page, width, height);
+    const size = width * height * 3;
+    let pair;
+    try {
+      pair = execOracleTool(helper, [svg, oracle.pdfPath, String(page), String(width), String(height)], { maxBuffer: 2 * size + 1 });
+    } catch (error) {
+      // The helper declines non-integral box filters. All tool errors, including
+      // timeouts, still fail the check.
+      if (error.status !== 3) throw error;
+      return rasterizeBeamerPage(directory, svg, oracle.pdfPath, page, width, height);
+    }
+    if (pair.length !== 2 * size) throw new Error("Invalid Beamer raster size");
+    return { nativePixels: pair.subarray(0, size), oraclePixels: pair.subarray(size) };
   });
   return priorityFidelityFailures({
     input: { pageCount: result.pages }, oracle: { page: oracle.pdf }, structural, ...measurements,
@@ -99,8 +114,11 @@ async function checkBatch(core, scratch, batch, mode) {
     }
     const deck = mode === "native" ? null : compileFuzzDeck(core, batch, directory);
     const results = [];
-    for (const [index, c] of batch.entries()) {
-      results.push(await checkDocument(core, directory, c, batch.length === 1 ? deck : [deck[index]]));
+    let offset = 0;
+    for (const c of batch) {
+      const count = 1 + (c.additionalFixtures?.length ?? 0);
+      results.push(await checkDocument(core, directory, c, deck?.slice(offset, offset + count)));
+      offset += count;
     }
     return results;
   } finally {

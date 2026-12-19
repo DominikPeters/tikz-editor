@@ -13,7 +13,7 @@ const { values } = parseArgs({
     mode: { type: "string", default: "compact" },
     seeds: { type: "string", default: "1" },
     jobs: { type: "string", default: "1" },
-    "batch-size": { type: "string", default: "1" },
+    "batch-size": { type: "string" },
     help: { type: "boolean" },
     seed: { type: "string", default: "20261105" },
     cases: { type: "string", default: "48" },
@@ -31,11 +31,11 @@ if (values.help) {
   --generate-only  Save sources and manifest without rendering
   --seeds N        Run N consecutive seeds with --cases documents each (compact/native)
   --jobs 1|2       Number of render workers (compact/native)
-  --batch-size N   Group up to N compatible simple slides per TeX run (compact, 1–32)`);
+  --batch-size N   Group up to N compatible documents per TeX run (compact, 1–32, default 8)`);
 } else {
   const root = resolve(values["out-dir"]);
   const mode = values.mode;
-  const jobs = Number(values.jobs), seeds = Number(values.seeds), batchSize = Number(values["batch-size"]);
+  const jobs = Number(values.jobs), seeds = Number(values.seeds), batchSize = Number(values["batch-size"] ?? (mode === "compact" && !values["generate-only"] ? 8 : 1));
   if (!["compact", "full", "native"].includes(mode)) throw new Error("Unknown fuzz mode");
   if (values["generate-only"] || mode === "full") {
     if (jobs !== 1 || seeds !== 1 || batchSize !== 1 || mode === "native") throw new Error("Full output and generation require a single seed and no worker or batch settings");

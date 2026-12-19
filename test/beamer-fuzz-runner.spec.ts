@@ -6,7 +6,7 @@ import * as beamer from "../packages/core/src/beamer/index.js";
 import { computerModernTexMetricProvider } from "../packages/core/src/text/tex/index.js";
 import { generateBeamerFuzzCases, iterateBeamerFuzzCases } from "../scripts/lib/beamer-fuzz-cases.mjs";
 import { checkFuzzBatch } from "../scripts/lib/beamer-fuzz-check.mjs";
-import { beamerBatches } from "../scripts/lib/beamer-fuzz-oracle.mjs";
+import { beamerBatches, singlePassCase } from "../scripts/lib/beamer-fuzz-oracle.mjs";
 import { sampleRgb } from "../scripts/lib/beamer-paint-compare.mjs";
 
 describe("Beamer fuzz campaigns", () => {
@@ -16,23 +16,50 @@ describe("Beamer fuzz campaigns", () => {
     for (const c of short) expect(large.next().value).toEqual(c);
   });
 
-  it("groups only compatible control frames and flushes partial batches", () => {
+  it("groups compatible documents and flushes partial batches", () => {
     const cases = [
       ...generateBeamerFuzzCases({ seed: 90, cases: 23, profile: "smoke" }),
-      ...generateBeamerFuzzCases({ seed: 91, cases: 45 }),
+      ...generateBeamerFuzzCases({ seed: 90, cases: 45 }),
       ...generateBeamerFuzzCases({ seed: 92, cases: 4, profile: "poster" }),
     ];
     const batches = [...beamerBatches(cases, 8)];
     expect(batches.flat().map(c => c.id).sort()).toEqual(cases.map(c => c.id).sort());
     expect(batches.some(batch => batch.length === 8)).toBe(true);
+    expect(batches.some(batch => batch.length > 1 && batch[0].additionalFixtures)).toBe(true);
     for (const batch of batches) {
       expect(batch.length).toBeLessThanOrEqual(8);
       if (batch.length === 1) continue;
-      expect(new Set(batch.map(c => c.source.split("\\begin{document}")[0])).size).toBe(1);
-      expect(batch.every(c => !c.files && !c.additionalFixtures && !c.source.includes("remember picture") &&
-        !c.source.includes("\\usetheme") && !c.fixture.family.includes("date"))).toBe(true);
+      const prefix = batch[0].additionalFixtures ? "\\title{" : "\\begin{document}";
+      expect(new Set(batch.map(c => c.source.split(prefix)[0])).size).toBe(1);
+      expect(batch.every(c => !c.files && !c.source.includes("remember picture") &&
+        !c.fixture.family.includes("date") && singlePassCase(c))).toBe(true);
     }
+    expect([...beamerBatches(cases, 1)]).toEqual(cases.map(c => [c]));
   });
+
+  it("keeps navigation, remembered positions and references on two passes", () => {
+    const slides = generateBeamerFuzzCases({ seed: 90, cases: 45 });
+    const posters = generateBeamerFuzzCases({ seed: 90, cases: 24, profile: "poster" });
+    expect(singlePassCase(slides[0])).toBe(true);
+    expect(singlePassCase(slides[21])).toBe(false);
+    expect(singlePassCase(posters.find(c => c.fixture.choices.theme === "Berlin")!)).toBe(false);
+    expect(singlePassCase({ ...slides[0], files: { "body.tex": "\\ref{fig:1}" } })).toBe(false);
+    const images = generateBeamerFuzzCases({ seed: 90, cases: 8, profile: "images" });
+    expect([...beamerBatches(images, 8)]).toEqual([images]);
+  });
+
+  it.skipIf(process.env.BEAMER_ORACLE_TESTS !== "1")("preserves Madrid footers and macro scope across decks with different frame counts", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "beamer-decks-"));
+    try {
+      const pair = generateBeamerFuzzCases({ seed: 90, cases: 45 }).slice(36, 38);
+      const core = { ...beamer, computerModernTexMetricProvider };
+      const checked = await checkFuzzBatch(core, scratch, pair, "compact");
+      expect(checked.retried).toBeFalsy();
+      expect(checked.results.map(frames => frames.length)).toEqual([3, 4]);
+      expect(checked.results.flatMap(frames => frames.flatMap(frame => frame.failures))).toEqual([]);
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+  }, 120000);
 
   it("checks native overlays and reports bad page counts without any TeX artifacts", async () => {
     const scratch = mkdtempSync(join(tmpdir(), "beamer-native-"));

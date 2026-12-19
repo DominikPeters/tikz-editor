@@ -3,7 +3,7 @@ import { delimiter, dirname, join } from "node:path";
 import { execOracleTool as execFileSync } from "./oracle-tool-process.mjs";
 import { texOracleEnv } from "./tex-oracle.mjs";
 
-export function compileProbe(runDir, options, { wholeDeck = false } = {}) {
+export function compileProbe(runDir, options, { wholeDeck = false, passes = 2 } = {}) {
   const sourceDir = options.sourceDir ?? dirname(options.inputPath);
   const searchPaths = [runDir, sourceDir, ...(options.texRoot ? [`${options.texRoot}//`] : [])];
   const searchPath = searchPaths.join(delimiter) + delimiter;
@@ -12,7 +12,7 @@ export function compileProbe(runDir, options, { wholeDeck = false } = {}) {
   const contentsSeed = existsSync(contentsPath) ? readFileSync(contentsPath, "utf8") : "";
   // A fresh isolated frame can contain local labels/references. The second
   // pass resolves those and replaces the shipout trace with the final output.
-  for (let pass = 1; pass <= 2; pass += 1) {
+  for (let pass = 1; pass <= passes; pass += 1) {
     // Compilation rewrites .nav with just the isolated frame. Restore the
     // original deck context on each pass while retaining .aux label state.
     if (!wholeDeck) {
