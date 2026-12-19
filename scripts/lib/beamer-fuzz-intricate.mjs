@@ -12,12 +12,12 @@ const CLAUSES = [
   "A narrow column can change line breaking even when the underlying expression is unchanged.",
   "The final diagram records the order in which information crosses the partition.",
 ];
-export function generateIntricateBeamerCases({ seed, cases, offset = 0 }) {
+export function* iterateIntricateBeamerCases({ seed, cases, offset = 0 }) {
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(cases) || cases < 1 || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid intricate campaign size or seed");
   // Narrow before adding the case offset. Adding it to a safe integer near
   // 2^53 can round distinct seeds to the same initial state.
   const seed32 = seed >>> 0;
-  return Array.from({ length: cases }, (_, localIndex) => {
+  for (let localIndex = 0; localIndex < cases; localIndex++) {
     const index = offset + localIndex;
     let state = (seed32 + Math.imul(index + 1, 7919)) >>> 0;
     const random = n => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return (state >>> 8) % n; };
@@ -180,10 +180,10 @@ ${context}
     // The last state must follow every closed range endpoint.
     const pages = Math.max(4, pageCount);
     const finalSource = pages === pageCount ? source : source.replace(`\\only<${pageCount}>{}`, `\\only<${pages}>{}`);
-    return { id, source: finalSource, additionalFixtures: contextFixtures.map(entry => ({ id: `${id}-frame-${entry.frame}`, file: id + '.tex', frame: entry.frame, family: 'intricate-macro-context', pages: 1, choices: { alignment: 'mixed', spec: '1', width: 0, height: 0 }, oracleText: [entry.witness, `12${entry.unit}`, `9${initialUnit}`, '5local', `8${entry.unit}`] })), fixture: { id, file: id + '.tex', frame: 1, family: `intricate-${family}`, pages, paintImages: true,
+    yield { id, source: finalSource, additionalFixtures: contextFixtures.map(entry => ({ id: `${id}-frame-${entry.frame}`, file: id + '.tex', frame: entry.frame, family: 'intricate-macro-context', pages: 1, choices: { alignment: 'mixed', spec: '1', width: 0, height: 0 }, oracleText: [entry.witness, `12${entry.unit}`, `9${initialUnit}`, '5local', `8${entry.unit}`] })), fixture: { id, file: id + '.tex', frame: 1, family: `intricate-${family}`, pages, paintImages: true,
       choices: { alignment: 'mixed', spec: 'composed', width: 0, height: 0, fontSize, aspectRatio, theme,
         grammar: { version: 4, seed, index, maxDepth, budget, nodes: productions.length, depth: maxObservedDepth, frameCount: contextFrames, macroPlan: { initialUnit, localUnit, initialStyle, localStyle, chainDepth, coefficient, stages: contextFixtures }, features, pairs: [...pairs].sort(), tree } },
       paintColors: [{ color: '#ff00ff', visible: Array.from({ length: pages }, (_, i) => i + 1 >= 2 && i + 1 <= 3) }, { color: '#128943', visible: Array.from({ length: pages }, (_, i) => i + 1 >= 3) }],
       oracleText: ['Experiment', 'Witness', `7${localUnit}`, `11${initialUnit}`], oracleTextByPage: Array.from({ length: pages }, () => ['Experiment', 'Witness', `7${localUnit}`, `11${initialUnit}`]) } };
-  });
+  }
 }

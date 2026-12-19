@@ -8,7 +8,11 @@ export const BROAD_ONLY_FAMILIES = [
 export const BEAMER_FUZZ_GENERATOR_VERSION = 4;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export function generateBroadBeamerCases({ seed, cases, families }) {
+export function generateBroadBeamerCases(options) {
+  return [...iterateBroadBeamerCases(options)];
+}
+
+export function* iterateBroadBeamerCases({ seed, cases, families }) {
   let state = seed >>> 0;
   const random = n => {
     state += 0x6d2b79f5;
@@ -18,7 +22,6 @@ export function generateBroadBeamerCases({ seed, cases, families }) {
     return ((value ^ value >>> 14) >>> 0) % n;
   };
   const pick = values => values[random(values.length)];
-  const output = [];
   for (let index = 0; index < cases; index++) {
     const family = families[index < families.length ? index : random(families.length)];
     const alignment = pick(["centering", "raggedleft", "raggedright"]);
@@ -146,9 +149,8 @@ export function generateBroadBeamerCases({ seed, cases, families }) {
     if (animated) body += `\\only<${pages}>{}`;
     const id = `v2-seed-${seed}-${String(index).padStart(4, "0")}-${family}`;
     const source = `\\documentclass[${fontSize}pt,aspectratio=${aspectRatio}]{beamer}\n\\usepackage{tikz}\n${theme === "default" ? "" : `\\usetheme{${theme}}\n`}\\definecolor{fuzzpaint}{RGB}{255,0,255}\n\\definecolor{fuzzsecond}{RGB}{18,137,67}\n\\setbeamertemplate{navigation symbols}{}\n\\title{Probe}\n\\year=${year}\\month=${month}\\day=${day}\n${family === "default-date" ? "" : "\\date{}\n"}\\begin{document}\n\\begin{frame}${body}\\end{frame}\n\\end{document}\n`;
-    output.push({ id, source, fixture: { id, file: `${id}.tex`, frame: 1, family, pages,
+    yield { id, source, fixture: { id, file: `${id}.tex`, frame: 1, family, pages,
       choices: { alignment, spec, width, height, fontSize, aspectRatio, theme, columnMode, columnWidth, shape, transform, label, blockKind, environment, year, month, day },
-      ...(paint.length ? { paintColors: paint.map(entry => ({ color: entry.color, visible: Array.from({ length: pages }, (_, i) => entry.visible(i + 1)) })) } : {}), oracleText: [...witnesses] } });
+      ...(paint.length ? { paintColors: paint.map(entry => ({ color: entry.color, visible: Array.from({ length: pages }, (_, i) => entry.visible(i + 1)) })) } : {}), oracleText: [...witnesses] } };
   }
-  return output;
 }

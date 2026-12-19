@@ -45,15 +45,7 @@ export function blockPaintProbes(render, nativeTrace, oracleTrace) {
   return probes;
 }
 
-function pixelRgb(path, x, y) {
-  const values = execFileSync("magick", [path, "-crop", `3x3+${x - 1}+${y - 1}`,
-    "+repage", "-format", "%[fx:mean.r*255] %[fx:mean.g*255] %[fx:mean.b*255]", "info:"],
-  { encoding: "utf8" }).trim().split(/\s+/u).map(Number);
-  if (values.length !== 3 || !values.every(Number.isFinite)) throw new Error("Invalid paint probe RGB.");
-  return values;
-}
-
-export function compareBlockPaint(render, nativeTrace, oracleTrace, nativePng, oraclePng, width, height, additionalProbes = [], paintImages = false) {
+function paintProbes(render, nativeTrace, oracleTrace, additionalProbes, paintImages) {
   const automaticProbes = blockPaintProbes(render, nativeTrace, oracleTrace);
   if (paintImages) for (const graphic of nativeTrace.rectangles.filter(rect => rect.role === "image")) {
     const points = graphic.paintProbes ?? [.25, .75].flatMap(y => [.25, .75].map(x => ({ x: graphic.x + graphic.width * x, y: graphic.y + graphic.height * y })));
@@ -69,14 +61,50 @@ export function compareBlockPaint(render, nativeTrace, oracleTrace, nativePng, o
     }
     ids.add(probe.id);
   }
-  const samples = [...automaticProbes, ...additionalProbes].map(probe => {
+  return [...automaticProbes, ...additionalProbes];
+}
+
+function readRgb(path, width, height) {
+  const size = width * height * 3;
+  const pixels = execFileSync("magick", [path, "-alpha", "off", "-depth", "8", "rgb:-"], { maxBuffer: size + 1 });
+  if (pixels.length !== size) throw new Error("Invalid paint mask dimensions.");
+  return pixels;
+}
+
+// ImageMagick's former 3x3 crop and %[fx:mean.r*255] use six significant
+// digits. Clip the sampling window at page boundaries.
+export function sampleRgb(pixels, width, height, x, y) {
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
+    for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column++) {
+      const offset = (row * width + column) * 3;
+      for (let channel = 0; channel < 3; channel++) sum[channel] += pixels[offset + channel];
+      count++;
+    }
+  }
+  if (!count) throw new Error("Paint probe falls outside the page.");
+  return sum.map(value => Number((value / count).toPrecision(6)));
+}
+
+/** Decode each page once for all colour masks and block/image samples.
+ * Compact comparisons can defer rasterization until a probe needs it. */
+export function measureBeamerPaint(render, nativeTrace, oracleTrace, width, height, options, rasterize) {
+  const probes = paintProbes(render, nativeTrace, oracleTrace, options.paintProbes ?? [], options.paintImages);
+  const colors = options.paintColors ?? [];
+  if (!probes.length && !colors.length) return { paint: { tolerance: 2, samples: [] }, colorMasks: [] };
+  const { nativePng, oraclePng } = rasterize();
+  const nativePixels = readRgb(nativePng, width, height);
+  const oraclePixels = readRgb(oraclePng, width, height);
+  const samples = probes.map(probe => {
     const x = Math.round(probe.x * width / render.svg.viewBox.width);
     const y = Math.round(probe.y * height / render.svg.viewBox.height);
-    const native = pixelRgb(nativePng, x, y);
-    const oracle = pixelRgb(oraclePng, x, y);
+    const native = sampleRgb(nativePixels, width, height, x, y);
+    const oracle = sampleRgb(oraclePixels, width, height, x, y);
     return { ...probe, native, oracle, maxChannelDelta: Math.max(...native.map((v, i) => Math.abs(v - oracle[i]))) };
   });
-  return { tolerance: 2, samples };
+  const colorMasks = colors.map(({ color }) => compareColorPixels(nativePixels, oraclePixels, color, width));
+  return { paint: { tolerance: 2, samples }, colorMasks };
 }
 
 export function paintContractFailures(paint) {
@@ -88,9 +116,7 @@ export function paintContractFailures(paint) {
  * Independent of text tracing and its deliberately untraced PGF regions. */
 export function compareColorMasks(nativePng, oraclePng, width, height, colors = []) {
   if (!colors.length) return [];
-  const read = path => execFileSync("magick", [path, "-alpha", "off", "-depth", "8", "rgb:-"], { maxBuffer: width * height * 3 + 1 });
-  const native = read(nativePng), oracle = read(oraclePng);
-  if (native.length !== width * height * 3 || oracle.length !== native.length) throw new Error("Invalid paint mask dimensions.");
+  const native = readRgb(nativePng, width, height), oracle = readRgb(oraclePng, width, height);
   return colors.map(({ color }) => compareColorPixels(native, oracle, color, width));
 }
 

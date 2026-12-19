@@ -295,7 +295,7 @@ npm run compare:beamer-fuzz -- --profile broad --seed 20261105 --cases 128
 ```
 
 This is a document-level differential fuzzer, separate from the text/math
-fuzzers. The default `broad` profile (generator version 3) starts with all 33
+fuzzers. The default `broad` profile (generator version 4) starts with all 33
 small control families, then composes recursive cases. The control axes include eight
 font sizes, two aspect ratios, three themes, four column alignments, column
 widths, prose lengths, rectangle/triangle/circle/ellipse geometry, scales and
@@ -337,27 +337,54 @@ richer cases. Warm/cold agreement alone does not establish correct TeX behavior.
 Use `--profile smoke --cases 38` for the original, narrower 23-family grammar.
 Broad cases deliberately explore combinations beyond established passing coverage;
 new renderer limitations remain failures rather than being excluded by generation.
-Seeds, source uniqueness, page totals, family
-counts and document axes are recorded in the manifest and `coverage.json`.
-Saved sources are the authoritative replay input across generator revisions.
-For a longer soak, repeat seeds sequentially or use at most two comparison
-workers. Set `MAGICK_THREAD_LIMIT=1 OMP_NUM_THREADS=1` when running workers to
-avoid multiplying image-tool threads. For example:
+### Choosing a campaign
+
+| Mode | Checks | Retained output |
+| --- | --- | --- |
+| `compact` (default) | LuaLaTeX, every overlay, geometry, fonts, glyphs, assets, diagnostics and required paint | Summary and failing inputs |
+| `native` | Page counts, diagnostics, finite layout, SVG, image counts and direct versus sequential overlay rendering | Summary and failing inputs |
+| `full` | Detailed per-frame TeX comparison, including the complete visual gallery | Every input, trace, raster and report |
+
+Native runs skip TeX and may still need Poppler and ImageMagick for embedded
+graphics. A native pass gives no independent evidence of TeX fidelity. Use
+`--generate-only` for the original sources, manifest and `coverage.json`
+without rendering. Full output and generation operate on one seed at a time.
 
 ```sh
-for seed in 20261106 20261107 20261108 20261109; do
-  MAGICK_THREAD_LIMIT=1 OMP_NUM_THREADS=1 npm run compare:beamer-fuzz -- \
-    --seed "$seed" --cases 128 --out-dir "artifacts/beamer-fuzz/seed-$seed"
-done
+npm run compare:beamer-fuzz -- --seed 90 --cases 45 --jobs 2 --out-dir artifacts/beamer-fuzz/nightly
+npm run compare:beamer-fuzz -- --mode native --seed 90 --seeds 100 --cases 45 --jobs 2 --out-dir artifacts/beamer-fuzz/native
+npm run compare:beamer-fuzz -- --profile smoke --seed 90 --cases 38 --batch-size 8 --out-dir artifacts/beamer-fuzz/batched
+npm run compare:beamer-fuzz -- --mode full --profile poster --seed 90 --cases 4 --out-dir artifacts/beamer-fuzz/gallery
 ```
 
-Each generated `.tex` file and the manifest are saved in
-`artifacts/beamer-fuzz/cases/`. Every overlay page is checked against LuaLaTeX;
-page count, glyph/font/position/rule geometry, diagnostics, and explicit flat
-TikZ paint are independent gates. Unique RGB paint masks compare the entire
-painted footprint rather than treating matching text as evidence for a drawing.
-An absent oracle paint witness is an invalid reference, not a passing empty
-comparison. Failures exit nonzero and remain in the report/gallery.
+Compact and native runs stream `--cases` documents per seed. `--seeds` counts
+consecutive seeds starting with `--seed`. Repeating smaller nightly seeds
+keeps the mix of controls and recursive cases stable. Workers default to one
+and support `--jobs 2`. Each has a separate scratch directory. The campaign
+writes progress to `report.json` in the output directory every ten seconds
+and on failures. Check `status` for completion and `failed` for the number
+of failing documents. Failures cause a nonzero exit.
+
+Compact comparison compiles a whole generated document twice, using TeX's
+page counters to align the frames. It rasterizes pages with colour masks,
+image probes or block fill samples. It skips gallery images and global RMSE,
+which have no role in the pass decision. Colour masks still check the entire
+paint footprint, including required visibility on each overlay.
+
+By default each document has an independent TeX run. For higher throughput
+`--batch-size 2` through `--batch-size 32` lets simple default-theme control
+frames with identical preambles share TeX startup. Dates, remembered pictures,
+posters and multi-frame decks stay separate. Any failed batch is checked
+again as individual documents. The summary records these retries.
+
+### Investigating a failure
+
+The runner prints the full replay command. Under `report.json`'s
+`failureDirectory`, `failures.jsonl` lists the failing documents and reasons.
+Each document directory contains its `cases.json`, TeX source and any local
+themes, inputs and graphics fixtures. Replay that manifest with the detailed
+runner to generate a gallery and inspect the traces. Keep the saved input
+when comparing across generator revisions.
 
 Fifteen representative failures from the broad v2 campaign are preserved as
 regressions in `test/fixtures/beamer/fuzz-findings-v2/`, with independent
@@ -371,16 +398,15 @@ node scripts/compare-beamer-priorities.mjs \
   --out-dir artifacts/beamer-fuzz/regressions
 ```
 
-Use `--generate-only` to inspect a generated corpus without compiling. Replay a
-single saved failure through the existing runner:
+To inspect a particular case from a saved full corpus, select its ID.
 
 ```sh
 node scripts/compare-beamer-priorities.mjs --manifest artifacts/beamer-fuzz/cases/cases.json --cases v2-seed-20261105-0005-draw-overlay --out-dir artifacts/beamer-fuzz/replay
 ```
 
 The nightly/manual TeX fuzz workflow runs Beamer differential checks as a
-separate strict job with a changing seed and uploads the complete failing
-sources and comparison artifacts. See the [wave 5 fixtures](../test/fixtures/beamer/fidelity-campaign-wave5/)
+separate strict job with a changing seed and uploads the summary and any
+failing inputs. See the [wave 5 fixtures](../test/fixtures/beamer/fidelity-campaign-wave5/)
 for replay instructions. Their independent TeX snapshots also participate in
 ordinary tests. The generator uses a bounded document grammar; it does not claim coverage of
 arbitrary TeX macro programs. Each case renders native pages and compiles its

@@ -147,13 +147,13 @@ jobs:
           echo "TEXINPUTS=$TEXINPUTS" >> "$GITHUB_ENV"
       - run: npm run build
       - name: Seeded Beamer, TikZ and overlay differential comparisons
-        run: npm run compare:beamer-fuzz -- --cases 45 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly
+        run: npm run compare:beamer-fuzz -- --mode compact --jobs 2 --cases 45 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly
       # One-frame beamerposter documents with generated local themes, \input
       # files and rejected headline templates (design/beamerposter-fuzzing.md).
       # Runs even when the slide comparison above finds mismatches.
       - name: Seeded beamerposter differential comparisons
         if: ${{ !cancelled() }}
-        run: npm run compare:beamer-fuzz -- --profile poster --cases 24 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly-poster
+        run: npm run compare:beamer-fuzz -- --mode compact --jobs 2 --profile poster --cases 24 --seed ${{ github.run_number }} --out-dir artifacts/beamer-fuzz/nightly-poster
       - uses: actions/upload-artifact@v4
         if: always()
         with:

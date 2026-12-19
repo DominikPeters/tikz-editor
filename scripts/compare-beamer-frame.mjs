@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { selectBeamerOraclePage } from "./lib/beamer-frame-oracle.mjs";
 import { ensureDistBuildFresh } from "./ensure-dist-build.mjs";
 import { corpusGraphicsResolver } from "./lib/beamer-corpus.mjs";
-import { compareColorMasks, compareBlockPaint, paintContractFailures } from "./lib/beamer-paint-compare.mjs";
+import { measureBeamerPaint, paintContractFailures } from "./lib/beamer-paint-compare.mjs";
 import {
   buildNativeBeamerPageTrace,
   compareBeamerPageTraces,
@@ -190,6 +190,7 @@ export async function loadCoreRenderer() {
   await outlines.loadAllTexGlyphOutlines();
   return {
     prepareBeamerDocument: beamer.prepareBeamerDocument,
+    scanBeamerDocument: beamer.scanBeamerDocument,
     collectBeamerProjectFiles: beamer.collectBeamerProjectFiles,
     createBeamerProjectFiles: beamer.createBeamerProjectFiles,
     beamerFontFileRequests: beamer.beamerFontFileRequests,
@@ -277,6 +278,16 @@ export function rasterizePdfPage(
     inputPath,
     outputPrefix,
   ]);
+}
+
+export function rasterizeBeamerPage(directory, svg, pdf, page, width, height) {
+  const nativePng = join(directory, "renderer.png");
+  const oraclePng = join(directory, "oracle.png");
+  rasterizeSvg(svg, nativePng, width * 2, height * 2);
+  downsampleComparisonRaster(nativePng, width, height);
+  rasterizePdfPage(pdf, oraclePng, page, width * 2, height * 2);
+  downsampleComparisonRaster(oraclePng, width, height);
+  return { nativePng, oraclePng };
 }
 
 function createVisualComparisons(runDir) {
@@ -543,12 +554,12 @@ export async function compareBeamerFrame(options, runtime = {}) {
   const rasterHeight = Math.round(
     options.width * render.svg.viewBox.height / render.svg.viewBox.width
   );
+  let measurements = { paint: null, colorMasks: null };
   if (!options.structuralOnly) {
-    const rendererPng = join(runDir, "renderer.png");
-    const oraclePng = join(runDir, "oracle.png");
+    const images = rasterizeBeamerPage(runDir, rendererSvg, join(oracleDir, oracleReport.artifacts.pdf ?? "probe.pdf"),
+      oracleReport.input.compiledPage, options.width, rasterHeight);
+    measurements = measureBeamerPaint(render, nativePageTrace, oraclePageTrace, options.width, rasterHeight, options, () => images);
     const oracleVectorPng = join(runDir, "oracle-vector.png");
-    rasterizeSvg(rendererSvg, rendererPng, options.width * 2, rasterHeight * 2);
-    downsampleComparisonRaster(rendererPng, options.width, rasterHeight);
     // This second oracle raster deliberately uses the same SVG rasterizer as
     // the native output. It is the useful visual check for glyph outline and
     // scale fidelity: comparing librsvg with Poppler can otherwise make
@@ -560,18 +571,6 @@ export async function compareBeamerFrame(options, runtime = {}) {
       rasterizeSvg(oracleSvg, oracleVectorPng, options.width * 2, rasterHeight * 2);
       downsampleComparisonRaster(oracleVectorPng, options.width, rasterHeight);
     }
-    // dvisvgm preserves the selected oracle page as a useful vector artifact,
-    // but it drops Beamer's PGF radial shadings. Raster the same selected PDF
-    // page directly so theme markers and other PDF paint operators remain in
-    // the visual comparison.
-    rasterizePdfPage(
-      join(oracleDir, oracleReport.artifacts.pdf ?? "probe.pdf"),
-      oraclePng,
-      oracleReport.input.compiledPage,
-      options.width * 2,
-      rasterHeight * 2
-    );
-    downsampleComparisonRaster(oraclePng, options.width, rasterHeight);
     createVisualComparisons(runDir);
     if (!options.pdfOnly) createSameRasterizerComparisons(runDir);
   }
@@ -611,9 +610,7 @@ export async function compareBeamerFrame(options, runtime = {}) {
       selectedTrace: oracleReport.tex.selectedPage,
     },
     structural: structuralComparison,
-    paint: options.structuralOnly ? null : compareBlockPaint(render, nativePageTrace, oraclePageTrace,
-      join(runDir, "renderer.png"), join(runDir, "oracle.png"), options.width, rasterHeight, options.paintProbes, options.paintImages),
-    colorMasks: options.structuralOnly ? null : compareColorMasks(join(runDir, "renderer.png"), join(runDir, "oracle.png"), options.width, rasterHeight, options.paintColors),
+    ...measurements,
     raster: options.structuralOnly ? null : {
       width: options.width,
       height: rasterHeight,

@@ -2,12 +2,11 @@
 
 import { execOracleTool as execFileSync, spawnOracleTool as spawnSync } from "./lib/oracle-tool-process.mjs";
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { basename, delimiter, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -22,7 +21,7 @@ import {
   parsePdfInfo,
   summarizeMutoolStructuredText,
 } from "./lib/beamer-frame-oracle.mjs";
-import { texOracleEnv } from "./lib/tex-oracle.mjs";
+import { compileProbe } from "./lib/beamer-compile.mjs";
 import { collectBeamerDeckContext } from "./lib/beamer-deck-context.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -167,53 +166,6 @@ function collectEnvironment() {
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
   };
-}
-
-function compileProbe(runDir, options) {
-  const sourceDir = options.sourceDir ?? dirname(options.inputPath);
-  const searchPaths = [runDir, sourceDir, ...(options.texRoot ? [`${options.texRoot}//`] : [])];
-  const searchPath = searchPaths.join(delimiter) + delimiter;
-  const navigationSeed = readFileSync(join(runDir, "probe.nav"), "utf8");
-  const contentsPath = join(runDir, "probe.toc");
-  const contentsSeed = existsSync(contentsPath) ? readFileSync(contentsPath, "utf8") : "";
-  // A fresh isolated frame can contain local labels/references. The second
-  // pass resolves those and replaces the shipout trace with the final output.
-  for (let pass = 1; pass <= 2; pass += 1) {
-    // Compilation rewrites .nav with just the isolated frame. Restore the
-    // original deck context on each pass while retaining .aux label state.
-    writeFileSync(join(runDir, "probe.nav"), navigationSeed, "utf8");
-    writeFileSync(contentsPath, contentsSeed, "utf8");
-    let stdout;
-    try {
-      stdout = execFileSync(
-        "lualatex",
-        [
-          "--interaction=nonstopmode",
-          "--halt-on-error",
-          "--file-line-error",
-          "--no-shell-escape",
-          `--output-directory=${runDir}`,
-          join(runDir, "probe.tex"),
-        ],
-        {
-          cwd: sourceDir,
-          encoding: "utf8",
-          env: texOracleEnv({
-            TEXINPUTS: searchPath + (process.env.TEXINPUTS ?? ""),
-            BIBINPUTS: searchPath + (process.env.BIBINPUTS ?? ""),
-            TIKZ_BEAMER_TRACE_DIR: runDir,
-          }),
-          maxBuffer: 30 * 1024 * 1024,
-        }
-      );
-    } catch (error) {
-      writeFileSync(join(runDir, `lualatex-pass-${pass}.txt`), `${error.stdout ?? ""}\n${error.stderr ?? ""}`);
-      writeFileSync(join(runDir, "lualatex-stdout.txt"), `${error.stdout ?? ""}\n${error.stderr ?? ""}`);
-      throw error;
-    }
-    writeFileSync(join(runDir, `lualatex-pass-${pass}.txt`), stdout, "utf8");
-    writeFileSync(join(runDir, "lualatex-stdout.txt"), stdout, "utf8");
-  }
 }
 
 function renderArtifacts(runDir, pageNumber) {

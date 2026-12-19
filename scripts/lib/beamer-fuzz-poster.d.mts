@@ -32,4 +32,4 @@ export function generatePosterPlans(options: { seed: number; cases: number; offs
 export function materializePosterPlan(plan: PosterPlan, options?: PosterMaterializeOptions): {
   source: string; files: Record<string, string>; images: number; paint: string[]; witnesses: string[]; blockKinds: string[];
 };
-export function generatePosterBeamerCases(options: { seed: number; cases: number; offset?: number }): BeamerFuzzCase[];
+export function iteratePosterBeamerCases(options: { seed: number; cases: number; offset?: number }): Generator<BeamerFuzzCase>;

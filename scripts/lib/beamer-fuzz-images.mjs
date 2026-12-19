@@ -13,11 +13,11 @@ export function imageProduction(random) {
   return { filename, options, source: `\\includegraphics${gap}${options.length ? `[${options.join(",")}]${gap}` : ""}{${filename}}` };
 }
 
-export function generateImageBeamerCases({ seed, cases }) {
+export function* iterateImageBeamerCases({ seed, cases }) {
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(cases) || cases < IMAGE_FAMILIES.length) throw new Error(`Require an integer seed and at least ${IMAGE_FAMILIES.length} image cases.`);
   let state = seed >>> 0;
   const random = n => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return (state >>> 8) % n; };
-  return Array.from({ length: cases }, (_, index) => {
+  for (let index = 0; index < cases; index++) {
     const family = IMAGE_FAMILIES[index % IMAGE_FAMILIES.length];
     const image = imageProduction(random);
     let body = `Before ${image.source} after.`;
@@ -35,9 +35,9 @@ export function generateImageBeamerCases({ seed, cases }) {
     const source = `\\documentclass{beamer}\n\\usepackage{tikz}\n\\graphicspath{{fuzz-images/}{fuzz-images/nested/}}\n\\setbeamertemplate{navigation symbols}{}\n\\date{}\n\\begin{document}\n\\begin{frame}[t]{Images}\n${body}\n\\end{frame}\n\\end{document}\n`;
     const fixed = ["image-lookup", "image-pdf-pages", "image-key-order"].includes(family);
     const images = fixed ? 2 : image.options.includes("draft") ? 0 : 1;
-    return { id, source, fixture: { id, file: `${id}.tex`, frame: 1, family, pages, paintImages: true,
+    yield { id, source, fixture: { id, file: `${id}.tex`, frame: 1, family, pages, paintImages: true,
       imagesByPage: Array.from({ length: pages }, (_, page) => family === "image-overlay" && (page === 0 || page === 3) ? 0 : images),
       choices: { alignment: "top", spec: family === "image-overlay" ? "2-3" : "1", width: 20, height: 0, images: fixed ? [] : [image] },
       oracleText: ["Before", "after."] } };
-  });
+  }
 }

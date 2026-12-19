@@ -19,3 +19,4 @@ export type BeamerFuzzCase = {
   };
 };
 export function generateBeamerFuzzCases(options?: { seed?: number; cases?: number; profile?: "smoke" | "broad" | "intricate" | "controls" | "images" | "poster" }): BeamerFuzzCase[];
+export function iterateBeamerFuzzCases(options: Parameters<typeof generateBeamerFuzzCases>[0]): Generator<BeamerFuzzCase>;
